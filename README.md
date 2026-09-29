@@ -29,7 +29,14 @@ Reports are parsed locally on-device by default. Gemini handles the web upload p
 
 <div align="center">
   <a href="assets\All 8 screens\all_screens.png"><img src="assets\All 8 screens\all_screens.png" alt="Dashboard, PDF sync, calendar, profile and reports screens" width="100%" /></a>
-  <p><sub><i>Dashboard · Smart PDF extraction · Monthly calendar · Profile &amp; cloud sync · PDF reports</i><br />Tap the strip to open it full size.</sub></p>
+  <p align="center">
+  <sub>
+    <i>Dashboard · Smart Bunk Calculator · 1-Tap PDF Sync · Detailed Subject Insights</i><br />
+    <i>Visual Monthly Calendar · Flexible Attendance Analytics · 1-Tap PDF Export &amp; Share · Profile &amp; Settings Hub</i>
+    <br /><br />
+    Tap the strip to open it full size.
+  </sub>
+</p>
 </div>
   
 ---
