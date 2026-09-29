@@ -10,7 +10,7 @@
 ---
 ### 📖 Description
 
-<img src="assets/cover.png" alt="Attend Ease Cover" width="100%" />
+<img src="assets\All 8 screens\feature banner.png" alt="Attend Ease Cover" width="100%" />
 
 
 **AttendEase** is an attendance management system designed to streamline how students track and analyze their academic presence. Whether you are in **Degree College** (tracking individual subject targets and semester schedules) or **Junior College** (FYJC/SYJC adhering to the 75% overall mandate), upload your college attendance PDF once and AttendEase turns it into a live picture of where you stand: per-subject analytics, overall compliance status, a day-by-day calendar, and a straight answer to the question that actually matters — *can I skip tomorrow?*
@@ -28,7 +28,7 @@ Reports are parsed locally on-device by default. Gemini handles the web upload p
 ### 📸 Screenshots
 
 <div align="center">
-  <a href="assets/screenshots.png"><img src="assets/screenshots.png" alt="Dashboard, PDF sync, calendar, profile and reports screens" width="100%" /></a>
+  <a href="assets\All 8 screens\all_screens.png"><img src="assets\All 8 screens\all_screens.png" alt="Dashboard, PDF sync, calendar, profile and reports screens" width="100%" /></a>
   <p><sub><i>Dashboard · Smart PDF extraction · Monthly calendar · Profile &amp; cloud sync · PDF reports</i><br />Tap the strip to open it full size.</sub></p>
 </div>
   
