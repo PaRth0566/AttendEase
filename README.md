@@ -1,9 +1,7 @@
 <div align="center">
   <h1>AttendEase</h1>
   <img src="assets/icon/app_icon2.png" alt="Attend Ease Logo" width="120" height="120" /><br /><br />
-<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?logo=googleplay&logoColor=white" width="226" ></a> &nbsp&nbsp&nbsp&nbsp
-<a href="https://attendease-cbc6f.web.app"><img src="https://img.shields.io/badge/Open_Web-APP-ff9a00?logo=firebase&logoColor=FFCA28" width="230"></a><br><br>
-<a href="https://github.com/neo999in/AttendEase-backend"><img src="https://img.shields.io/badge/Backend-Repository-339933?logo=nodedotjs" width="180" ></a><br><br>
+<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app"><img src="https://img.shields.io/badge/Open_it_on-Web_App-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open it on Web App" height="40" hspace="8" vspace="4" /></a><br><br>
 <a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.2-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.2" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Flutter-3.10.7+-00CCFF?labelColor=333333&logo=flutter&logoColor=00CCFF" alt="Flutter 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
 </div>
 
@@ -224,4 +222,4 @@ Found a bug? The app has a built-in bug reporter under **Profile → Report a Bu
 ---
 ### 📄 License
 
-Released under the <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?labelColor=333333" alt="license" height="24" align="center" /></a>
+Released under the <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" align="center" /></a>
