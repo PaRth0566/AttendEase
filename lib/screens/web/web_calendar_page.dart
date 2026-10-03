@@ -156,11 +156,11 @@ class _CalendarBodyState extends State<_CalendarBody> {
           children: [
             Text(
               DateFormat('MMMM ').format(_month),
-              style: serif(narrow ? 44 : 64, p.ink, height: 1),
+              style: display(narrow ? 30 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
             ),
             Text(
               DateFormat('yyyy').format(_month),
-              style: serif(narrow ? 44 : 64, p.faint, height: 1),
+              style: display(narrow ? 30 : 40, p.faint, weight: FontWeight.w700, height: 1.1),
             ),
             const SizedBox(width: 20),
             _Arrow(
@@ -481,11 +481,12 @@ class _CellState extends State<_Cell> {
                         : null,
                     child: Text(
                       '${widget.date.day}',
-                      style: serif(
-                        narrow ? 18 : 22,
+                      style: display(
+                        narrow ? 16 : 18,
                         !widget.inMonth
                             ? p.rule
                             : (ls.isEmpty ? p.faint : p.ink),
+                        weight: FontWeight.w600,
                         height: 1,
                       ),
                     ),
@@ -851,7 +852,10 @@ class _DayPanel extends StatelessWidget {
         ],
         Text(DateFormat('EEEE').format(day).toUpperCase(), style: caps(p.muted)),
         const SizedBox(height: 6),
-        Text(DateFormat('d MMMM').format(day), style: serif(38, p.ink, height: 1)),
+        Text(
+          DateFormat('d MMMM').format(day),
+          style: display(26, p.ink, weight: FontWeight.w600, height: 1.1),
+        ),
         const SizedBox(height: 8),
         Text(
           lectures.isEmpty
@@ -1062,7 +1066,7 @@ class _SimulationPanel extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           DateFormat('d MMMM').format(day),
-          style: serif(38, p.ink, height: 1),
+          style: display(26, p.ink, weight: FontWeight.w600, height: 1.1),
         ),
         const SizedBox(height: 8),
         Text(

@@ -246,7 +246,12 @@ class _Headline extends StatelessWidget {
 
     final number = Text(
       total == 0 ? '—' : '${percent.toStringAsFixed(1)}%',
-      style: serif(narrow ? 72 : 112, p.ink, height: 0.9),
+      style: display(
+        narrow ? 56 : 76,
+        p.ink,
+        weight: FontWeight.w700,
+        height: 1.0,
+      ),
     );
     final side = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -254,7 +259,12 @@ class _Headline extends StatelessWidget {
       children: [
         Text(
           _sentence(),
-          style: serif(narrow ? 26 : 34, p.ink, italic: true, height: 1.15),
+          style: display(
+            narrow ? 20 : 24,
+            p.ink,
+            weight: FontWeight.w500,
+            height: 1.3,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -330,7 +340,10 @@ class _Figures extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(f.$1, style: serif(narrow ? 34 : 42, p.ink, height: 1)),
+          Text(
+            f.$1,
+            style: display(narrow ? 28 : 34, p.ink, weight: FontWeight.w700, height: 1.1),
+          ),
           const SizedBox(height: 6),
           Text(f.$2, style: sans(13, p.muted)),
         ],
@@ -494,7 +507,12 @@ class _Day extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               '${day.date.day}',
-              style: serif(narrow ? 26 : 34, past ? p.faint : p.ink, height: 1),
+              style: display(
+                narrow ? 22 : 28,
+                past ? p.faint : p.ink,
+                weight: FontWeight.w600,
+                height: 1,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -555,6 +573,7 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
       label: label,
       size: 13,
       color: _sort == s ? p.ink : p.faint,
+      underline: false,
       onTap: () => setState(() => _sort = s),
     );
 
@@ -713,7 +732,10 @@ class _LedgerRowState extends State<_LedgerRow> {
                 ),
               ),
               const SizedBox(width: 12),
-              Text(pctText, style: serif(24, toneColor, height: 1.1)),
+              Text(
+                pctText,
+                style: display(20, toneColor, weight: FontWeight.w700, height: 1.1),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -919,7 +941,7 @@ class _SubjectDetail extends StatelessWidget {
               ? 'Junior college subjects count toward the 75% overall; there '
                     'is no per-subject minimum.'
               : insightFor(a, t, subject.requiredPercent),
-          style: serif(22, p.ink, italic: true, height: 1.25),
+          style: display(18, p.ink, weight: FontWeight.w500, height: 1.35),
         ),
         if (!report.isJunior) ...[
           const SizedBox(height: 6),

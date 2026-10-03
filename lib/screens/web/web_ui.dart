@@ -3,23 +3,26 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
 import '../../theme/theme_provider.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/theme_crossfade.dart';
+import 'web_platform.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Design language: the attendance register.
+// Design language: clean, modern student portal.
 //
-// Warm paper, ink, hairline rules and a serif display face — the look of the
-// physical register a lecturer marks. Colour is reserved for attendance data
-// (present / absent / not updated); chrome stays ink-on-paper. No shadows, no
-// gradients, no icon tiles.
+// Warm paper, ink, hairline rules and modern geometric display typography
+// (Poppins) paired with Inter for clean, legible body and tabular data.
+// Colour is reserved for attendance data (present / absent / not updated);
+// chrome stays ink-on-paper. Clean, deliberate, non-AI-slop.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const String kSerif = 'InstrumentSerif';
+const String kDisplay = 'Poppins';
 const String kSans = 'Inter';
+const String kSerif = kDisplay;
 
 class WebPalette {
   final bool dark;
@@ -43,6 +46,8 @@ class WebPalette {
   Color get good => dark ? const Color(0xFF7FCB98) : const Color(0xFF2B7748);
   Color get bad => dark ? const Color(0xFFF2875C) : const Color(0xFFBF3F0B);
   Color get warn => dark ? const Color(0xFFE3B65C) : const Color(0xFF9A5E05);
+  Color get link => dark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+  Color get linkHover => dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8);
 
   Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
   Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
@@ -72,19 +77,38 @@ class WebPalette {
 
 // ── Type ────────────────────────────────────────────────────────────────────
 
+TextStyle display(
+  double size,
+  Color color, {
+  FontWeight weight = FontWeight.w600,
+  bool italic = false,
+  double? height,
+  double? spacing,
+}) => TextStyle(
+  fontFamily: kDisplay,
+  fontSize: size,
+  fontWeight: weight,
+  fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+  height: height,
+  letterSpacing: spacing ?? (size >= 36 ? -size * 0.02 : -size * 0.01),
+  color: color,
+);
+
+/// Display style (aliased to [display] for backwards compatibility).
 TextStyle serif(
   double size,
   Color color, {
+  FontWeight weight = FontWeight.w600,
   bool italic = false,
-  double height = 1.08,
-}) => TextStyle(
-  fontFamily: kSerif,
-  fontSize: size,
-  fontWeight: FontWeight.w400,
-  fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+  double? height,
+  double? spacing,
+}) => display(
+  size,
+  color,
+  weight: weight,
+  italic: italic,
   height: height,
-  letterSpacing: size >= 36 ? -size * 0.02 : 0,
-  color: color,
+  spacing: spacing,
 );
 
 TextStyle sans(
@@ -95,6 +119,7 @@ TextStyle sans(
   bool tabular = false,
   double spacing = 0,
   TextDecoration? decoration,
+  Color? decorationColor,
 }) => TextStyle(
   fontFamily: kSans,
   fontSize: size,
@@ -103,7 +128,7 @@ TextStyle sans(
   letterSpacing: spacing,
   color: color,
   decoration: decoration,
-  decorationColor: color,
+  decorationColor: decorationColor ?? color,
   fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
 );
 
@@ -276,7 +301,7 @@ class Hairline extends StatelessWidget {
   }
 }
 
-/// A serif section heading on a rule, with an optional note and controls.
+/// A display section heading on a rule, with an optional note and controls.
 class WebSection extends StatelessWidget {
   final String title;
   final String? note;
@@ -300,7 +325,7 @@ class WebSection extends StatelessWidget {
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: serif(narrow ? 26 : 30, p.ink)),
+        Text(title, style: display(narrow ? 22 : 26, p.ink, weight: FontWeight.w600)),
         if (note != null) ...[
           const SizedBox(height: 4),
           Text(note!, style: sans(13.5, p.muted, height: 1.45)),
@@ -340,6 +365,8 @@ enum _BtnKind { primary, secondary, danger }
 class WebButton extends StatelessWidget {
   final String label;
   final IconData? icon;
+  final Widget? leading;
+  final Widget? trailing;
   final VoidCallback? onPressed;
   final _BtnKind _kind;
   final bool compact;
@@ -348,6 +375,8 @@ class WebButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
+    this.leading,
+    this.trailing,
     this.onPressed,
     this.compact = false,
   }) : _kind = _BtnKind.primary;
@@ -356,6 +385,8 @@ class WebButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
+    this.leading,
+    this.trailing,
     this.onPressed,
     this.compact = false,
   }) : _kind = _BtnKind.secondary;
@@ -364,6 +395,8 @@ class WebButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
+    this.leading,
+    this.trailing,
     this.onPressed,
     this.compact = false,
   }) : _kind = _BtnKind.danger;
@@ -373,7 +406,7 @@ class WebButton extends StatelessWidget {
     final p = WebPalette.of(context);
     final (Color bg, Color fg, Color? border) = switch (_kind) {
       _BtnKind.primary => (p.ink, p.onInk, null),
-      _BtnKind.secondary => (Colors.transparent, p.ink, p.ruleStrong),
+      _BtnKind.secondary => (p.raised, p.ink, p.ruleStrong),
       _BtnKind.danger => (p.bad, p.dark ? p.paper : Colors.white, null),
     };
     return TextButton(
@@ -381,10 +414,12 @@ class WebButton extends StatelessWidget {
       style: ButtonStyle(
         padding: WidgetStatePropertyAll(
           compact
-              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
-              : const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9)
+              : const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 0)),
+        minimumSize: WidgetStatePropertyAll(
+          Size(0, compact ? 38 : 44),
+        ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: WidgetStateProperty.resolveWith(
           (s) =>
@@ -398,35 +433,93 @@ class WebButton extends StatelessWidget {
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
-            side: border == null ? BorderSide.none : BorderSide(color: border),
+            borderRadius: BorderRadius.circular(8),
+            side: border == null ? BorderSide.none : BorderSide(color: border, width: 1.2),
           ),
         ),
         textStyle: WidgetStatePropertyAll(
-          sans(compact ? 13 : 14, fg, weight: FontWeight.w600),
+          sans(compact ? 13.5 : 14.5, fg, weight: FontWeight.w600),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: compact ? 15 : 17),
-            const SizedBox(width: 8),
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: 9),
+          ] else if (icon != null) ...[
+            Icon(icon, size: compact ? 16 : 18),
+            const SizedBox(width: 9),
           ],
           Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+          if (trailing != null) ...[
+            const SizedBox(width: 7),
+            trailing!,
+          ],
         ],
       ),
     );
   }
 }
 
-/// Underlined-on-hover text link. [external] adds a ↗.
+const String _kGooglePlaySvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 336.7 120.9 129.2">'
+    '<path fill="#0086F8" d="M99.1,401.1l-64.3-64.3c-2.6,0.6-4.8,2.9-4.8,7.6 c0,7.5,0,107.5,0,113.8c0,4.3,1.7,7.4,4.9,7.7L99.1,401.1z"/>'
+    '<path fill="#00E676" d="M99.1,401.1l20.1-20.2c0,0-74.6-40.7-79.1-43.1 c-1.7-1-3.6-1.3-5.3-1L99.1,401.1z"/>'
+    '<path fill="#EA4335" d="M99.1,401.1l-64.2,64.7c1.5,0.2,3.2-0.2,5.2-1.3 c4.2-2.3,48.8-26.7,79.1-43.3L99.1,401.1L99.1,401.1z"/>'
+    '<path fill="#FFBA00" d="M119.2,421.2c15.3-8.4,27-14.8,28-15.3c3.2-1.7,6.5-6.2,0-9.7 c-2.1-1.1-13.4-7.3-28-15.3l-20.1,20.2L119.2,421.2z"/>'
+    '</svg>';
+
+/// The official Google Play triangle logo, rendered via vector SVG string.
+class GooglePlayIcon extends StatelessWidget {
+  final double size;
+  const GooglePlayIcon({super.key, this.size = 15});
+
+  @override
+  Widget build(BuildContext context) {
+    return SvgPicture.string(
+      _kGooglePlaySvg,
+      width: size,
+      height: size,
+    );
+  }
+}
+
+/// The official SAP logo mark with theme-aware ink tinting.
+class SapPortalIcon extends StatelessWidget {
+  final double width;
+  final double height;
+  final Color? color;
+  const SapPortalIcon({
+    super.key,
+    this.width = 22,
+    this.height = 18,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return Image.asset(
+      'assets/icon/sap_icon.png',
+      width: width,
+      height: height,
+      color: color ?? p.ink,
+      colorBlendMode: BlendMode.srcIn,
+      filterQuality: FilterQuality.medium,
+    );
+  }
+}
+
+
+/// Underlined text link with distinct accent color. [external] adds a ↗.
 class WebLink extends StatefulWidget {
   final String label;
   final VoidCallback onTap;
   final bool external;
   final Color? color;
   final double size;
+  final bool underline;
 
   const WebLink({
     super.key,
@@ -435,6 +528,7 @@ class WebLink extends StatefulWidget {
     this.external = false,
     this.color,
     this.size = 14,
+    this.underline = true,
   });
 
   @override
@@ -447,20 +541,41 @@ class _WebLinkState extends State<WebLink> {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final c = widget.color ?? p.ink;
+    final baseColor = widget.color ?? p.link;
+    final hoverColor = widget.color != null
+        ? widget.color!.withValues(alpha: 0.8)
+        : p.linkHover;
+    final c = _hover ? hoverColor : baseColor;
+    final showUnderline = widget.underline || _hover;
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Text(
-          widget.external ? '${widget.label} ↗' : widget.label,
-          style: sans(
-            widget.size,
-            c,
-            weight: FontWeight.w500,
-            decoration: _hover ? TextDecoration.underline : null,
+        child: Text.rich(
+          TextSpan(
+            text: widget.label,
+            style: sans(
+              widget.size,
+              c,
+              weight: FontWeight.w600,
+              decoration: showUnderline ? TextDecoration.underline : TextDecoration.none,
+              decorationColor: c.withValues(alpha: _hover ? 1.0 : 0.6),
+            ),
+            children: [
+              if (widget.external)
+                TextSpan(
+                  text: ' ↗',
+                  style: sans(
+                    widget.size,
+                    c,
+                    weight: FontWeight.w600,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -643,7 +758,7 @@ class WebPanel extends StatelessWidget {
   }
 }
 
-/// "AttendEase" set in the serif, the second half in italic.
+/// "AttendEase" set in Poppins with bold / regular weight contrast.
 class WebWordmark extends StatelessWidget {
   final VoidCallback? onTap;
   final double size;
@@ -655,11 +770,14 @@ class WebWordmark extends StatelessWidget {
     final text = Text.rich(
       TextSpan(
         text: 'Attend',
+        style: display(size, p.ink, weight: FontWeight.w700, spacing: -0.4),
         children: [
-          TextSpan(text: 'Ease', style: serif(size, p.ink, italic: true)),
+          TextSpan(
+            text: 'Ease',
+            style: display(size, p.ink, weight: FontWeight.w400, spacing: -0.4),
+          ),
         ],
       ),
-      style: serif(size, p.ink),
     );
     if (onTap == null) return text;
     return MouseRegion(
@@ -724,7 +842,11 @@ class WebEmptyState extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
       child: Column(
         children: [
-          Text(title, textAlign: TextAlign.center, style: serif(24, p.ink)),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: display(20, p.ink, weight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
@@ -842,48 +964,61 @@ class WebPercentField extends StatelessWidget {
 Future<T?> showWebSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) {
+}) async {
   final p = WebPalette.of(context);
-  return showModalBottomSheet<T>(
-    context: context,
-    // The shell's tabs each have their own navigator, which sits beneath the
-    // phone tab bar; the root one puts the sheet above everything.
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    elevation: 0,
-    backgroundColor: p.raised,
-    barrierColor: Colors.black.withValues(alpha: 0.4),
-    shape: RoundedRectangleBorder(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-      side: BorderSide(color: p.ruleStrong),
-    ),
-    builder: (ctx) {
-      final cp = WebPalette.of(ctx);
-      return Padding(
-        // Lift above the on-screen keyboard when a field has focus.
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10),
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: cp.ruleStrong,
-                  borderRadius: BorderRadius.circular(2),
+  final rootNav = Navigator.of(context, rootNavigator: true);
+
+  late final WebModalHistory history;
+  history = WebModalHistory(() {
+    if (rootNav.canPop()) {
+      rootNav.pop();
+    }
+  });
+
+  try {
+    return await showModalBottomSheet<T>(
+      context: context,
+      // The shell's tabs each have their own navigator, which sits beneath the
+      // phone tab bar; the root one puts the sheet above everything.
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      elevation: 0,
+      backgroundColor: p.raised,
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        side: BorderSide(color: p.ruleStrong),
+      ),
+      builder: (ctx) {
+        final cp = WebPalette.of(ctx);
+        return Padding(
+          // Lift above the on-screen keyboard when a field has focus.
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: cp.ruleStrong,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            Flexible(child: builder(ctx)),
-          ],
-        ),
-      );
-    },
-  );
+              Flexible(child: builder(ctx)),
+            ],
+          ),
+        );
+      },
+    );
+  } finally {
+    history.dispose();
+  }
 }
 
 /// A centred dialog on wide windows; a bottom sheet on phones, where a sheet
@@ -892,31 +1027,44 @@ Future<T?> showWebDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   double maxWidth = 560,
-}) {
+}) async {
   if (webNarrow(context)) {
     return showWebSheet<T>(context: context, builder: builder);
   }
-  return showDialog<T>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.4),
-    builder: (ctx) {
-      final p = WebPalette.of(ctx);
-      return Dialog(
-        backgroundColor: p.raised,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: p.ruleStrong),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: builder(ctx),
-        ),
-      );
-    },
-  );
+  final rootNav = Navigator.of(context, rootNavigator: true);
+
+  late final WebModalHistory history;
+  history = WebModalHistory(() {
+    if (rootNav.canPop()) {
+      rootNav.pop();
+    }
+  });
+
+  try {
+    return await showDialog<T>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      builder: (ctx) {
+        final p = WebPalette.of(ctx);
+        return Dialog(
+          backgroundColor: p.raised,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: p.ruleStrong),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: builder(ctx),
+          ),
+        );
+      },
+    );
+  } finally {
+    history.dispose();
+  }
 }
 
 Future<bool> confirmWeb(
@@ -937,7 +1085,7 @@ Future<bool> confirmWeb(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: serif(26, p.ink)),
+            Text(title, style: display(22, p.ink, weight: FontWeight.w600)),
             const SizedBox(height: 10),
             Text(message, style: sans(14, p.muted, height: 1.55)),
             const SizedBox(height: 24),

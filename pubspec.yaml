@@ -47,7 +47,7 @@ dependencies:
   # Google Play in-app updates (flexible flow) and in-app reviews. Android-only;
   # both are no-ops on web and on non-Play (dev/sideloaded) builds. See
   # lib/services/play_update_service.dart and lib/services/review_service.dart.
-  in_app_update: ^5.0.0
+  in_app_update: ^4.2.5
   in_app_review: ^2.0.12
 
   # Directly-imported packages (previously resolved transitively). Declared
@@ -89,6 +89,7 @@ flutter:
   assets:
     - assets/icon/app_icon2.png
     - assets/icon/google_logo.png
+    - assets/icon/google_play.svg
     - assets/github.svg
     # Rests inside the dashboard's circular sync button — see
     # lib/widgets/sync_report_button.dart.
@@ -114,13 +115,18 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
-    # Display face for the web build's headlines and big numerals — the
-    # "attendance register" look. OFL; licence in assets/fonts/.
-    - family: InstrumentSerif
+    # Display face for the web build's headlines, big numerals, and wordmark.
+    # Clean, modern geometric sans (OFL; licence in assets/fonts/OFL-Poppins.txt).
+    - family: Poppins
       fonts:
-        - asset: assets/fonts/InstrumentSerif-Regular.ttf
-        - asset: assets/fonts/InstrumentSerif-Italic.ttf
-          style: italic
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
 
 flutter_launcher_icons:
   android: true
