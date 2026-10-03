@@ -26,6 +26,8 @@ class WebHomePage extends StatefulWidget {
 }
 
 class _WebHomePageState extends State<WebHomePage> {
+  final _scroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +35,18 @@ class _WebHomePageState extends State<WebHomePage> {
       (_) => maybePromptAndroidApp(context),
     );
   }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toTop() => _scroll.animateTo(
+    0,
+    duration: const Duration(milliseconds: 600),
+    curve: Curves.easeOutCubic,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -47,10 +61,20 @@ class _WebHomePageState extends State<WebHomePage> {
           preferredSize: Size.fromHeight(webNarrow(context) ? 57 : 69),
           child: const _TopBar(),
         ),
-        body: SingleChildScrollView(
-          padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-          child: const Column(
-            children: [_Hero(), _Specimen(), _Questions(), _Footer()],
+        // SelectionArea makes all page text selectable / copyable.
+        body: SelectionArea(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+            child: Column(
+              children: [
+                const _Hero(),
+                const _Specimen(),
+                const _Questions(),
+                _Cta(onTop: _toTop),
+                const _Footer(),
+              ],
+            ),
           ),
         ),
       ),
@@ -91,14 +115,67 @@ bool _signedIn() {
   }
 }
 
+/// Square icon button used by the top bar when there is no room for a label,
+/// so actions collapse instead of disappearing.
+class _BarIcon extends StatelessWidget {
+  final Widget child;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool primary;
+  const _BarIcon({
+    required this.child,
+    required this.tooltip,
+    required this.onTap,
+    this.primary = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: primary ? BorderSide.none : BorderSide(color: p.ruleStrong, width: 1.2),
+    );
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: primary ? p.ink : p.raised,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Center(
+              child: IconTheme(
+                data: IconThemeData(
+                  color: primary ? p.onInk : p.ink,
+                  size: 18,
+                ),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBar extends StatelessWidget {
   const _TopBar();
 
   @override
   Widget build(BuildContext context) {
     final narrow = AppBreakpoints.isWebMobile(context);
+    final tiny = MediaQuery.sizeOf(context).width < 460;
     final hasReport = WebReportStore.instance.hasReport;
     final signedIn = _signedIn();
+    final accountLabel = signedIn ? 'Your account' : 'Log in';
+    final accountIcon =
+        signedIn ? Icons.person_outline_rounded : Icons.login_rounded;
+    void goAccount() => context.go(signedIn ? '/app/dashboard' : '/login');
     return WebBlurBar(
       child: SafeArea(
         bottom: false,
@@ -107,38 +184,121 @@ class _TopBar extends StatelessWidget {
             height: narrow ? 56 : 68,
             child: Row(
               children: [
-                WebWordmark(size: narrow ? 22 : 25),
-                const Spacer(),
-                if (!narrow) ...[
-                  WebLink(
-                    label: 'Android app',
-                    external: true,
-                    size: 13.5,
-                    onTap: () => openExternal(kPlayUrl),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: WebWordmark(size: narrow ? 22 : 25),
+                    ),
                   ),
-                  const SizedBox(width: 10),
-                ],
+                ),
+                const SizedBox(width: 10),
+                if (narrow)
+                  _BarIcon(
+                    tooltip: 'Android app',
+                    onTap: () => openExternal(kPlayUrl),
+                    child: const GooglePlayIcon(size: 16),
+                  )
+                else
+                  WebButton.secondary(
+                    label: 'Android app',
+                    compact: true,
+                    leading: const GooglePlayIcon(size: 15),
+                    trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+                    onPressed: () => openExternal(kPlayUrl),
+                  ),
+                const SizedBox(width: 8),
                 const WebThemeToggle(),
                 const SizedBox(width: 8),
-                // Optional: the synced, account-based app. The upload flow on
-                // this page never needs it and never creates an account.
-                WebLink(
-                  label: signedIn ? 'Your account' : 'Log in',
-                  size: 13.5,
-                  onTap: () => context.go(signedIn ? '/app/dashboard' : '/login'),
-                ),
+                if (tiny)
+                  _BarIcon(
+                    tooltip: accountLabel,
+                    onTap: goAccount,
+                    child: Icon(accountIcon),
+                  )
+                else
+                  WebButton.secondary(
+                    label: accountLabel,
+                    compact: true,
+                    icon: accountIcon,
+                    onPressed: goAccount,
+                  ),
                 if (hasReport) ...[
                   const SizedBox(width: 8),
-                  WebButton(
-                    label: narrow ? 'Open' : 'Open your register',
-                    compact: true,
-                    onPressed: () => context.go('/web/dashboard'),
-                  ),
+                  if (tiny)
+                    _BarIcon(
+                      primary: true,
+                      tooltip: 'Open your register',
+                      onTap: () => context.go('/web/dashboard'),
+                      child: const Icon(Icons.arrow_forward_rounded),
+                    )
+                  else
+                    WebButton(
+                      label: narrow ? 'Open' : 'Open your register',
+                      compact: true,
+                      onPressed: () => context.go('/web/dashboard'),
+                    ),
                 ],
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Closing call to action.
+class _Cta extends StatelessWidget {
+  final VoidCallback onTop;
+  const _Cta({required this.onTop});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final narrow = AppBreakpoints.isWebMobile(context);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Know before you bunk.',
+          style: display(narrow ? 24 : 32, p.ink, weight: FontWeight.w700, height: 1.15),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Add your report and get your answer in seconds. Free, private, no account.',
+          style: sans(15, p.muted, height: 1.55),
+        ),
+      ],
+    );
+    final button = WebButton(
+      label: 'Add your report',
+      icon: Icons.arrow_upward_rounded,
+      onPressed: onTop,
+    );
+    return _Measure(
+      bottom: narrow ? 48 : 80,
+      child: Container(
+        padding: EdgeInsets.all(narrow ? 24 : 40),
+        decoration: BoxDecoration(
+          color: p.raised,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: p.rule),
+        ),
+        child: narrow
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [text, const SizedBox(height: 22), button],
+              )
+            : Row(
+                children: [
+                  Expanded(child: text),
+                  const SizedBox(width: 32),
+                  button,
+                ],
+              ),
       ),
     );
   }
@@ -153,23 +313,21 @@ class _Hero extends StatelessWidget {
     final wide = AppBreakpoints.isWebDesktop(context);
     final narrow = AppBreakpoints.isWebMobile(context);
 
+    final h1 = display(
+      narrow ? 44 : 64,
+      p.ink,
+      weight: FontWeight.w700,
+      height: 1.08,
+      spacing: narrow ? -1.0 : -1.8,
+    );
     final headline = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('FOR SVKM & MITHIBAI STUDENTS', style: caps(p.muted)),
         SizedBox(height: narrow ? 14 : 20),
-        Text.rich(
-          TextSpan(
-            text: 'Can I ',
-            children: [
-              TextSpan(
-                text: 'skip',
-                style: serif(narrow ? 60 : 104, p.ink, italic: true, height: 0.92),
-              ),
-              const TextSpan(text: '\ntomorrow?'),
-            ],
-          ),
-          style: serif(narrow ? 60 : 104, p.ink, height: 0.92),
+        Text(
+          'Can I skip\ntomorrow?',
+          style: h1,
         ),
         SizedBox(height: narrow ? 20 : 28),
         ConstrainedBox(
@@ -189,42 +347,50 @@ class _Hero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (k, v) in const [
-            ('READS', 'Every lecture row, exactly as the portal records it.'),
-            ('KEEPS', 'Everything in this browser. No account, no cloud.'),
-            ('COSTS', 'Nothing.'),
+          for (final (icon, k, v) in const [
+            (
+              Icons.fact_check_outlined,
+              'READS',
+              'Every lecture row, exactly as the portal records it.',
+            ),
+            (
+              Icons.lock_outline_rounded,
+              'KEEPS',
+              'Everything in this browser. No account, no cloud.',
+            ),
+            (Icons.money_off_rounded, 'COSTS', 'Nothing.'),
           ]) ...[
             const Hairline(),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 11),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  SizedBox(
-                    width: 78,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(k, style: caps(p.faint)),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: p.sunken,
+                      borderRadius: BorderRadius.circular(10),
                     ),
+                    child: Icon(icon, size: 17, color: p.muted),
                   ),
+                  const SizedBox(width: 14),
                   Expanded(
-                    child: Text(v, style: sans(14, p.ink, height: 1.45)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(k, style: caps(p.faint)),
+                        const SizedBox(height: 2),
+                        Text(v, style: sans(14, p.ink, height: 1.45)),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ],
           const Hairline(),
-          const SizedBox(height: 18),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: WebLink(
-              label: 'Get your report from the SAP portal',
-              external: true,
-              size: 13.5,
-              onTap: () => openExternal(kSapUrl),
-            ),
-          ),
         ],
       ),
     );
@@ -240,9 +406,12 @@ class _Hero extends StatelessWidget {
       ],
     );
 
+    final barHeight = narrow ? 56.0 : 68.0;
+    final topPadding = barHeight + (narrow ? 20.0 : 36.0);
+
     if (wide) {
       return _Measure(
-        top: 80,
+        top: topPadding,
         bottom: webNarrow(context) ? 56 : 96,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,7 +438,7 @@ class _Hero extends StatelessWidget {
     // Stacked: the uploader follows the headline so the main action is above
     // the fold on a phone; the spec list moves below it.
     return _Measure(
-      top: narrow ? 28 : 56,
+      top: topPadding,
       bottom: narrow ? 48 : 64,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -307,7 +476,7 @@ class _WelcomeBack extends StatelessWidget {
               children: [
                 Text(
                   name.isEmpty ? 'Welcome back.' : 'Welcome back, $name.',
-                  style: serif(21, p.ink),
+                  style: display(19, p.ink, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -346,79 +515,98 @@ class _Specimen extends StatelessWidget {
     final p = WebPalette.of(context);
     final wide = AppBreakpoints.isWebDesktop(context);
     final narrow = AppBreakpoints.isWebMobile(context);
-    final marks = narrow ? 7 : 14;
 
     final headline = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('OVERALL', style: caps(p.muted)),
         const SizedBox(height: 8),
-        Text('86.5%', style: serif(narrow ? 64 : 84, p.ink, height: 1)),
+        Text(
+          '86.5%',
+          style: display(narrow ? 52 : 68, p.ink, weight: FontWeight.w700, height: 1.05),
+        ),
         const SizedBox(height: 10),
         Text(
           'You can miss 27 more lectures.',
-          style: serif(narrow ? 22 : 26, p.ink, italic: true, height: 1.2),
+          style: display(narrow ? 18 : 21, p.ink, weight: FontWeight.w500, height: 1.3),
         ),
         const SizedBox(height: 14),
         const WebTag(label: 'On track', tone: WebTone.good),
       ],
     );
 
-    final register = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+    // The number of marks adapts to the width actually available, so rows
+    // never overflow and nothing is cut off at any window size.
+    final register = LayoutBuilder(
+      builder: (context, box) {
+        const nameMin = 110.0;
+        const pctW = 48.0;
+        const gap = 14.0;
+        final marks = ((box.maxWidth - nameMin - pctW - gap) / 17)
+            .floor()
+            .clamp(0, 14);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: Text('SUBJECT', style: caps(p.faint))),
-            Text('LAST $marks LECTURES', style: caps(p.faint)),
-            const SizedBox(width: 18),
-            SizedBox(
-              width: 48,
-              child: Text(
-                '%',
-                textAlign: TextAlign.right,
-                style: caps(p.faint),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (final r in _rows) ...[
-          const Hairline(),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Row(
+            Row(
               children: [
-                Expanded(
-                  child: Text(
-                    r.$1,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: sans(14, p.ink),
+                Expanded(child: Text('SUBJECT', style: caps(p.faint))),
+                if (marks > 0) ...[
+                  Text(
+                    marks >= 8 ? 'LAST $marks LECTURES' : 'LAST $marks',
+                    style: caps(p.faint),
                   ),
-                ),
-                for (final c in r.$2.substring(0, marks).split(''))
-                  WebMark(status: c, size: 17),
-                const SizedBox(width: 18),
+                  const SizedBox(width: gap),
+                ],
                 SizedBox(
-                  width: 48,
+                  width: pctW,
                   child: Text(
-                    r.$3.toStringAsFixed(1),
+                    '%',
                     textAlign: TextAlign.right,
-                    style: sans(
-                      14,
-                      r.$3 < 75 ? p.bad : p.ink,
-                      weight: FontWeight.w600,
-                      tabular: true,
-                    ),
+                    style: caps(p.faint),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-        const Hairline(),
-      ],
+            const SizedBox(height: 8),
+            for (final r in _rows) ...[
+              const Hairline(),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        r.$1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: sans(14, p.ink),
+                      ),
+                    ),
+                    for (final c in r.$2.substring(0, marks).split(''))
+                      WebMark(status: c, size: 17),
+                    if (marks > 0) const SizedBox(width: gap),
+                    SizedBox(
+                      width: pctW,
+                      child: Text(
+                        r.$3.toStringAsFixed(1),
+                        textAlign: TextAlign.right,
+                        style: sans(
+                          14,
+                          r.$3 < 75 ? p.bad : p.ink,
+                          weight: FontWeight.w600,
+                          tabular: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const Hairline(),
+          ],
+        );
+      },
     );
 
     return _Measure(
@@ -495,7 +683,10 @@ class _Questions extends StatelessWidget {
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(qa.$1, style: serif(22, p.ink)),
+                          Text(
+                            qa.$1,
+                            style: display(narrow ? 18 : 20, p.ink, weight: FontWeight.w600),
+                          ),
                           const SizedBox(height: 8),
                           Text(qa.$2, style: sans(14.5, p.muted, height: 1.6)),
                         ],
@@ -505,7 +696,10 @@ class _Questions extends StatelessWidget {
                         children: [
                           Expanded(
                             flex: 4,
-                            child: Text(qa.$1, style: serif(24, p.ink)),
+                            child: Text(
+                              qa.$1,
+                              style: display(20, p.ink, weight: FontWeight.w600),
+                            ),
                           ),
                           const SizedBox(width: 40),
                           Expanded(
@@ -552,19 +746,29 @@ class _Footer extends StatelessWidget {
               ),
             ),
             Wrap(
-              spacing: 20,
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                WebLink(
-                  label: 'Android app',
-                  size: 13,
-                  color: p.muted,
-                  onTap: () => openExternal(kPlayUrl),
+                WebButton.secondary(
+                  label: 'Terms',
+                  compact: true,
+                  icon: Icons.description_outlined,
+                  onPressed: () => context.go('/web/terms'),
                 ),
-                WebLink(
+                WebButton.secondary(
+                  label: 'Android app',
+                  compact: true,
+                  leading: const GooglePlayIcon(size: 15),
+                  trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+                  onPressed: () => openExternal(kPlayUrl),
+                ),
+                WebButton.secondary(
                   label: 'SAP portal',
-                  size: 13,
-                  color: p.muted,
-                  onTap: () => openExternal(kSapUrl),
+                  compact: true,
+                  leading: const SapPortalIcon(width: 22, height: 18),
+                  trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+                  onPressed: () => openExternal(kSapUrl),
                 ),
               ],
             ),
