@@ -42,9 +42,18 @@ local.properties
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
+# Per-machine dependency overrides (e.g. pinning a package the local SDK can
+# resolve, or pointing at a vendored fork). Never shared.
+pubspec_overrides.yaml
 /build/
 /android/build/
 /coverage/
+# Platforms the app doesn't ship on (Android and web only). `flutter create .`
+# regenerates these; pass --platforms=android,web to keep it from doing so.
+/ios/
+/linux/
+/macos/
+/windows/
 
 # Symbolication related
 app.*.symbols
