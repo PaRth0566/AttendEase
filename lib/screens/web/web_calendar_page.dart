@@ -1160,11 +1160,7 @@ class _SimRow extends StatelessWidget {
             ),
             child: Text(
               status,
-              style: sans(
-                13,
-                active ? c : p.faint,
-                weight: FontWeight.w700,
-              ).copyWith(fontStyle: FontStyle.italic),
+              style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
             ),
           ),
         ),

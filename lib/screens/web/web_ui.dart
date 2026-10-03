@@ -694,12 +694,7 @@ class WebMark extends StatelessWidget {
       ),
       child: Text(
         letter,
-        style: sans(
-          size * 0.58,
-          c,
-          weight: FontWeight.w700,
-          height: 1,
-        ).copyWith(fontStyle: simulated ? FontStyle.italic : null),
+        style: sans(size * 0.58, c, weight: FontWeight.w700, height: 1),
       ),
     );
     if (!simulated) return mark;
