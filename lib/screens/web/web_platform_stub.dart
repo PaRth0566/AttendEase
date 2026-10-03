@@ -13,3 +13,9 @@ class WebDropBridge {
 
 /// Never true outside the browser.
 bool isAndroidBrowser() => false;
+
+/// No-op outside the browser. See `web_platform_web.dart`.
+class WebModalHistory {
+  WebModalHistory(VoidCallback closeModal);
+  void dispose() {}
+}

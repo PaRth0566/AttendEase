@@ -6,7 +6,6 @@ import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/theme_provider.dart';
-import '../../widgets/theme_crossfade.dart';
 import 'web_app_shell.dart';
 import 'web_home_page.dart' show openExternal, kPlayUrl, kSapUrl;
 import 'web_ui.dart';
@@ -36,7 +35,7 @@ class WebProfilePage extends StatelessWidget {
           children: [
             Text(
               r.studentName.isEmpty ? 'Your profile' : titleCase(r.studentName),
-              style: serif(narrow ? 44 : 64, p.ink, height: 1),
+              style: display(narrow ? 30 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
             ),
             if (sub.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -55,13 +54,16 @@ class WebProfilePage extends StatelessWidget {
                   : 'Every subject is measured against its own target.',
               child: _Targets(report: r),
             ),
-            const _Block(title: 'Appearance', child: _Appearance()),
+            _Block(
+              title: 'Appearance',
+              child: const _Appearance(),
+            ),
             _Block(
               title: 'Your data',
               note: 'Kept in this browser only.',
               child: _DataActions(report: r),
             ),
-            const _Block(title: 'About', last: true, child: _About()),
+            const _Block(title: 'Links', last: true, child: _Links()),
           ],
         );
       },
@@ -90,7 +92,7 @@ class _Block extends StatelessWidget {
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: serif(28, p.ink)),
+        Text(title, style: display(22, p.ink, weight: FontWeight.w600)),
         if (note != null) ...[
           const SizedBox(height: 4),
           Text(note!, style: sans(13, p.muted, height: 1.45)),
@@ -361,69 +363,71 @@ class _TargetInputState extends State<_TargetInput> {
 class _Appearance extends StatelessWidget {
   const _Appearance();
 
-  void _set(BuildContext context, ThemeMode mode) {
+  void _set(ThemeMode mode) {
     if (themeProvider.themeMode == mode) return;
-    final c = ThemeCrossfade.maybeOf(context);
-    if (c != null) {
-      c.crossfade(() => themeProvider.setThemeMode(mode));
-    } else {
-      themeProvider.setThemeMode(mode);
-    }
+    themeProvider.setThemeMode(mode);
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    const modes = [
-      (ThemeMode.light, 'Paper'),
-      (ThemeMode.dark, 'Ink'),
-      (ThemeMode.system, 'Match my system'),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final m in modes)
-          InkWell(
-            onTap: () => _set(context, m.$1),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: themeProvider.themeMode == m.$1
-                                ? p.ink
-                                : p.ruleStrong,
-                            width: themeProvider.themeMode == m.$1 ? 5 : 1.5,
+    return ListenableBuilder(
+      listenable: themeProvider,
+      builder: (context, _) {
+        final p = WebPalette.of(context);
+        final currentMode = themeProvider.themeMode;
+        const modes = [
+          (ThemeMode.light, 'Paper'),
+          (ThemeMode.dark, 'Ink'),
+          (ThemeMode.system, 'Match my system'),
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final m in modes)
+              InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                onTap: () => _set(m.$1),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: currentMode == m.$1
+                                    ? p.ink
+                                    : p.ruleStrong,
+                                width: currentMode == m.$1 ? 5 : 1.5,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          Text(
+                            m.$2,
+                            style: sans(
+                              14,
+                              p.ink,
+                              weight: currentMode == m.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 12),
-                      Text(
-                        m.$2,
-                        style: sans(
-                          14,
-                          p.ink,
-                          weight: themeProvider.themeMode == m.$1
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const Hairline(),
+                  ],
                 ),
-                const Hairline(),
-              ],
-            ),
-          ),
-      ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -526,10 +530,10 @@ class _DataActions extends StatelessWidget {
   }
 }
 
-// ── About ───────────────────────────────────────────────────────────────────
+// ── Links ───────────────────────────────────────────────────────────────────
 
-class _About extends StatelessWidget {
-  const _About();
+class _Links extends StatelessWidget {
+  const _Links();
 
   @override
   Widget build(BuildContext context) {
@@ -539,18 +543,31 @@ class _About extends StatelessWidget {
       children: [
         _Line(
           label: 'The full app, for marking attendance daily',
-          value: WebLink(
+          value: WebButton.secondary(
             label: 'Android app',
-            external: true,
-            onTap: () => openExternal(kPlayUrl),
+            compact: true,
+            leading: const GooglePlayIcon(size: 15),
+            trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+            onPressed: () => openExternal(kPlayUrl),
           ),
         ),
         _Line(
           label: 'Download your latest report',
-          value: WebLink(
+          value: WebButton.secondary(
             label: 'SAP portal',
-            external: true,
-            onTap: () => openExternal(kSapUrl),
+            compact: true,
+            leading: const SapPortalIcon(width: 22, height: 18),
+            trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+            onPressed: () => openExternal(kSapUrl),
+          ),
+        ),
+        _Line(
+          label: 'Usage terms, liability & privacy disclaimers',
+          value: WebButton.secondary(
+            label: 'Terms',
+            compact: true,
+            icon: Icons.description_outlined,
+            onPressed: () => context.go('/web/terms'),
           ),
         ),
         const SizedBox(height: 16),

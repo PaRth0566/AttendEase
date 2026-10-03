@@ -58,3 +58,59 @@ class WebDropBridge {
 /// True when this page is open in a browser on an Android device.
 bool isAndroidBrowser() =>
     web.window.navigator.userAgent.toLowerCase().contains('android');
+
+/// Synchronizes a Flutter modal/bottom-sheet with the browser history stack.
+///
+/// On mobile browsers, the system back button or edge swipe triggers the
+/// browser's native `history.back()`. Without this, the browser pops the
+/// underlying page URL (e.g. from `/web/calendar` back to `/web/dashboard`),
+/// causing the background page to navigate while leaving the sheet open.
+///
+/// By pushing a dummy history entry when a modal opens:
+/// 1. A back press pops the dummy entry instead of the real page route.
+/// 2. The `popstate` event is caught to dismiss the Flutter modal sheet.
+/// 3. If dismissed by user interaction instead, the dummy entry is popped cleanly.
+class WebModalHistory {
+  final VoidCallback _closeModal;
+  web.EventListener? _listener;
+  bool _poppedByBrowser = false;
+  bool _disposed = false;
+
+  WebModalHistory(this._closeModal) {
+    if (!kIsWeb) return;
+    try {
+      web.window.history.pushState(
+        'attendease_modal'.toJS,
+        '',
+        web.window.location.href,
+      );
+
+      _listener = ((web.Event _) {
+        if (_disposed) return;
+        _poppedByBrowser = true;
+        _closeModal();
+      }).toJS;
+
+      web.window.addEventListener('popstate', _listener!);
+    } catch (e) {
+      debugPrint('WebModalHistory error: $e');
+    }
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (!kIsWeb) return;
+    try {
+      if (_listener != null) {
+        web.window.removeEventListener('popstate', _listener!);
+        _listener = null;
+      }
+      if (!_poppedByBrowser) {
+        web.window.history.back();
+      }
+    } catch (e) {
+      debugPrint('WebModalHistory dispose error: $e');
+    }
+  }
+}

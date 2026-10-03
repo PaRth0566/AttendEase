@@ -105,12 +105,12 @@ Future<void> _loadFonts() async {
     inter.addFont(Future.value(ByteData.sublistView(bytes)));
   }
   await inter.load();
-  final serifLoader = FontLoader('InstrumentSerif');
-  for (final f in ['Regular', 'Italic']) {
-    final bytes = File('assets/fonts/InstrumentSerif-$f.ttf').readAsBytesSync();
-    serifLoader.addFont(Future.value(ByteData.sublistView(bytes)));
+  final poppinsLoader = FontLoader('Poppins');
+  for (final f in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    final bytes = File('assets/fonts/Poppins-$f.ttf').readAsBytesSync();
+    poppinsLoader.addFont(Future.value(ByteData.sublistView(bytes)));
   }
-  await serifLoader.load();
+  await poppinsLoader.load();
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   final icons = File(
     '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
@@ -346,6 +346,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
       expect(find.text('Drop your report here.'), findsOneWidget);
+      expect(find.textContaining('Terms and Conditions'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

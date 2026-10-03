@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -130,6 +131,11 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
   }) async {
+    if (kIsWeb) {
+      applyThemeChange();
+      onMidpoint?.call();
+      return;
+    }
     if (_capturing || _snapshot != null) {
       applyThemeChange();
       onMidpoint?.call();
