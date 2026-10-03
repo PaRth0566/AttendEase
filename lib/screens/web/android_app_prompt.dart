@@ -44,7 +44,7 @@ Future<void> maybePromptAndroidApp(BuildContext context) async {
           children: [
             Text('ON ANDROID?', style: caps(p.muted)),
             const SizedBox(height: 8),
-            Text('There\'s an app for that.', style: serif(32, p.ink)),
+            Text('There\'s an app for that.', style: display(24, p.ink, weight: FontWeight.w600)),
             const SizedBox(height: 10),
             Text(
               'Mark attendance every day, open reports straight from the SAP '
@@ -54,7 +54,7 @@ Future<void> maybePromptAndroidApp(BuildContext context) async {
             const SizedBox(height: 22),
             WebButton(
               label: 'Get it on Google Play',
-              icon: Icons.shop_outlined,
+              leading: const GooglePlayIcon(size: 18),
               onPressed: () => Navigator.of(ctx).pop(true),
             ),
             const SizedBox(height: 8),
