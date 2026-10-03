@@ -46,8 +46,8 @@ class WebPalette {
   Color get good => dark ? const Color(0xFF7FCB98) : const Color(0xFF2B7748);
   Color get bad => dark ? const Color(0xFFF2875C) : const Color(0xFFBF3F0B);
   Color get warn => dark ? const Color(0xFFE3B65C) : const Color(0xFF9A5E05);
-  Color get link => dark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-  Color get linkHover => dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8);
+  Color get link => ink;
+  Color get linkHover => dark ? Colors.white : const Color(0xFF000000);
 
   Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
   Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
@@ -325,7 +325,10 @@ class WebSection extends StatelessWidget {
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: display(narrow ? 22 : 26, p.ink, weight: FontWeight.w600)),
+        Text(
+          title,
+          style: display(narrow ? 22 : 26, p.ink, weight: FontWeight.w600),
+        ),
         if (note != null) ...[
           const SizedBox(height: 4),
           Text(note!, style: sans(13.5, p.muted, height: 1.45)),
@@ -417,9 +420,7 @@ class WebButton extends StatelessWidget {
               ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9)
               : const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
         ),
-        minimumSize: WidgetStatePropertyAll(
-          Size(0, compact ? 38 : 44),
-        ),
+        minimumSize: WidgetStatePropertyAll(Size(0, compact ? 38 : 44)),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: WidgetStateProperty.resolveWith(
           (s) =>
@@ -434,7 +435,9 @@ class WebButton extends StatelessWidget {
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
-            side: border == null ? BorderSide.none : BorderSide(color: border, width: 1.2),
+            side: border == null
+                ? BorderSide.none
+                : BorderSide(color: border, width: 1.2),
           ),
         ),
         textStyle: WidgetStatePropertyAll(
@@ -452,10 +455,7 @@ class WebButton extends StatelessWidget {
             const SizedBox(width: 9),
           ],
           Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
-          if (trailing != null) ...[
-            const SizedBox(width: 7),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 7), trailing!],
         ],
       ),
     );
@@ -511,7 +511,6 @@ class SapPortalIcon extends StatelessWidget {
   }
 }
 
-
 /// Underlined text link with distinct accent color. [external] adds a ↗.
 class WebLink extends StatefulWidget {
   final String label;
@@ -547,6 +546,9 @@ class _WebLinkState extends State<WebLink> {
         : p.linkHover;
     final c = _hover ? hoverColor : baseColor;
     final showUnderline = widget.underline || _hover;
+    final decorationColor = widget.color != null
+        ? c.withValues(alpha: _hover ? 1.0 : 0.6)
+        : (_hover ? c : p.muted);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -561,8 +563,10 @@ class _WebLinkState extends State<WebLink> {
               widget.size,
               c,
               weight: FontWeight.w600,
-              decoration: showUnderline ? TextDecoration.underline : TextDecoration.none,
-              decorationColor: c.withValues(alpha: _hover ? 1.0 : 0.6),
+              decoration: showUnderline
+                  ? TextDecoration.underline
+                  : TextDecoration.none,
+              decorationColor: decorationColor,
             ),
             children: [
               if (widget.external)
@@ -948,7 +952,10 @@ class WebPercentField extends StatelessWidget {
         suffixStyle: sans(14, p.muted),
         filled: true,
         fillColor: p.raised,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 10,
+        ),
         border: b(p.ruleStrong),
         enabledBorder: b(p.ruleStrong),
         disabledBorder: b(p.rule),
