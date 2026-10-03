@@ -1,0 +1,147 @@
+// The web dashboard's "What stands out", "Term at a glance" and "Each subject
+// over time" sections.
+import 'package:attend_ease/models/subject.dart';
+import 'package:attend_ease/screens/web/web_insights.dart';
+import 'package:attend_ease/services/web_report_store.dart';
+import 'package:attend_ease/theme/app_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+
+/// Six weeks, Mon–Fri, three subjects in fixed slots:
+/// 1 Algorithms always attended, 2 Networks missed every Friday,
+/// 3 Compilers missed every other lecture.
+WebReport _report({String termEnd = '2026-10-02'}) {
+  const slots = [(1, '9:00:00 AM'), (2, '11:00:00 AM'), (3, '2:00:00 PM')];
+  final lectures = <WebLecture>[];
+  var n = 0;
+  for (var d = DateTime(2026, 8, 17);
+      !d.isAfter(DateTime(2026, 9, 25));
+      d = DateTime(d.year, d.month, d.day + 1)) {
+    if (d.weekday > 5) continue;
+    for (final (id, time) in slots) {
+      final absent = switch (id) {
+        2 => d.weekday == DateTime.friday,
+        3 => n++ % 2 == 0,
+        _ => false,
+      };
+      lectures.add(
+        WebLecture(
+          date: DateFormat('yyyy-MM-dd').format(d),
+          subjectId: id,
+          time: time,
+          status: absent ? 'A' : 'P',
+        ),
+      );
+    }
+  }
+  return WebReport(
+    studentName: 'Test Student',
+    program: 'B.Tech',
+    semester: '5',
+    academicYear: '2026-27',
+    collegeType: 'degree',
+    startDate: '2026-08-17',
+    endDate: '2026-09-25',
+    fileName: 'r.pdf',
+    uploadedAt: DateTime(2026, 9, 26),
+    source: 'local',
+    overallTarget: 75,
+    subjects: [
+      for (final (i, name) in const ['Algorithms', 'Networks', 'Compilers'].indexed)
+        Subject(id: i + 1, name: name, requiredPercent: 75, semester: 5),
+    ],
+    lectures: lectures,
+    fixedStats: const {},
+    termEnd: termEnd,
+  );
+}
+
+void main() {
+  group('standoutsFor', () {
+    test('names the subject furthest below target, with the lectures to attend', () {
+      final s = standoutsFor(_report(), 75);
+      // Compilers: 15 of 30. Getting to 75% takes 30 straight lectures.
+      expect(s.first.tone.name, 'bad');
+      expect(
+        s.first.text,
+        'Compilers is at 50%. Attend the next 30 lectures to get back to 75%.',
+      );
+    });
+
+    test('picks out the weakest weekday', () {
+      final s = standoutsFor(_report(), 75);
+      expect(
+        s.map((e) => e.text),
+        contains(
+          'Fridays are your weakest day at 50%. Your best is Monday.',
+        ),
+      );
+    });
+
+    test('finds the subject with the most room to coast', () {
+      // Algorithms is at 100%: 30 lectures leave room for 10 misses, more
+      // than the 5 it has left this (one-week) term.
+      final s = standoutsFor(_report(), 75);
+      expect(
+        s.last.text,
+        'You could skip Algorithms entirely until the end of term and stay '
+        'on 75%.',
+      );
+    });
+
+    test('a longer term ends the coast on the 11th lecture', () {
+      // Ten misses from 28 Sep: Algorithms drops below 75% on 12 Oct.
+      final s = standoutsFor(_report(termEnd: '2026-12-31'), 75);
+      expect(
+        s.last.text,
+        'You could skip Algorithms entirely until 12 Oct and stay on 75%.',
+      );
+    });
+  });
+
+  group('sections render', () {
+    Future<void> pump(WidgetTester tester, Widget child) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('What stands out shows each finding', (tester) async {
+      await pump(tester, WebStandouts(items: standoutsFor(_report(), 75)));
+      expect(find.textContaining('weakest day', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Term at a glance summarises class days', (tester) async {
+      await pump(tester, WebTermHeatmap(report: _report()));
+      // Every Friday loses Networks; every day also loses or keeps Compilers.
+      expect(
+        find.textContaining('class days', findRichText: true),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a subject row draws its own trend', (tester) async {
+      await pump(
+        tester,
+        WebSubjectTrend(report: _report(), subjectId: 3, target: 75),
+      );
+      expect(find.byType(CustomPaint), findsWidgets);
+      expect(find.textContaining('trend appears'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

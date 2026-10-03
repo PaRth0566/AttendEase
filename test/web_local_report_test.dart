@@ -333,6 +333,13 @@ void main() {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard');
       expect(find.textContaining('LECTURES'), findsNothing);
+      // The ledger sits below "What stands out", past the fold at 1000px.
+      // Centre it, clear of the sticky header.
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Computer Networks').first),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Computer Networks').first);
       await tester.pumpAndSettle();
       expect(find.textContaining('LECTURES'), findsOneWidget);

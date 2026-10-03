@@ -126,6 +126,10 @@ class WebReport {
   final List<WebLecture> lectures;
   final Map<int, Map<String, int>> fixedStats;
 
+  /// Last day of term as `yyyy-MM-dd`, set by the user for projections.
+  /// Empty when unset: reports never carry it.
+  final String termEnd;
+
   const WebReport({
     required this.studentName,
     required this.program,
@@ -141,7 +145,10 @@ class WebReport {
     required this.subjects,
     required this.lectures,
     required this.fixedStats,
+    this.termEnd = '',
   });
+
+  DateTime? get termEndDay => DateTime.tryParse(termEnd);
 
   bool get isJunior => collegeType == 'junior';
 
@@ -177,16 +184,39 @@ class WebReport {
   /// scheme the parser uses for real rows.
   List<WebLecture> expectedOn(DateTime day) {
     final real = lectures.where((l) => !l.simulated).toList();
-    final records = [
-      for (final l in real)
-        {
-          'date': l.date,
-          'subject': subjectName(l.subjectId),
-          'status': l.status,
-          'time': l.time,
-        },
-    ];
-    final names = LocalPdfParser.inferWeeklyTimetable(records)['${day.weekday}'];
+    return _expectedOn(day, _weeklyTimetable(real), real);
+  }
+
+  /// [expectedOn] for every day in `(from, to]`, inferring the timetable once.
+  List<WebLecture> expectedBetween(DateTime from, DateTime to) {
+    final real = lectures.where((l) => !l.simulated).toList();
+    final timetable = _weeklyTimetable(real);
+    final out = <WebLecture>[];
+    for (var d = DateTime(from.year, from.month, from.day + 1);
+        !d.isAfter(to);
+        d = DateTime(d.year, d.month, d.day + 1)) {
+      out.addAll(_expectedOn(d, timetable, real));
+    }
+    return out;
+  }
+
+  Map<String, List<String>> _weeklyTimetable(List<WebLecture> real) =>
+      LocalPdfParser.inferWeeklyTimetable([
+        for (final l in real)
+          {
+            'date': l.date,
+            'subject': subjectName(l.subjectId),
+            'status': l.status,
+            'time': l.time,
+          },
+      ]);
+
+  List<WebLecture> _expectedOn(
+    DateTime day,
+    Map<String, List<String>> timetable,
+    List<WebLecture> real,
+  ) {
+    final names = timetable['${day.weekday}'];
     if (names == null) return const [];
     final idByName = {for (final s in subjects) s.name: s.id!};
     final base = DateFormat('yyyy-MM-dd').format(day);
@@ -256,6 +286,7 @@ class WebReport {
     double? overallTarget,
     List<Subject>? subjects,
     List<WebLecture>? lectures,
+    String? termEnd,
   }) => WebReport(
     studentName: studentName,
     program: program,
@@ -271,6 +302,7 @@ class WebReport {
     subjects: subjects ?? this.subjects,
     lectures: lectures ?? this.lectures,
     fixedStats: fixedStats,
+    termEnd: termEnd ?? this.termEnd,
   );
 
   Map<String, dynamic> toJson() => {
@@ -291,6 +323,7 @@ class WebReport {
     'fixedStats': {
       for (final e in fixedStats.entries) '${e.key}': e.value,
     },
+    if (termEnd.isNotEmpty) 'termEnd': termEnd,
   };
 
   factory WebReport.fromJson(Map<String, dynamic> j) => WebReport(
@@ -321,6 +354,7 @@ class WebReport {
           'total': ((e.value as Map)['total'] as num).toInt(),
         },
     },
+    termEnd: (j['termEnd'] ?? '') as String,
   );
 }
 
@@ -468,6 +502,17 @@ class WebReportStore extends ChangeNotifier {
     final r = _report;
     if (r == null) return;
     await save(r.copyWith(overallTarget: value));
+  }
+
+  /// Saves the last day of term used by projections; null clears it.
+  Future<void> setTermEnd(DateTime? day) async {
+    final r = _report;
+    if (r == null) return;
+    await save(
+      r.copyWith(
+        termEnd: day == null ? '' : DateFormat('yyyy-MM-dd').format(day),
+      ),
+    );
   }
 
   Future<void> setSubjectTarget(int subjectId, double value) =>

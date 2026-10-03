@@ -49,6 +49,12 @@ class WebPalette {
   Color get link => ink;
   Color get linkHover => dark ? Colors.white : const Color(0xFF000000);
 
+  // Chart series, in this order only: validated as a set for colour-blind
+  // separation on both surfaces. Identity, never status.
+  Color get series1 => dark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6);
+  Color get series2 => dark ? const Color(0xFFD95926) : const Color(0xFFEB6834);
+  Color get series3 => dark ? const Color(0xFF199E70) : const Color(0xFF1BAF7A);
+
   Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
   Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
   Color get warnSoft => warn.withValues(alpha: dark ? 0.15 : 0.11);
@@ -1015,7 +1021,8 @@ Future<T?> showWebSheet<T>({
                   ),
                 ),
               ),
-              Flexible(child: builder(ctx)),
+              // Text in sheets is selectable, like the pages behind them.
+              Flexible(child: SelectionArea(child: builder(ctx))),
             ],
           ),
         );
@@ -1062,7 +1069,7 @@ Future<T?> showWebDialog<T>({
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: builder(ctx),
+            child: SelectionArea(child: builder(ctx)),
           ),
         );
       },

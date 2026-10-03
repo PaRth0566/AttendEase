@@ -109,7 +109,8 @@ class _WebAppShellState extends State<WebAppShell> {
           preferredSize: const Size.fromHeight(_deskBarHeight),
           child: _WideHeader(index: index, onSelect: _go),
         ),
-        body: widget.navigationShell,
+        // Every page's text is selectable and copyable, as on the home page.
+        body: SelectionArea(child: widget.navigationShell),
       );
     }
 
@@ -128,7 +129,7 @@ class _WebAppShellState extends State<WebAppShell> {
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
-        child: widget.navigationShell,
+        child: SelectionArea(child: widget.navigationShell),
       ),
       bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
     );

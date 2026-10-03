@@ -1,0 +1,241 @@
+// "Where you'll finish" on the web dashboard: the projection maths, the
+// saved term end, and that the controls drive the third line.
+import 'package:attend_ease/models/subject.dart';
+import 'package:attend_ease/screens/web/web_projection.dart';
+import 'package:attend_ease/services/web_report_store.dart';
+import 'package:attend_ease/theme/app_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Mon..Fri: weekday -> subject per slot.
+const _timetable = {
+  1: [1, 2],
+  2: [2, 1],
+  3: [1, 2],
+  4: [2, 1],
+  5: [1, 2],
+};
+const _times = ['9:00:00 AM', '11:00:00 AM'];
+
+/// Four weeks from Mon 31 Aug 2026 to Fri 25 Sep. Subject 2 misses every
+/// 9:00 lecture, subject 1 misses every fourth one.
+WebReport _report({String termEnd = ''}) {
+  final lectures = <WebLecture>[];
+  var n = 0;
+  for (var d = DateTime(2026, 8, 31);
+      !d.isAfter(DateTime(2026, 9, 25));
+      d = DateTime(d.year, d.month, d.day + 1)) {
+    for (final (slot, id) in (_timetable[d.weekday] ?? const <int>[]).indexed) {
+      n++;
+      final absent = id == 2 ? slot == 0 : n % 4 == 0;
+      lectures.add(
+        WebLecture(
+          date: DateFormat('yyyy-MM-dd').format(d),
+          subjectId: id,
+          time: _times[slot],
+          status: absent ? 'A' : 'P',
+        ),
+      );
+    }
+  }
+  return WebReport(
+    studentName: 'Test Student',
+    program: 'B.Tech',
+    semester: '5',
+    academicYear: '2026-27',
+    collegeType: 'degree',
+    startDate: '2026-08-31',
+    endDate: '2026-09-25',
+    fileName: 'r.pdf',
+    uploadedAt: DateTime(2026, 9, 26),
+    source: 'local',
+    overallTarget: 75,
+    subjects: [
+      Subject(id: 1, name: 'Algorithms', requiredPercent: 75, semester: 5),
+      Subject(id: 2, name: 'Networks', requiredPercent: 80, semester: 5),
+    ],
+    lectures: lectures,
+    fixedStats: const {},
+    termEnd: termEnd,
+  );
+}
+
+/// Two weeks after the last record: 10 weekdays, two lectures each.
+final _end = DateTime(2026, 10, 9);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Projection.build', () {
+    test('counts history and the lectures left from the timetable', () {
+      final r = _report();
+      final pr = Projection.build(report: r, target: 75, end: _end)!;
+      final a = r.lectures.where((l) => l.status == 'P').length;
+      expect(pr.total, r.lectures.length);
+      expect(pr.attended, a);
+      expect(pr.from, DateTime(2026, 9, 25));
+      expect(pr.left, 20);
+      expect(pr.slots.values, ['9:00 AM', '11:00 AM']);
+      expect(pr.weekdays, [1, 2, 3, 4, 5]);
+    });
+
+    test('attend-all and the miss budget agree with the formula', () {
+      final r = _report();
+      final pr = Projection.build(report: r, target: 75, end: _end)!;
+      expect(
+        pr.lines[0].finalPct,
+        closeTo((pr.attended + 20) / (pr.total + 20) * 100, 1e-9),
+      );
+      // Missing exactly maxMiss lands on or above target; one more does not.
+      double finish(int miss) => Projection.build(
+        report: r,
+        target: 75,
+        end: _end,
+        custom: CustomScenario(countMode: true, missCount: miss),
+      )!.lines[2].finalPct;
+      expect(pr.maxMiss, greaterThan(0));
+      expect(finish(pr.maxMiss), greaterThanOrEqualTo(75 - 1e-9));
+      expect(finish(pr.maxMiss + 1), lessThan(75));
+    });
+
+    test('the slider defaults to the budget and spreads misses evenly', () {
+      final pr = Projection.build(
+        report: _report(),
+        target: 75,
+        end: _end,
+        custom: const CustomScenario(countMode: true),
+      )!;
+      expect(pr.missCount, pr.maxMiss);
+      expect(pr.lines[2].attended, 20 - pr.missCount);
+      expect(pr.lines[2].short, 'Miss ${pr.missCount}');
+    });
+
+    test('skipping a slot and a weekday drops those lectures only', () {
+      final pr = Projection.build(
+        report: _report(),
+        target: 75,
+        end: _end,
+        // 9:00 every day (10) plus Friday's 11:00 (2) — the Friday 9:00s
+        // are already counted, so 12 in all.
+        custom: const CustomScenario(
+          skipMinutes: {9 * 60},
+          skipWeekdays: {DateTime.friday},
+        ),
+      )!;
+      expect(pr.lines[2].attended, 20 - 12);
+      expect(pr.lines[2].label, 'Skip 9:00 AM and Fridays (12 lectures)');
+      expect(pr.lines[2].short, 'Skip 9:00 AM + Fri');
+    });
+
+    test('one subject uses only its own lectures and target', () {
+      final r = _report();
+      final pr = Projection.build(
+        report: r,
+        target: 80,
+        end: _end,
+        subjectId: 2,
+      )!;
+      final mine = r.lectures.where((l) => l.subjectId == 2);
+      expect(pr.total, mine.length);
+      expect(pr.attended, mine.where((l) => l.status == 'P').length);
+      expect(pr.left, 10);
+      // Networks sits at 40%: even ten straight lectures can't reach 80%.
+      expect(pr.maxMiss, lessThan(0));
+    });
+
+    test('nothing left when the end is on or before the last record', () {
+      final pr = Projection.build(
+        report: _report(),
+        target: 75,
+        end: DateTime(2026, 9, 25),
+      )!;
+      expect(pr.left, 0);
+      expect(pr.lines.every((l) => l.points.length == 1), isTrue);
+    });
+  });
+
+  group('term end', () {
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await WebReportStore.instance.clear();
+    });
+
+    test('round-trips through JSON and is absent by default', () {
+      expect(_report().toJson().containsKey('termEnd'), isFalse);
+      final back = WebReport.fromJson(_report(termEnd: '2026-11-14').toJson());
+      expect(back.termEndDay, DateTime(2026, 11, 14));
+    });
+
+    test('the store saves and clears it', () async {
+      await WebReportStore.instance.save(_report());
+      await WebReportStore.instance.setTermEnd(DateTime(2026, 11, 14));
+      expect(WebReportStore.instance.report!.termEnd, '2026-11-14');
+      await WebReportStore.instance.setTermEnd(null);
+      expect(WebReportStore.instance.report!.termEndDay, isNull);
+    });
+  });
+
+  group('WebProjection', () {
+    Future<void> pump(WidgetTester tester, WebReport r) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(24),
+              child: WebProjection(report: r, overallTarget: 75),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('starts on the earliest slot, flags an estimated end', (
+      tester,
+    ) async {
+      await pump(tester, _report());
+      expect(find.text('estimate'), findsOneWidget);
+      expect(find.textContaining('Skip 9:00 AM ('), findsOneWidget);
+      expect(find.text('Attend every lecture'), findsOneWidget);
+    });
+
+    testWidgets('a saved end date replaces the estimate', (tester) async {
+      await pump(tester, _report(termEnd: '2026-10-09'));
+      expect(find.text('estimate'), findsNothing);
+      expect(find.text('9 Oct 2026'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+    });
+
+    testWidgets('chips and the slider drive the third line', (tester) async {
+      await pump(tester, _report(termEnd: '2026-10-09'));
+      await tester.tap(find.text('Fri'));
+      await tester.pump();
+      expect(
+        find.text('Skip 9:00 AM and Fridays (12 lectures)'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Miss a number'));
+      await tester.pump();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(find.textContaining(', spread evenly'), findsOneWidget);
+    });
+
+    testWidgets('picking a subject rescopes the sentence', (tester) async {
+      await pump(tester, _report(termEnd: '2026-10-09'));
+      await tester.tap(find.text('Overall'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Networks').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Even attending every Networks lecture'),
+        findsOneWidget,
+      );
+    });
+  });
+}

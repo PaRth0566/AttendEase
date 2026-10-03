@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -9,10 +7,12 @@ import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/calculation_utils.dart';
 import 'web_app_shell.dart';
+import 'web_insights.dart';
+import 'web_projection.dart';
 import 'web_ui.dart';
 
 /// Overview of the saved report: the headline answer, this week's skip plan,
-/// every subject as a ledger, and the semester trend.
+/// every subject as a ledger, and where the term is heading.
 class WebDashboardPage extends StatelessWidget {
   const WebDashboardPage({super.key});
 
@@ -80,6 +80,10 @@ class _DashboardBody extends StatelessWidget {
       }
     }
 
+    final standouts = r.hasDailyRecords
+        ? standoutsFor(r, target)
+        : const <Standout>[];
+
     // Section rhythm: generous on wide screens, tight on a phone where every
     // empty line pushes the next answer below the fold.
     final narrow = AppBreakpoints.isWebMobile(context);
@@ -107,6 +111,13 @@ class _DashboardBody extends StatelessWidget {
           subjects: r.subjects.length,
         ),
         sectionGap,
+        if (standouts.isNotEmpty) ...[
+          WebSection(
+            title: 'What stands out',
+            child: WebStandouts(items: standouts),
+          ),
+          sectionGap,
+        ],
         if (r.hasDailyRecords) ...[
           _WeekSection(plan: week, report: r),
           sectionGap,
@@ -115,11 +126,20 @@ class _DashboardBody extends StatelessWidget {
         sectionGap,
         if (r.hasDailyRecords)
           WebSection(
-            title: 'Running attendance',
-            note: 'Your overall percentage at the end of each day in the report.',
-            child: _TrendChartBox(report: r, target: target),
-          )
-        else
+            title: "Where you'll finish",
+            note:
+                'Your running percentage so far, and three ways the rest of '
+                'term could go.',
+            child: WebProjection(report: r, overallTarget: target),
+          ),
+        if (r.hasDailyRecords) ...[
+          sectionGap,
+          WebSection(
+            title: 'Term at a glance',
+            note: 'Share of each day’s lectures you attended.',
+            child: WebTermHeatmap(report: r),
+          ),
+        ] else
           WebSection(
             title: 'Day-by-day detail',
             child: Text(
@@ -930,6 +950,16 @@ class _SubjectDetail extends StatelessWidget {
                 ),
             ],
           ),
+        if (report.hasDailyRecords) ...[
+          const SizedBox(height: 22),
+          Text('OVER TIME', style: caps(p.faint)),
+          const SizedBox(height: 8),
+          WebSubjectTrend(
+            report: report,
+            subjectId: subject.id!,
+            target: target,
+          ),
+        ],
       ],
     );
 
@@ -986,327 +1016,4 @@ class _SubjectDetail extends StatelessWidget {
             ),
     );
   }
-}
-
-// ── Trend ───────────────────────────────────────────────────────────────────
-
-class _TrendPoint {
-  final DateTime date;
-  final int attended;
-  final int total;
-  const _TrendPoint(this.date, this.attended, this.total);
-  double get pct => percentOf(attended, total);
-}
-
-List<_TrendPoint> _cumulativeTrend(List<WebLecture> lectures) {
-  final byDay = <DateTime, List<WebLecture>>{};
-  for (final l in lectures) {
-    if (l.status != 'P' && l.status != 'A') continue;
-    final d = l.day;
-    if (d == null) continue;
-    (byDay[d] ??= []).add(l);
-  }
-  final days = byDay.keys.toList()..sort();
-  var a = 0, t = 0;
-  final out = <_TrendPoint>[];
-  for (final d in days) {
-    for (final l in byDay[d]!) {
-      t++;
-      if (l.status == 'P') a++;
-    }
-    out.add(_TrendPoint(d, a, t));
-  }
-  return out;
-}
-
-class _TrendChartBox extends StatelessWidget {
-  final WebReport report;
-  final double target;
-  const _TrendChartBox({required this.report, required this.target});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final points = _cumulativeTrend(report.lectures);
-    if (points.length < 2) {
-      return Text(
-        'The trend appears once lectures span at least two days.',
-        style: sans(14, p.muted),
-      );
-    }
-    return SizedBox(
-      height: 240,
-      child: _TrendChart(points: points, target: target),
-    );
-  }
-}
-
-class _TrendChart extends StatefulWidget {
-  final List<_TrendPoint> points;
-  final double target;
-  const _TrendChart({required this.points, required this.target});
-
-  @override
-  State<_TrendChart> createState() => _TrendChartState();
-}
-
-class _TrendChartState extends State<_TrendChart> {
-  int? _hover;
-
-  static const _leftPad = 42.0;
-  static const _bottomPad = 26.0;
-  static const _topPad = 10.0;
-
-  (double, double) _range() {
-    final minPct = widget.points.map((p) => p.pct).reduce(math.min);
-    final lo = (math.min(minPct, widget.target) - 5).clamp(0.0, 100.0);
-    return ((lo / 10).floor() * 10.0, 100.0);
-  }
-
-  void _updateHover(Offset local, Size size) {
-    final w = size.width - _leftPad;
-    if (w <= 0) return;
-    final n = widget.points.length;
-    final i = (((local.dx - _leftPad) / w) * (n - 1)).round().clamp(0, n - 1);
-    if (i != _hover) setState(() => _hover = i);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final (lo, hi) = _range();
-    return LayoutBuilder(
-      builder: (context, c) {
-        final size = Size(c.maxWidth, c.maxHeight);
-        final plotW = size.width - _leftPad;
-        final plotH = size.height - _bottomPad - _topPad;
-        final n = widget.points.length;
-        Offset at(int i) => Offset(
-          _leftPad + plotW * (n == 1 ? 0 : i / (n - 1)),
-          _topPad + plotH * (1 - (widget.points[i].pct - lo) / (hi - lo)),
-        );
-        final hover = _hover;
-        return MouseRegion(
-          onHover: (e) => _updateHover(e.localPosition, size),
-          onExit: (_) => setState(() => _hover = null),
-          child: GestureDetector(
-            onPanDown: (d) => _updateHover(d.localPosition, size),
-            onPanUpdate: (d) => _updateHover(d.localPosition, size),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _TrendPainter(
-                      points: widget.points,
-                      lo: lo,
-                      hi: hi,
-                      target: widget.target,
-                      ink: p.ink,
-                      rule: p.rule,
-                      label: p.faint,
-                      targetColor: p.bad,
-                      paper: p.paper,
-                      hover: hover,
-                      leftPad: _leftPad,
-                      bottomPad: _bottomPad,
-                      topPad: _topPad,
-                    ),
-                  ),
-                ),
-                if (hover != null)
-                  Positioned(
-                    left: (at(hover).dx - 75).clamp(0.0, size.width - 150),
-                    top: (at(hover).dy - 66).clamp(-10.0, size.height - 56),
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 150,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.ink,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              DateFormat(
-                                'EEE d MMM',
-                              ).format(widget.points[hover].date),
-                              style: sans(11.5, p.onInk.withValues(alpha: 0.7)),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${widget.points[hover].pct.toStringAsFixed(1)}%   '
-                              '${widget.points[hover].attended}/${widget.points[hover].total}',
-                              style: sans(
-                                13,
-                                p.onInk,
-                                weight: FontWeight.w600,
-                                tabular: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TrendPainter extends CustomPainter {
-  final List<_TrendPoint> points;
-  final double lo;
-  final double hi;
-  final double target;
-  final Color ink;
-  final Color rule;
-  final Color label;
-  final Color targetColor;
-  final Color paper;
-  final int? hover;
-  final double leftPad;
-  final double bottomPad;
-  final double topPad;
-
-  _TrendPainter({
-    required this.points,
-    required this.lo,
-    required this.hi,
-    required this.target,
-    required this.ink,
-    required this.rule,
-    required this.label,
-    required this.targetColor,
-    required this.paper,
-    required this.hover,
-    required this.leftPad,
-    required this.bottomPad,
-    required this.topPad,
-  });
-
-  TextPainter _tp(String s, Color c, {FontWeight w = FontWeight.w400}) =>
-      TextPainter(
-        text: TextSpan(
-          text: s,
-          style: TextStyle(
-            fontSize: 11,
-            color: c,
-            fontWeight: w,
-            fontFamily: kSans,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final plotW = size.width - leftPad;
-    final plotH = size.height - bottomPad - topPad;
-    double y(double pct) => topPad + plotH * (1 - (pct - lo) / (hi - lo));
-    double x(int i) =>
-        leftPad + plotW * (points.length == 1 ? 0 : i / (points.length - 1));
-
-    final rulePaint = Paint()
-      ..color = rule
-      ..strokeWidth = 1;
-    for (var v = lo; v <= hi + 0.01; v += 10) {
-      canvas.drawLine(
-        Offset(leftPad, y(v)),
-        Offset(size.width, y(v)),
-        rulePaint,
-      );
-      final tp = _tp('${v.toStringAsFixed(0)}%', label);
-      tp.paint(canvas, Offset(leftPad - 10 - tp.width, y(v) - tp.height / 2));
-    }
-
-    // Target: dashed vermilion, labelled at the right edge.
-    if (target >= lo && target <= hi) {
-      final ty = y(target);
-      final dash = Paint()
-        ..color = targetColor
-        ..strokeWidth = 1.2;
-      for (var dx = leftPad; dx < size.width; dx += 7) {
-        canvas.drawLine(
-          Offset(dx, ty),
-          Offset(math.min(dx + 3.5, size.width), ty),
-          dash,
-        );
-      }
-      final tp = _tp(
-        'target ${target.toStringAsFixed(0)}%',
-        targetColor,
-        w: FontWeight.w600,
-      );
-      final box = Rect.fromLTWH(
-        size.width - tp.width - 8,
-        ty - tp.height - 5,
-        tp.width + 8,
-        tp.height + 2,
-      );
-      canvas.drawRect(box, Paint()..color = paper);
-      tp.paint(canvas, Offset(box.left + 4, box.top + 1));
-    }
-
-    final idx = {0, points.length ~/ 2, points.length - 1}.toList()..sort();
-    for (final i in idx) {
-      final tp = _tp(DateFormat('d MMM').format(points[i].date), label);
-      final dx = i == 0
-          ? x(i)
-          : (i == points.length - 1 ? x(i) - tp.width : x(i) - tp.width / 2);
-      tp.paint(canvas, Offset(dx, size.height - bottomPad + 9));
-    }
-
-    final path = Path()..moveTo(x(0), y(points[0].pct));
-    for (var i = 1; i < points.length; i++) {
-      path.lineTo(x(i), y(points[i].pct));
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.75
-        ..strokeJoin = StrokeJoin.round
-        ..strokeCap = StrokeCap.round,
-    );
-
-    void marker(int i) {
-      final o = Offset(x(i), y(points[i].pct));
-      canvas.drawCircle(o, 5.5, Paint()..color = paper);
-      canvas.drawCircle(o, 4, Paint()..color = ink);
-    }
-
-    if (hover != null) {
-      canvas.drawLine(
-        Offset(x(hover!), topPad),
-        Offset(x(hover!), topPad + plotH),
-        Paint()
-          ..color = label
-          ..strokeWidth = 1,
-      );
-      marker(hover!);
-    } else {
-      marker(points.length - 1);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_TrendPainter old) =>
-      old.points != points ||
-      old.hover != hover ||
-      old.target != target ||
-      old.ink != ink ||
-      old.paper != paper;
 }
