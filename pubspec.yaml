@@ -114,6 +114,13 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
+    # Display face for the web build's headlines and big numerals — the
+    # "attendance register" look. OFL; licence in assets/fonts/.
+    - family: InstrumentSerif
+      fonts:
+        - asset: assets/fonts/InstrumentSerif-Regular.ttf
+        - asset: assets/fonts/InstrumentSerif-Italic.ttf
+          style: italic
 
 flutter_launcher_icons:
   android: true

@@ -20,13 +20,12 @@ import '../screens/setup/basic_info_screen.dart';
 import '../screens/setup/setup_choice_screen.dart';
 import '../screens/setup/timetable_setup_screen.dart';
 import '../screens/setup/upload_pdf_screen.dart';
-import '../screens/web/aura_landing_page.dart';
-import '../screens/web/aura_upload_config.dart';
 import '../screens/report/subject_detail_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
 import '../models/subject.dart';
 import '../database/db_helper.dart';
 import '../services/cloud_sync_service.dart';
+import 'web_routes.dart';
 
 
 class AppRouter {
@@ -52,9 +51,11 @@ class AppRouter {
   /// the router can skip the lookup entirely and let /app/* through.
   static void markSetupComplete() => _hasDataCache = true;
 
+  static String get _webStart => WebRoutes.start;
+
   static final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: kIsWeb ? '/web/home' : '/',
+    initialLocation: kIsWeb ? _webStart : '/',
     // Never strand the user on go_router's Page Not Found screen.
     //
     // The case this exists for: a PDF opened from another app arrives as an
@@ -68,14 +69,20 @@ class AppRouter {
     // and the PDF is delivered separately over the incoming_pdf channel.
     onException: (context, state, router) {
       debugPrint('Unroutable location ignored: ${state.uri}');
-      router.go(kIsWeb ? '/web/home' : '/');
+      router.go(kIsWeb ? _webStart : '/');
     },
     redirect: (context, state) async {
+      // ── 0. WEB ROUTES ─────────────────────────────────────────
+      // Decided before Firebase is consulted at all: the browser flow keeps
+      // its data in localStorage and never signs anyone in.
+      if (state.matchedLocation.startsWith('/web')) {
+        return WebRoutes.webRedirect(state.matchedLocation);
+      }
+
       final user = FirebaseAuth.instance.currentUser;
       final bool isLoggingIn = state.matchedLocation == '/login' ||
           state.matchedLocation == '/signup' ||
           state.matchedLocation == '/forgot-password';
-      final bool isWebRoute = state.matchedLocation.startsWith('/web');
       final bool isAppRoute = state.matchedLocation.startsWith('/app');
       final bool isSetupRoute = state.matchedLocation.startsWith('/setup');
 
@@ -84,21 +91,13 @@ class AppRouter {
         // Auth pages are always accessible
         if (isLoggingIn) return null;
 
-        // Web routes are public (/web/home, /web/upload, /web/dashboard).
-        // /web/dashboard is guarded at the widget level — if no PDF data
-        // has been parsed in the current session, AuraLandingPage shows
-        // an "Upload Required" empty state instead of the dashboard.
-        if (isWebRoute) {
-          return null;
-        }
-
         // /app/* and /setup/* require login
         if (isAppRoute || isSetupRoute) {
           return kIsWeb ? '/web/home' : '/login';
         }
 
-        // Fallback: send to login or web home
-        return kIsWeb ? '/web/home' : '/login';
+        // Fallback: send to login or the web start page
+        return kIsWeb ? _webStart : '/login';
       }
 
       // ── 2. LOGGED IN ──────────────────────────────────────────
@@ -107,10 +106,6 @@ class AppRouter {
       if (isLoggingIn) {
         return '/app/dashboard';
       }
-
-      // /web/dashboard: no router redirect needed for logged-in users.
-      // Widget-level guard in AuraLandingPage handles the fallback
-      // (shows "Upload Required" empty state when no PDF data is parsed).
 
       // /app/* routes require setup completion (subjects must exist)
       if (isAppRoute) {
@@ -153,45 +148,12 @@ class AppRouter {
         return (_hasDataCache ?? false) ? '/app/dashboard' : '/setup';
       }
 
-      // Allow everything else (/web/home, /web/upload, /setup/*)
+      // Allow everything else (/setup/*)
       return null;
     },
     routes: [
-      // Web Landing Page with Tabs
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) {
-          return AuraLandingPage(
-            initialIndex: navigationShell.currentIndex,
-            navigationShell: navigationShell,
-          );
-        },
-        branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/web/home',
-                builder: (context, state) => const SizedBox.shrink(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/web/upload',
-                builder: (context, state) => const AuraUploadConfig(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/web/dashboard',
-                builder: (context, state) => const SizedBox.shrink(), // Rendered manually in AuraLandingPage for now
-              ),
-            ],
-          ),
-        ],
-      ),
+      // ── Web (browser) experience — see web_routes.dart ────────
+      ...WebRoutes.routes,
 
       // Main App with Tabs (Dashboard, Calendar, Profile)
       StatefulShellRoute.indexedStack(

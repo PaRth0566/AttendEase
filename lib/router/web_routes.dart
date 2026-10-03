@@ -1,0 +1,76 @@
+import 'package:go_router/go_router.dart';
+
+import '../screens/web/web_app_shell.dart';
+import '../screens/web/web_calendar_page.dart';
+import '../screens/web/web_dashboard_page.dart';
+import '../screens/web/web_home_page.dart';
+import '../screens/web/web_profile_page.dart';
+import '../services/web_report_store.dart';
+
+/// The browser experience's routes, kept apart from the mobile app's so the
+/// web flow (localStorage only, no Firebase) can be reasoned about — and
+/// tested — on its own. [AppRouter] mounts these and delegates to
+/// [webRedirect] for anything under `/web`.
+class WebRoutes {
+  WebRoutes._();
+
+  static const home = '/web/home';
+  static const dashboard = '/web/dashboard';
+
+  static const _gated = {'/web/dashboard', '/web/calendar', '/web/profile'};
+
+  /// The start page: straight into the dashboard for a returning visitor.
+  static String get start =>
+      WebReportStore.instance.hasReport ? dashboard : home;
+
+  /// Where a browser visitor belongs, decided purely by whether a report is
+  /// saved locally — the web flow has no account. Null means "stay".
+  static String? webRedirect(String location) {
+    if (location == '/web') return start;
+    if (_gated.contains(location) && !WebReportStore.instance.hasReport) {
+      return home;
+    }
+    return null;
+  }
+
+  static final List<RouteBase> routes = [
+    // Public landing page with the uploader built in. There is no separate
+    // upload screen any more; old links to it land here.
+    GoRoute(path: home, builder: (context, state) => const WebHomePage()),
+    GoRoute(path: '/web/upload', redirect: (context, state) => home),
+    GoRoute(path: '/web', redirect: (context, state) => start),
+
+    // After an upload: Dashboard, Calendar and Profile, all reading the report
+    // saved in localStorage. Guarded by [webRedirect].
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) =>
+          WebAppShell(navigationShell: navigationShell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: dashboard,
+              builder: (context, state) => const WebDashboardPage(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/web/calendar',
+              builder: (context, state) => const WebCalendarPage(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/web/profile',
+              builder: (context, state) => const WebProfilePage(),
+            ),
+          ],
+        ),
+      ],
+    ),
+  ];
+}

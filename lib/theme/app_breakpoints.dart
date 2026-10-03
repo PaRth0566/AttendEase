@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 /// Centralized responsive breakpoints for app + web.
 ///
 /// Before this, width comparisons were inlined per screen (`w < 768` in three
-/// separate places in `aura_landing_page.dart` alone, `w < 1024` in the AI
+/// separate places in the old web landing page alone, `w < 1024` in the AI
 /// dashboard), so the same logical breakpoint drifted between screens. Every
 /// width decision now routes through here.
 ///

@@ -1,0 +1,988 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+
+import '../../theme/theme_provider.dart';
+import '../../utils/percent_input_formatter.dart';
+import '../../widgets/theme_crossfade.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Design language: the attendance register.
+//
+// Warm paper, ink, hairline rules and a serif display face — the look of the
+// physical register a lecturer marks. Colour is reserved for attendance data
+// (present / absent / not updated); chrome stays ink-on-paper. No shadows, no
+// gradients, no icon tiles.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const String kSerif = 'InstrumentSerif';
+const String kSans = 'Inter';
+
+class WebPalette {
+  final bool dark;
+  const WebPalette._(this.dark);
+
+  static WebPalette of(BuildContext context) =>
+      WebPalette._(Theme.of(context).brightness == Brightness.dark);
+
+  Color get paper => dark ? const Color(0xFF12110F) : const Color(0xFFF6F4EE);
+  Color get raised => dark ? const Color(0xFF1A1916) : const Color(0xFFFCFBF8);
+  Color get sunken => dark ? const Color(0xFF211F1B) : const Color(0xFFEDEAE2);
+  Color get rule => dark ? const Color(0xFF2B2925) : const Color(0xFFDDD8CD);
+  Color get ruleStrong =>
+      dark ? const Color(0xFF45413A) : const Color(0xFFBCB5A7);
+
+  Color get ink => dark ? const Color(0xFFEDE9E0) : const Color(0xFF1B1A17);
+  Color get muted => dark ? const Color(0xFFA7A297) : const Color(0xFF68645A);
+  Color get faint => dark ? const Color(0xFF77736A) : const Color(0xFF9C968A);
+  Color get onInk => paper;
+
+  Color get good => dark ? const Color(0xFF7FCB98) : const Color(0xFF2B7748);
+  Color get bad => dark ? const Color(0xFFF2875C) : const Color(0xFFBF3F0B);
+  Color get warn => dark ? const Color(0xFFE3B65C) : const Color(0xFF9A5E05);
+
+  Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
+  Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
+  Color get warnSoft => warn.withValues(alpha: dark ? 0.15 : 0.11);
+
+  Color tone(WebTone t) => switch (t) {
+    WebTone.good => good,
+    WebTone.warn => warn,
+    WebTone.bad => bad,
+    WebTone.neutral => muted,
+  };
+
+  Color toneSoft(WebTone t) => switch (t) {
+    WebTone.good => goodSoft,
+    WebTone.warn => warnSoft,
+    WebTone.bad => badSoft,
+    WebTone.neutral => sunken,
+  };
+
+  Color statusColor(String status) => switch (status) {
+    'P' => good,
+    'A' => bad,
+    'NU' => warn,
+    _ => faint,
+  };
+}
+
+// ── Type ────────────────────────────────────────────────────────────────────
+
+TextStyle serif(
+  double size,
+  Color color, {
+  bool italic = false,
+  double height = 1.08,
+}) => TextStyle(
+  fontFamily: kSerif,
+  fontSize: size,
+  fontWeight: FontWeight.w400,
+  fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+  height: height,
+  letterSpacing: size >= 36 ? -size * 0.02 : 0,
+  color: color,
+);
+
+TextStyle sans(
+  double size,
+  Color color, {
+  FontWeight weight = FontWeight.w400,
+  double? height,
+  bool tabular = false,
+  double spacing = 0,
+  TextDecoration? decoration,
+}) => TextStyle(
+  fontFamily: kSans,
+  fontSize: size,
+  fontWeight: weight,
+  height: height,
+  letterSpacing: spacing,
+  color: color,
+  decoration: decoration,
+  decorationColor: color,
+  fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
+);
+
+/// Small capitals for column headings and labels. Pass upper-case text.
+TextStyle caps(Color color) =>
+    sans(11, color, weight: FontWeight.w600, spacing: 0.9);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Attendance logic shared by the web screens
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum WebTone { good, warn, bad, neutral }
+
+/// On target is good; within 5 points below is a warning; further is bad.
+WebTone toneFor(double percent, double target, {bool hasData = true}) {
+  if (!hasData) return WebTone.neutral;
+  if (percent >= target - 1e-9) return WebTone.good;
+  if (percent >= target - 5) return WebTone.warn;
+  return WebTone.bad;
+}
+
+double percentOf(int attended, int total) =>
+    total == 0 ? 0 : attended / total * 100;
+
+/// How many lectures can be missed (positive) or must be attended (negative)
+/// to sit exactly at [target]. Null when the target cannot be recovered.
+int? marginLectures(int attended, int total, double target) {
+  if (total == 0) return 0;
+  final req = target / 100;
+  if (req <= 0) return total;
+  if (percentOf(attended, total) >= target - 1e-9) {
+    return math.max(0, (attended / req - total).floor());
+  }
+  if (target >= 100) return null;
+  return -(((req * total) - attended) / (1 - req)).ceil();
+}
+
+/// One sentence for a subject or overall: what to do next.
+String insightFor(int attended, int total, double target) {
+  if (total == 0) return 'No lectures recorded yet.';
+  final m = marginLectures(attended, total, target);
+  final t = target.toStringAsFixed(0);
+  if (m == null) return 'A 100% target cannot be recovered after an absence.';
+  if (m > 0) {
+    return 'You can miss the next $m lecture${m == 1 ? '' : 's'} and stay above $t%.';
+  }
+  if (m == 0) {
+    return 'Right on the line. Attend the next lecture to stay at $t%.';
+  }
+  final n = -m;
+  return 'Attend the next $n lecture${n == 1 ? '' : 's'} to reach $t%.';
+}
+
+/// The terse form used in tables: "Can miss 4", "Attend 13", "On the line".
+String standingFor(int attended, int total, double target) {
+  if (total == 0) return 'No lectures';
+  final m = marginLectures(attended, total, target);
+  if (m == null) return 'Unrecoverable';
+  if (m > 0) return 'Can miss $m';
+  if (m == 0) return 'On the line';
+  return 'Attend ${-m}';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Formatting
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// ISO dates become "12 Aug 2025"; anything else (AI free text) is kept.
+String formatReportDate(String raw) {
+  final d = DateTime.tryParse(raw.trim());
+  return d == null ? raw.trim() : DateFormat('d MMM yyyy').format(d);
+}
+
+String formatPercent(double p) => p == p.roundToDouble()
+    ? '${p.toStringAsFixed(0)}%'
+    : '${p.toStringAsFixed(1)}%';
+
+String firstNameOf(String full) {
+  final parts = full.trim().split(RegExp(r'\s+'));
+  if (parts.isEmpty || parts.first.isEmpty) return '';
+  final f = parts.first;
+  return f[0].toUpperCase() + f.substring(1).toLowerCase();
+}
+
+String initialsOf(String full) {
+  final parts = full
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return 'AE';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return (parts.first[0] + parts.last[0]).toUpperCase();
+}
+
+/// SAP reports shout names and programmes in capitals ("PARTH MEHTA"); soften
+/// those to Title Case. Text that already has mixed case ("B.Tech") is kept.
+String titleCase(String s) {
+  if (s != s.toUpperCase()) return s.trim();
+  return s
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+}
+
+String shortTime(String t) =>
+    t.replaceFirstMapped(RegExp(r'^(\d{1,2}:\d{2}):\d{2}'), (m) => m.group(1)!);
+
+String statusWord(String s) => switch (s) {
+  'P' => 'Present',
+  'A' => 'Absent',
+  'NU' => 'Not updated',
+  _ => 'Not conducted',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Primitives
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Phone-width browser window. Mirrors `AppBreakpoints.isWebMobile`.
+bool webNarrow(BuildContext context) => MediaQuery.sizeOf(context).width < 768;
+
+/// Frosted paper: a translucent bar that blurs whatever scrolls beneath it.
+/// [edge] picks which side carries the hairline.
+class WebBlurBar extends StatelessWidget {
+  final Widget child;
+  final AxisDirection edge;
+
+  const WebBlurBar({
+    super.key,
+    required this.child,
+    this.edge = AxisDirection.down,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final rule = BorderSide(color: p.rule);
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.paper.withValues(alpha: p.dark ? 0.72 : 0.76),
+            border: edge == AxisDirection.down
+                ? Border(bottom: rule)
+                : Border(top: rule),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class Hairline extends StatelessWidget {
+  final bool vertical;
+  final bool strong;
+  const Hairline({super.key, this.vertical = false, this.strong = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final c = strong ? p.ruleStrong : p.rule;
+    return vertical
+        ? Container(width: 1, color: c)
+        : Container(height: 1, color: c);
+  }
+}
+
+/// A serif section heading on a rule, with an optional note and controls.
+class WebSection extends StatelessWidget {
+  final String title;
+  final String? note;
+  final Widget? trailing;
+  final Widget child;
+  final double gap;
+
+  const WebSection({
+    super.key,
+    required this.title,
+    required this.child,
+    this.note,
+    this.trailing,
+    this.gap = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 768;
+    final head = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: serif(narrow ? 26 : 30, p.ink)),
+        if (note != null) ...[
+          const SizedBox(height: 4),
+          Text(note!, style: sans(13.5, p.muted, height: 1.45)),
+        ],
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Hairline(strong: true),
+        const SizedBox(height: 18),
+        if (trailing == null)
+          head
+        else if (narrow) ...[
+          head,
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerLeft, child: trailing!),
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: head),
+              const SizedBox(width: 16),
+              trailing!,
+            ],
+          ),
+        SizedBox(height: gap),
+        child,
+      ],
+    );
+  }
+}
+
+enum _BtnKind { primary, secondary, danger }
+
+/// Ink-filled primary, ruled secondary, or vermilion danger.
+class WebButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final _BtnKind _kind;
+  final bool compact;
+
+  const WebButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.compact = false,
+  }) : _kind = _BtnKind.primary;
+
+  const WebButton.secondary({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.compact = false,
+  }) : _kind = _BtnKind.secondary;
+
+  const WebButton.danger({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.compact = false,
+  }) : _kind = _BtnKind.danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final (Color bg, Color fg, Color? border) = switch (_kind) {
+      _BtnKind.primary => (p.ink, p.onInk, null),
+      _BtnKind.secondary => (Colors.transparent, p.ink, p.ruleStrong),
+      _BtnKind.danger => (p.bad, p.dark ? p.paper : Colors.white, null),
+    };
+    return TextButton(
+      onPressed: onPressed,
+      style: ButtonStyle(
+        padding: WidgetStatePropertyAll(
+          compact
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
+              : const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 0)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (s) =>
+              s.contains(WidgetState.disabled) ? bg.withValues(alpha: 0.4) : bg,
+        ),
+        foregroundColor: WidgetStatePropertyAll(fg),
+        overlayColor: WidgetStatePropertyAll(
+          (_kind == _BtnKind.secondary ? p.ink : p.paper).withValues(
+            alpha: 0.08,
+          ),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+            side: border == null ? BorderSide.none : BorderSide(color: border),
+          ),
+        ),
+        textStyle: WidgetStatePropertyAll(
+          sans(compact ? 13 : 14, fg, weight: FontWeight.w600),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: compact ? 15 : 17),
+            const SizedBox(width: 8),
+          ],
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Underlined-on-hover text link. [external] adds a ↗.
+class WebLink extends StatefulWidget {
+  final String label;
+  final VoidCallback onTap;
+  final bool external;
+  final Color? color;
+  final double size;
+
+  const WebLink({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.external = false,
+    this.color,
+    this.size = 14,
+  });
+
+  @override
+  State<WebLink> createState() => _WebLinkState();
+}
+
+class _WebLinkState extends State<WebLink> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final c = widget.color ?? p.ink;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Text(
+          widget.external ? '${widget.label} ↗' : widget.label,
+          style: sans(
+            widget.size,
+            c,
+            weight: FontWeight.w500,
+            decoration: _hover ? TextDecoration.underline : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A status word with a small leading dot. No fill.
+class WebTag extends StatelessWidget {
+  final String label;
+  final WebTone tone;
+  const WebTag({super.key, required this.label, this.tone = WebTone.neutral});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final c = p.tone(tone);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
+        Text(label, style: sans(13, c, weight: FontWeight.w600)),
+      ],
+    );
+  }
+}
+
+/// A thin attendance bar with a tick where the target sits.
+class WebMeter extends StatelessWidget {
+  final double value;
+  final Color color;
+  final double? target;
+
+  const WebMeter({
+    super.key,
+    required this.value,
+    required this.color,
+    this.target,
+  });
+
+  // No LayoutBuilder: meters sit inside IntrinsicHeight rows, which cannot
+  // measure one. Fractional sizing does the same job.
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return SizedBox(
+      height: 12,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          Container(height: 3, color: p.rule),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: value.clamp(0.0, 1.0)),
+            duration: const Duration(milliseconds: 600),
+            curve: Curves.easeOutCubic,
+            builder: (context, v, _) => FractionallySizedBox(
+              widthFactor: v,
+              child: Container(height: 3, color: color),
+            ),
+          ),
+          if (target != null)
+            Align(
+              alignment: Alignment(target!.clamp(0.0, 1.0) * 2 - 1, 0),
+              child: Container(width: 1.5, height: 12, color: p.ink),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One register mark: P, A, ? (not updated) or – (not conducted).
+class WebMark extends StatelessWidget {
+  final String status;
+  final double size;
+  final bool selected;
+
+  /// A simulated ("what if") lecture: drawn faded, with a dotted edge.
+  final bool simulated;
+
+  const WebMark({
+    super.key,
+    required this.status,
+    this.size = 18,
+    this.selected = false,
+    this.simulated = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final c = p.statusColor(status);
+    final letter = switch (status) {
+      'P' => 'P',
+      'A' => 'A',
+      'NU' => '?',
+      _ => '–',
+    };
+    final mark = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: status == 'A' && !simulated ? p.badSoft : Colors.transparent,
+        border: selected ? Border.all(color: p.ink, width: 1.5) : null,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        letter,
+        style: sans(
+          size * 0.58,
+          c,
+          weight: FontWeight.w700,
+          height: 1,
+        ).copyWith(fontStyle: simulated ? FontStyle.italic : null),
+      ),
+    );
+    if (!simulated) return mark;
+    return Opacity(
+      opacity: 0.6,
+      child: CustomPaint(
+        foregroundPainter: _DottedBox(color: c),
+        child: mark,
+      ),
+    );
+  }
+}
+
+class _DottedBox extends CustomPainter {
+  final Color color;
+  const _DottedBox({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    final r = (Offset.zero & size).deflate(1.5);
+    for (var x = r.left; x < r.right; x += 3) {
+      canvas.drawLine(Offset(x, r.top), Offset(x + 1, r.top), paint);
+      canvas.drawLine(Offset(x, r.bottom), Offset(x + 1, r.bottom), paint);
+    }
+    for (var y = r.top; y < r.bottom; y += 3) {
+      canvas.drawLine(Offset(r.left, y), Offset(r.left, y + 1), paint);
+      canvas.drawLine(Offset(r.right, y), Offset(r.right, y + 1), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DottedBox old) => old.color != color;
+}
+
+/// A slightly lifted sheet with a hairline edge. Used sparingly.
+class WebPanel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const WebPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(24),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: p.raised,
+        border: Border.all(color: p.rule),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// "AttendEase" set in the serif, the second half in italic.
+class WebWordmark extends StatelessWidget {
+  final VoidCallback? onTap;
+  final double size;
+  const WebWordmark({super.key, this.onTap, this.size = 25});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final text = Text.rich(
+      TextSpan(
+        text: 'Attend',
+        children: [
+          TextSpan(text: 'Ease', style: serif(size, p.ink, italic: true)),
+        ],
+      ),
+      style: serif(size, p.ink),
+    );
+    if (onTap == null) return text;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: text),
+    );
+  }
+}
+
+/// Light/dark switch that uses the app-wide crossfade.
+class WebThemeToggle extends StatelessWidget {
+  const WebThemeToggle({super.key});
+
+  static void toggle(BuildContext context) {
+    final next = themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark;
+    final controller = ThemeCrossfade.maybeOf(context);
+    if (controller != null) {
+      controller.crossfade(() => themeProvider.setThemeMode(next));
+    } else {
+      themeProvider.setThemeMode(next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final dark = themeProvider.isDarkMode;
+    return Tooltip(
+      message: dark ? 'Light mode' : 'Dark mode',
+      child: IconButton(
+        onPressed: () => toggle(context),
+        style: IconButton.styleFrom(
+          foregroundColor: p.ink,
+          hoverColor: p.sunken,
+        ),
+        icon: Icon(
+          dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+          size: 19,
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet centred notice.
+class WebEmptyState extends StatelessWidget {
+  final String title;
+  final String message;
+  final Widget? action;
+
+  const WebEmptyState({
+    super.key,
+    required this.title,
+    required this.message,
+    this.action,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      child: Column(
+        children: [
+          Text(title, textAlign: TextAlign.center, style: serif(24, p.ink)),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: sans(14, p.muted, height: 1.55),
+            ),
+          ),
+          if (action != null) ...[const SizedBox(height: 18), action!],
+        ],
+      ),
+    );
+  }
+}
+
+/// Splits [children] into rows of [columns], each cell sharing the width.
+/// Unlike a GridView it sizes rows to their content.
+class WebGrid extends StatelessWidget {
+  final int columns;
+  final double gap;
+  final List<Widget> children;
+
+  const WebGrid({
+    super.key,
+    required this.columns,
+    required this.children,
+    this.gap = 16,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i += columns) {
+      final cells = <Widget>[];
+      for (var j = 0; j < columns; j++) {
+        if (j > 0) cells.add(SizedBox(width: gap));
+        cells.add(
+          Expanded(
+            child: i + j < children.length
+                ? children[i + j]
+                : const SizedBox.shrink(),
+          ),
+        );
+      }
+      if (rows.isNotEmpty) rows.add(SizedBox(height: gap));
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: cells,
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+}
+
+/// A compact input for a whole percentage, 0–100.
+class WebPercentField extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final String? hint;
+  final bool enabled;
+  final ValueChanged<String>? onSubmitted;
+
+  const WebPercentField({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.hint,
+    this.enabled = true,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(6),
+      borderSide: BorderSide(color: c, width: w),
+    );
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      onSubmitted: onSubmitted,
+      keyboardType: TextInputType.number,
+      inputFormatters: const <TextInputFormatter>[PercentInputFormatter()],
+      textAlign: TextAlign.right,
+      cursorColor: p.ink,
+      style: sans(14, p.ink, weight: FontWeight.w600, tabular: true),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        hintStyle: sans(14, p.faint),
+        suffixText: '%',
+        suffixStyle: sans(14, p.muted),
+        filled: true,
+        fillColor: p.raised,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        border: b(p.ruleStrong),
+        enabledBorder: b(p.ruleStrong),
+        disabledBorder: b(p.rule),
+        focusedBorder: b(p.ink, 1.5),
+      ),
+    );
+  }
+}
+
+// ── Overlays ────────────────────────────────────────────────────────────────
+
+/// A sheet that rises from the bottom, for phone-width windows.
+Future<T?> showWebSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  final p = WebPalette.of(context);
+  return showModalBottomSheet<T>(
+    context: context,
+    // The shell's tabs each have their own navigator, which sits beneath the
+    // phone tab bar; the root one puts the sheet above everything.
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    elevation: 0,
+    backgroundColor: p.raised,
+    barrierColor: Colors.black.withValues(alpha: 0.4),
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      side: BorderSide(color: p.ruleStrong),
+    ),
+    builder: (ctx) {
+      final cp = WebPalette.of(ctx);
+      return Padding(
+        // Lift above the on-screen keyboard when a field has focus.
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 10),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cp.ruleStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Flexible(child: builder(ctx)),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// A centred dialog on wide windows; a bottom sheet on phones, where a sheet
+/// is reachable with a thumb and never fights the on-screen keyboard.
+Future<T?> showWebDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxWidth = 560,
+}) {
+  if (webNarrow(context)) {
+    return showWebSheet<T>(context: context, builder: builder);
+  }
+  return showDialog<T>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.4),
+    builder: (ctx) {
+      final p = WebPalette.of(ctx);
+      return Dialog(
+        backgroundColor: p.raised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: p.ruleStrong),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: builder(ctx),
+        ),
+      );
+    },
+  );
+}
+
+Future<bool> confirmWeb(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  bool danger = false,
+}) async {
+  final result = await showWebDialog<bool>(
+    context: context,
+    maxWidth: 440,
+    builder: (ctx) {
+      final p = WebPalette.of(ctx);
+      return Padding(
+        padding: const EdgeInsets.all(26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: serif(26, p.ink)),
+            const SizedBox(height: 10),
+            Text(message, style: sans(14, p.muted, height: 1.55)),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                WebButton.secondary(
+                  label: 'Cancel',
+                  compact: true,
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                ),
+                const SizedBox(width: 8),
+                danger
+                    ? WebButton.danger(
+                        label: confirmLabel,
+                        compact: true,
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                      )
+                    : WebButton(
+                        label: confirmLabel,
+                        compact: true,
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                      ),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  return result ?? false;
+}
+
+void showWebToast(BuildContext context, String message) {
+  final p = WebPalette.of(context);
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        width: 360,
+        elevation: 0,
+        backgroundColor: p.ink,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        content: Text(message, style: sans(14, p.onInk)),
+      ),
+    );
+}

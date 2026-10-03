@@ -1,0 +1,15 @@
+import 'package:flutter/foundation.dart';
+
+/// No-op outside the browser. See `web_platform_web.dart`.
+class WebDropBridge {
+  void attach({
+    required VoidCallback onEnter,
+    required VoidCallback onLeave,
+    required void Function(String name, Uint8List bytes) onDrop,
+  }) {}
+
+  void detach() {}
+}
+
+/// Never true outside the browser.
+bool isAndroidBrowser() => false;

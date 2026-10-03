@@ -121,7 +121,7 @@ void main() {
     expect(weekly[DateTime.saturday], [dbmsId, netId]);
     expect(weekly[DateTime.saturday], isNot(contains(osId)));
 
-    // Web parity: the web upload path (LocalPdfParser -> AuraAIDashboard) derives
+    // Web parity: the web upload path (LocalPdfParser -> WebReport.stats) derives
     // each subject's {attended, total} from the actual P/A rows, excluding NC/NU
     // exactly like getAttendanceStats. Building the web-facing stats from the same
     // records the parser emits must reproduce the native DAO numbers, so Operating

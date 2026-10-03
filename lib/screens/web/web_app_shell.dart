@@ -1,0 +1,413 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../services/web_report_store.dart';
+import '../../theme/app_breakpoints.dart';
+import 'android_app_prompt.dart';
+import 'web_ui.dart';
+import 'web_upload_panel.dart';
+
+class _Dest {
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+  const _Dest(this.label, this.icon, this.activeIcon);
+}
+
+const _dests = [
+  _Dest('Dashboard', Icons.space_dashboard_outlined, Icons.space_dashboard),
+  _Dest('Calendar', Icons.calendar_today_outlined, Icons.calendar_today),
+  _Dest('Profile', Icons.person_outline, Icons.person),
+];
+
+const double _deskBarHeight = 65;
+const double _phoneBarHeight = 53;
+
+/// Frame around the three post-upload screens.
+///
+/// Wide windows get one ruled, frosted header with text tabs. Phones get a
+/// slim frosted top bar that slides away while you read and returns when you
+/// scroll back up, plus a frosted tab bar at the bottom within thumb reach.
+/// Both bars float over the page so content blurs as it passes beneath them.
+class WebAppShell extends StatefulWidget {
+  final StatefulNavigationShell navigationShell;
+
+  const WebAppShell({super.key, required this.navigationShell});
+
+  @override
+  State<WebAppShell> createState() => _WebAppShellState();
+}
+
+class _WebAppShellState extends State<WebAppShell> {
+  bool _barVisible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WebReportStore.instance.addListener(_onStoreChanged);
+    // A returning visitor lands here, not on the home page.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => maybePromptAndroidApp(context),
+    );
+  }
+
+  @override
+  void dispose() {
+    WebReportStore.instance.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  /// Deleting the report from Profile leaves nothing to show here.
+  void _onStoreChanged() {
+    if (!WebReportStore.instance.hasReport && mounted) {
+      context.go('/web/home');
+    }
+  }
+
+  void _go(int i) {
+    setState(() => _barVisible = true);
+    widget.navigationShell.goBranch(
+      i,
+      initialLocation: i == widget.navigationShell.currentIndex,
+    );
+  }
+
+  /// Phone only: hide the top bar while scrolling down, show it on the way
+  /// back up and whenever the page is at its top. Horizontal scrollers (the
+  /// calendar register) are ignored.
+  ///
+  /// Driven by the actual movement (scroll updates), not by direction-change
+  /// notices: those fire before the page moves, while it still reads as "at
+  /// the top", and mouse-wheel scrolling never sends them at all.
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical || n is! ScrollUpdateNotification) {
+      return false;
+    }
+    final delta = n.scrollDelta ?? 0;
+    var visible = _barVisible;
+    if (n.metrics.pixels <= 8) {
+      visible = true;
+    } else if (delta > 2) {
+      visible = false;
+    } else if (delta < -2) {
+      visible = true;
+    }
+    if (visible != _barVisible) setState(() => _barVisible = visible);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final index = widget.navigationShell.currentIndex;
+
+    if (!AppBreakpoints.isWebMobile(context)) {
+      return Scaffold(
+        backgroundColor: p.paper,
+        extendBodyBehindAppBar: true,
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(_deskBarHeight),
+          child: _WideHeader(index: index, onSelect: _go),
+        ),
+        body: widget.navigationShell,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: p.paper,
+      extendBodyBehindAppBar: true,
+      extendBody: true,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(_phoneBarHeight),
+        child: AnimatedSlide(
+          offset: _barVisible ? Offset.zero : const Offset(0, -1),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: const _PhoneTopBar(),
+        ),
+      ),
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: widget.navigationShell,
+      ),
+      bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
+    );
+  }
+}
+
+Future<void> _uploadNew(BuildContext context) async {
+  final ok = await showWebUploadDialog(context);
+  if (ok && context.mounted) showWebToast(context, 'Report replaced.');
+}
+
+double _gutter(BuildContext context) => AppBreakpoints.isWebMobile(context)
+    ? 20
+    : (AppBreakpoints.isWebDesktop(context) ? 48 : 32);
+
+// ── Wide ────────────────────────────────────────────────────────────────────
+
+class _WideHeader extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onSelect;
+  const _WideHeader({required this.index, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final name = ListenableBuilder(
+      listenable: WebReportStore.instance,
+      builder: (context, _) {
+        final r = WebReportStore.instance.report;
+        if (r == null || r.studentName.isEmpty) return const SizedBox.shrink();
+        return Text(
+          titleCase(r.studentName),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: sans(13, p.muted),
+        );
+      },
+    );
+
+    return WebBlurBar(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: _gutter(context)),
+        child: SizedBox(
+          height: _deskBarHeight - 1,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(child: WebWordmark(onTap: () => context.go('/web/home'))),
+              const SizedBox(width: 48),
+              for (var i = 0; i < _dests.length; i++) ...[
+                if (i > 0) const SizedBox(width: 28),
+                _TextTab(
+                  label: _dests[i].label,
+                  selected: i == index,
+                  onTap: () => onSelect(i),
+                ),
+              ],
+              const SizedBox(width: 24),
+              Expanded(
+                child: Align(alignment: Alignment.centerRight, child: name),
+              ),
+              const SizedBox(width: 18),
+              Center(
+                child: WebButton.secondary(
+                  label: 'New report',
+                  compact: true,
+                  onPressed: () => _uploadNew(context),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Center(child: WebThemeToggle()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TextTab extends StatefulWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _TextTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_TextTab> createState() => _TextTabState();
+}
+
+class _TextTabState extends State<_TextTab> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final sel = widget.selected;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: sel ? p.ink : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(
+            widget.label,
+            style: sans(
+              14,
+              sel || _hover ? p.ink : p.muted,
+              weight: sel ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Phone ───────────────────────────────────────────────────────────────────
+
+class _PhoneTopBar extends StatelessWidget {
+  const _PhoneTopBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return WebBlurBar(
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: _phoneBarHeight - 1,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 20, right: 6),
+            child: Row(
+              children: [
+                WebWordmark(size: 22, onTap: () => context.go('/web/home')),
+                const Spacer(),
+                Tooltip(
+                  message: 'Add a newer report',
+                  child: IconButton(
+                    onPressed: () => _uploadNew(context),
+                    style: IconButton.styleFrom(foregroundColor: p.ink),
+                    icon: const Icon(Icons.upload_file_outlined, size: 21),
+                  ),
+                ),
+                const WebThemeToggle(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhoneTabBar extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onSelect;
+  const _PhoneTabBar({required this.index, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return WebBlurBar(
+      edge: AxisDirection.up,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 60,
+          child: Row(
+            children: [
+              for (var i = 0; i < _dests.length; i++)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: i == index,
+                    label: _dests[i].label,
+                    child: InkWell(
+                      onTap: () => onSelect(i),
+                      splashColor: Colors.transparent,
+                      highlightColor: p.sunken,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // An ink tick on the bar's top rule marks the tab.
+                          Positioned(
+                            top: 0,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: i == index ? 28 : 0,
+                              height: 2,
+                              color: p.ink,
+                            ),
+                          ),
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                i == index
+                                    ? _dests[i].activeIcon
+                                    : _dests[i].icon,
+                                size: 22,
+                                color: i == index ? p.ink : p.muted,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _dests[i].label,
+                                style: sans(
+                                  11.5,
+                                  i == index ? p.ink : p.muted,
+                                  weight: i == index
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Scrollable, width-capped page body shared by the three screens.
+///
+/// The bars float over the page, so the Scaffold reports their height through
+/// MediaQuery padding; adding it here keeps the first and last lines clear of
+/// them while letting everything in between scroll underneath the blur.
+class WebPageScaffold extends StatelessWidget {
+  final List<Widget> children;
+  final double maxWidth;
+
+  const WebPageScaffold({
+    super.key,
+    required this.children,
+    this.maxWidth = 1120,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = AppBreakpoints.isWebMobile(context);
+    final g = _gutter(context);
+    final inset = MediaQuery.paddingOf(context);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        g,
+        inset.top + (narrow ? 24 : 52),
+        g,
+        inset.bottom + (narrow ? 32 : 56),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+}

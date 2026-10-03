@@ -11,6 +11,7 @@ import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
+import 'services/web_report_store.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/theme_crossfade.dart';
 
@@ -52,6 +53,11 @@ void main() async {
       // Falls back to ThemeMode.system, which is the default anyway.
       debugPrint('Theme restore skipped: $error');
     }
+
+    // The web dashboard/calendar/profile read a report saved in localStorage
+    // (never Firebase). Loaded before the first frame because the router's
+    // redirect and start page both depend on whether one exists.
+    await WebReportStore.instance.load();
 
     runApp(
       LiquidGlassWidgets.wrap(
