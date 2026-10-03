@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../services/web_report_importer.dart';
 import '../../services/web_report_store.dart';
+import 'web_home_page.dart' show kSapUrl, openExternal;
 import 'web_platform.dart';
 import 'web_ui.dart';
 
@@ -35,6 +38,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   final _drop = WebDropBridge();
   late final TextEditingController _overallCtrl;
   late final TextEditingController _subjectCtrl;
+  TapGestureRecognizer? _termsRecognizer;
+
+  TapGestureRecognizer get _termsRec =>
+      _termsRecognizer ??= (TapGestureRecognizer()..onTap = _openTerms);
 
   _Phase _phase = _Phase.idle;
   bool _dragging = false;
@@ -80,11 +87,19 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
 
   @override
   void dispose() {
+    _termsRecognizer?.dispose();
     _drop.detach();
     _stepTimer?.cancel();
     _overallCtrl.dispose();
     _subjectCtrl.dispose();
     super.dispose();
+  }
+
+  void _openTerms() {
+    if (widget.embedded && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    context.go('/web/terms');
   }
 
   double get _overall {
@@ -217,10 +232,36 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         const SizedBox(height: 20),
         _targets(p),
         const SizedBox(height: 16),
+        WebButton.secondary(
+          label: 'Get your report from the SAP portal',
+          leading: const SapPortalIcon(width: 26, height: 20),
+          trailing: const Icon(Icons.arrow_outward_rounded, size: 15),
+          onPressed: () => openExternal(kSapUrl),
+        ),
+        const SizedBox(height: 14),
         Text(
           'Read on this device and saved only in this browser. No account, no '
           'cloud copy.',
           style: sans(12.5, p.muted, height: 1.5),
+        ),
+        const SizedBox(height: 8),
+        Text.rich(
+          TextSpan(
+            text: 'While using our web, you accept our ',
+            style: sans(12.0, p.muted, height: 1.45),
+            children: [
+              TextSpan(
+                text: 'Terms and Conditions',
+                mouseCursor: SystemMouseCursors.click,
+                recognizer: _termsRec,
+                style: sans(12.0, p.ink, weight: FontWeight.w600).copyWith(
+                  decoration: TextDecoration.underline,
+                  decorationColor: p.muted,
+                ),
+              ),
+              const TextSpan(text: '.'),
+            ],
+          ),
         ),
       ],
     );
@@ -271,7 +312,11 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
               ? 'Let go to read it.'
               // Phones have no drag and drop; don't ask for one.
               : (webNarrow(context) ? 'Add your report.' : 'Drop your report here.'),
-          style: serif(32, p.ink),
+          style: display(
+            webNarrow(context) ? 22 : 26,
+            p.ink,
+            weight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -308,7 +353,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           _fileName ?? 'report.pdf',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: serif(24, p.ink),
+          style: display(20, p.ink, weight: FontWeight.w600),
         ),
         const SizedBox(height: 14),
         LinearProgressIndicator(minHeight: 2, backgroundColor: p.rule, color: p.ink),
@@ -454,7 +499,10 @@ Future<bool> showWebUploadDialog(BuildContext context) async {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text('A newer report', style: serif(28, p.ink)),
+                  child: Text(
+                    'A newer report',
+                    style: display(22, p.ink, weight: FontWeight.w600),
+                  ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(ctx).pop(false),

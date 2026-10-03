@@ -72,6 +72,11 @@ class AppRouter {
       router.go(kIsWeb ? _webStart : '/');
     },
     redirect: (context, state) async {
+      if (state.matchedLocation == '/terms' ||
+          state.matchedLocation == '/terms-and-conditions') {
+        return WebRoutes.terms;
+      }
+
       // ── 0. WEB ROUTES ─────────────────────────────────────────
       // Decided before Firebase is consulted at all: the browser flow keeps
       // its data in localStorage and never signs anyone in.
@@ -355,18 +360,27 @@ class AppRouter {
       // Legacy root redirect
       GoRoute(
         path: '/',
-        builder: (context, state) => const Scaffold(
-          body: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.auto_graph_rounded, size: 64, color: Colors.indigo),
-                SizedBox(height: 16),
-                CircularProgressIndicator(),
-              ],
+        builder: (context, state) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final bg = kIsWeb
+              ? (isDark ? const Color(0xFF12110F) : const Color(0xFFF6F4EE))
+              : Theme.of(context).scaffoldBackgroundColor;
+          final spinnerColor =
+              isDark ? const Color(0xFFA7A297) : const Color(0xFF68645A);
+          return Scaffold(
+            backgroundColor: bg,
+            body: Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: spinnerColor,
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ],
   );

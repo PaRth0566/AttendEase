@@ -5,6 +5,7 @@ import '../screens/web/web_calendar_page.dart';
 import '../screens/web/web_dashboard_page.dart';
 import '../screens/web/web_home_page.dart';
 import '../screens/web/web_profile_page.dart';
+import '../screens/web/web_terms_page.dart';
 import '../services/web_report_store.dart';
 
 /// The browser experience's routes, kept apart from the mobile app's so the
@@ -16,6 +17,7 @@ class WebRoutes {
 
   static const home = '/web/home';
   static const dashboard = '/web/dashboard';
+  static const terms = '/web/terms';
 
   static const _gated = {'/web/dashboard', '/web/calendar', '/web/profile'};
 
@@ -39,6 +41,10 @@ class WebRoutes {
     GoRoute(path: home, builder: (context, state) => const WebHomePage()),
     GoRoute(path: '/web/upload', redirect: (context, state) => home),
     GoRoute(path: '/web', redirect: (context, state) => start),
+    GoRoute(path: terms, builder: (context, state) => const WebTermsPage()),
+    GoRoute(path: '/web/terms-and-conditions', redirect: (context, state) => terms),
+    GoRoute(path: '/terms', redirect: (context, state) => terms),
+    GoRoute(path: '/terms-and-conditions', redirect: (context, state) => terms),
 
     // After an upload: Dashboard, Calendar and Profile, all reading the report
     // saved in localStorage. Guarded by [webRedirect].
