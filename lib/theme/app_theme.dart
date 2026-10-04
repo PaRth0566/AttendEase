@@ -314,6 +314,9 @@ class AppTheme {
       textStyle: _f(const TextStyle(color: Color(0xFF1E293B), fontSize: 14)),
     ),
     tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 500),
+      showDuration: const Duration(milliseconds: 1500),
+      triggerMode: TooltipTriggerMode.longPress,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       textStyle: _f(const TextStyle(color: Color(0xFF1E293B), fontSize: 12)),
       decoration: BoxDecoration(
@@ -596,6 +599,9 @@ class AppTheme {
       textStyle: _f(const TextStyle(color: Colors.white, fontSize: 14)),
     ),
     tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 500),
+      showDuration: const Duration(milliseconds: 1500),
+      triggerMode: TooltipTriggerMode.longPress,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       textStyle: _f(const TextStyle(color: Colors.white, fontSize: 12)),
       decoration: BoxDecoration(

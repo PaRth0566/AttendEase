@@ -130,7 +130,7 @@ class _WebAppShellState extends State<WebAppShell> {
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
-        child: SelectionArea(child: widget.navigationShell),
+        child: widget.navigationShell,
       ),
       bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
     );
@@ -281,13 +281,10 @@ class _PhoneTopBar extends StatelessWidget {
               children: [
                 WebWordmark(size: 22, onTap: () => context.go('/web/home')),
                 const Spacer(),
-                Tooltip(
-                  message: 'Add a newer report',
-                  child: IconButton(
-                    onPressed: () => _uploadNew(context),
-                    style: IconButton.styleFrom(foregroundColor: p.ink),
-                    icon: const Icon(Icons.upload_file_outlined, size: 21),
-                  ),
+                IconButton(
+                  onPressed: () => _uploadNew(context),
+                  style: IconButton.styleFrom(foregroundColor: p.ink),
+                  icon: const Icon(Icons.upload_file_outlined, size: 21),
                 ),
                 const WebThemeToggle(),
               ],
@@ -399,6 +396,7 @@ class WebPageScaffold extends StatelessWidget {
     final g = _gutter(context);
     final inset = MediaQuery.paddingOf(context);
     return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       padding: EdgeInsets.fromLTRB(
         g,
         inset.top + (narrow ? 24 : 52),
@@ -410,7 +408,10 @@ class WebPageScaffold extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+            children: [
+              for (final child in children)
+                RepaintBoundary(child: child),
+            ],
           ),
         ),
       ),

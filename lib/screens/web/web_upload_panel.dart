@@ -278,22 +278,24 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: working ? null : _pick,
-        child: CustomPaint(
-          painter: _DashedBorder(
-            color: active ? p.ink : p.ruleStrong,
-            radius: 6,
-          ),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            constraints: const BoxConstraints(minHeight: 230),
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: _dragging ? p.sunken : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _DashedBorder(
+              color: active ? p.ink : p.ruleStrong,
+              radius: 6,
             ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: working ? _progress(p) : _idle(p),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              constraints: const BoxConstraints(minHeight: 230),
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: _dragging ? p.sunken : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: working ? _progress(p) : _idle(p),
+              ),
             ),
           ),
         ),

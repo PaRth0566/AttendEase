@@ -275,21 +275,24 @@ class _Arrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
+    final button = InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: narrow ? 40 : 34,
+        height: narrow ? 40 : 34,
+        decoration: BoxDecoration(
+          border: Border.all(color: onTap == null ? p.rule : p.ruleStrong),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Icon(icon, size: 20, color: onTap == null ? p.rule : p.ink),
+      ),
+    );
+    if (narrow) return button;
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          width: webNarrow(context) ? 40 : 34,
-          height: webNarrow(context) ? 40 : 34,
-          decoration: BoxDecoration(
-            border: Border.all(color: onTap == null ? p.rule : p.ruleStrong),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Icon(icon, size: 20, color: onTap == null ? p.rule : p.ink),
-        ),
-      ),
+      child: button,
     );
   }
 }
@@ -981,32 +984,35 @@ class _Toggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
     Widget btn(String status) {
       final active = lecture.status == status;
       final c = p.statusColor(status);
-      return Tooltip(
-        message: status == 'P' ? 'Mark present' : 'Mark absent',
-        child: InkWell(
-          onTap: active
-              ? null
-              : () => WebReportStore.instance.setLectureStatus(lecture, status),
-          borderRadius: BorderRadius.circular(4),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: webNarrow(context) ? 42 : 30,
-            height: webNarrow(context) ? 40 : 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: active ? c.withValues(alpha: 0.12) : Colors.transparent,
-              border: Border.all(color: active ? c : p.rule),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              status,
-              style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
-            ),
+      final button = InkWell(
+        onTap: active
+            ? null
+            : () => WebReportStore.instance.setLectureStatus(lecture, status),
+        borderRadius: BorderRadius.circular(4),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: narrow ? 42 : 30,
+          height: narrow ? 40 : 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? c.withValues(alpha: 0.12) : Colors.transparent,
+            border: Border.all(color: active ? c : p.rule),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            status,
+            style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
           ),
         ),
+      );
+      if (narrow) return button;
+      return Tooltip(
+        message: status == 'P' ? 'Mark present' : 'Mark absent',
+        child: button,
       );
     }
 
@@ -1014,7 +1020,7 @@ class _Toggle extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         btn('P'),
-        SizedBox(width: webNarrow(context) ? 6 : 4),
+        SizedBox(width: narrow ? 6 : 4),
         btn('A'),
       ],
     );
@@ -1086,25 +1092,24 @@ class _SimulationPanel extends StatelessWidget {
           ],
           SizedBox(height: webNarrow(context) ? 20 : 14),
           Wrap(
-            spacing: 20,
+            spacing: 10,
             runSpacing: 10,
             children: [
-              WebLink(
-                label: 'All present',
-                size: 13.5,
-                onTap: () => store.simulateAll(slots, 'P'),
+              WebButton.secondary(
+                label: 'Mark all present',
+                compact: true,
+                onPressed: () => store.simulateAll(slots, 'P'),
               ),
-              WebLink(
-                label: 'All absent',
-                size: 13.5,
-                onTap: () => store.simulateAll(slots, 'A'),
+              WebButton.secondary(
+                label: 'Mark all absent',
+                compact: true,
+                onPressed: () => store.simulateAll(slots, 'A'),
               ),
               if (marked.isNotEmpty)
-                WebLink(
+                WebButton.secondary(
                   label: 'Clear day',
-                  size: 13.5,
-                  color: p.muted,
-                  onTap: () => store.simulateAll(slots, null),
+                  compact: true,
+                  onPressed: () => store.simulateAll(slots, null),
                 ),
             ],
           ),
@@ -1139,32 +1144,34 @@ class _SimRow extends StatelessWidget {
     Widget btn(String status) {
       final active = marked?.status == status;
       final c = p.statusColor(status);
+      final button = InkWell(
+        // Tapping the lit button again takes the lecture back out of the
+        // simulation.
+        onTap: () =>
+            WebReportStore.instance.simulate(slot, active ? null : status),
+        borderRadius: BorderRadius.circular(4),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: narrow ? 42 : 30,
+          height: narrow ? 40 : 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? c.withValues(alpha: 0.10) : Colors.transparent,
+            border: Border.all(color: active ? c : p.rule),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            status,
+            style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+          ),
+        ),
+      );
+      if (narrow) return button;
       return Tooltip(
         message: active
             ? 'Unmark'
             : (status == 'P' ? 'Simulate present' : 'Simulate absent'),
-        child: InkWell(
-          // Tapping the lit button again takes the lecture back out of the
-          // simulation.
-          onTap: () =>
-              WebReportStore.instance.simulate(slot, active ? null : status),
-          borderRadius: BorderRadius.circular(4),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: narrow ? 42 : 30,
-            height: narrow ? 40 : 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: active ? c.withValues(alpha: 0.10) : Colors.transparent,
-              border: Border.all(color: active ? c : p.rule),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              status,
-              style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
-            ),
-          ),
-        ),
+        child: button,
       );
     }
 

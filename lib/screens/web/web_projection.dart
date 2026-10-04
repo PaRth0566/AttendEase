@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -1036,6 +1037,31 @@ class _Geometry {
 
 class _ProjectionChartState extends State<_ProjectionChart> {
   DateTime? _hover;
+  Timer? _dismissTimer;
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleDismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted && _hover != null) {
+        setState(() => _hover = null);
+      }
+    });
+  }
+
+  void _cancelDismiss() {
+    _dismissTimer?.cancel();
+  }
+
+  void _clearHover() {
+    _dismissTimer?.cancel();
+    if (_hover != null) setState(() => _hover = null);
+  }
 
   _Geometry _geometry(Size size) {
     final pr = widget.projection;
@@ -1113,7 +1139,9 @@ class _ProjectionChartState extends State<_ProjectionChart> {
                     : g.x(hover) - 12 - w)
                 .clamp(0.0, size.width - w),
             top: g.plot.top,
-            child: IgnorePointer(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _clearHover,
               child: Container(
                 width: w,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1163,11 +1191,32 @@ class _ProjectionChartState extends State<_ProjectionChart> {
           );
         }
         return MouseRegion(
-          onHover: (e) => _updateHover(e.localPosition, size),
-          onExit: (_) => setState(() => _hover = null),
+          onHover: (e) {
+            _cancelDismiss();
+            _updateHover(e.localPosition, size);
+          },
+          onExit: (_) => _clearHover(),
           child: GestureDetector(
-            onPanDown: (d) => _updateHover(d.localPosition, size),
-            onPanUpdate: (d) => _updateHover(d.localPosition, size),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) {
+              final prev = _hover;
+              _updateHover(d.localPosition, size);
+              if (_hover == prev) {
+                _clearHover();
+              } else {
+                _scheduleDismiss();
+              }
+            },
+            onPanDown: (d) {
+              _cancelDismiss();
+              _updateHover(d.localPosition, size);
+            },
+            onPanUpdate: (d) {
+              _cancelDismiss();
+              _updateHover(d.localPosition, size);
+            },
+            onPanEnd: (_) => _scheduleDismiss(),
+            onPanCancel: () => _scheduleDismiss(),
             child: Stack(
               clipBehavior: Clip.none,
               children: [

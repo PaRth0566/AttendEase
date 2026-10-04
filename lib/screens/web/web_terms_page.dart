@@ -23,8 +23,9 @@ class WebTermsPage extends StatelessWidget {
         preferredSize: Size.fromHeight(narrow ? 57 : 69),
         child: const _TermsTopBar(),
       ),
-      body: SelectionArea(
-        child: SingleChildScrollView(
+      body: () {
+        final scrollContent = SingleChildScrollView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           padding: EdgeInsets.fromLTRB(
             narrow ? 20 : 40,
             (narrow ? 56.0 : 68.0) + (narrow ? 28.0 : 48.0),
@@ -198,8 +199,9 @@ class WebTermsPage extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
+        );
+        return narrow ? scrollContent : SelectionArea(child: scrollContent);
+      }(),
     );
   }
 }

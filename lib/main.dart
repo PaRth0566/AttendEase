@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
@@ -59,21 +61,10 @@ void main() async {
     // redirect and start page both depend on whether one exists.
     await WebReportStore.instance.load();
 
-    runApp(
-      LiquidGlassWidgets.wrap(
-        child: const AttendEaseApp(),
-        // The nav pill's metaball blend and lens refraction are gated on
-        // `GlassQuality.premium` inside `AdaptiveLiquidGlassLayer`, and premium
-        // is only reachable through this scope or an explicit `GlassTheme`.
-        // Without it the app is pinned to `standard` — the lightweight fragment
-        // shader, no blend group — so the pill renders flat whatever it is
-        // configured to do.
-        //
-        // Seeds at standard, benchmarks the device for ~3s, and promotes only if
-        // the frame budget holds, so a weak device stays where it is today.
-        adaptiveQuality: true,
-      ),
-    );
+    // On web, liquid glass shaders are not used and the nav bar is web-specific.
+    // Launching directly avoids background benchmarks, extra compositor layers,
+    // and frame hook overhead.
+    runApp(const AttendEaseApp());
     return;
   }
 
@@ -134,6 +125,22 @@ class AppScrollBehavior extends MaterialScrollBehavior {
   ) {
     // Hide scrollbars globally, especially useful for Web aesthetics
     return child;
+  }
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.unknown,
+  };
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const BouncingScrollPhysics(
+      parent: AlwaysScrollableScrollPhysics(),
+    );
   }
 }
 

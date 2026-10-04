@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -121,58 +122,65 @@ class _Takeaway extends StatelessWidget {
 class _Tip extends StatelessWidget {
   final String title;
   final List<(String, String)> rows;
-  const _Tip({required this.title, required this.rows});
+  final VoidCallback? onDismiss;
+  const _Tip({required this.title, required this.rows, this.onDismiss});
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return IgnorePointer(
-      child: Container(
-        width: 190,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: p.ink,
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title, style: sans(11.5, p.onInk.withValues(alpha: 0.7))),
-            for (final (k, v) in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        k,
-                        style: sans(12, p.onInk.withValues(alpha: 0.8)),
-                      ),
+    final card = Container(
+      width: 190,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.ink,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(title, style: sans(11.5, p.onInk.withValues(alpha: 0.7))),
+          for (final (k, v) in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      k,
+                      style: sans(12, p.onInk.withValues(alpha: 0.8)),
                     ),
-                    if (v.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          v,
-                          textAlign: TextAlign.right,
-                          style: sans(
-                            12.5,
-                            p.onInk,
-                            weight: FontWeight.w600,
-                            tabular: true,
-                          ),
+                  ),
+                  if (v.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        v,
+                        textAlign: TextAlign.right,
+                        style: sans(
+                          12.5,
+                          p.onInk,
+                          weight: FontWeight.w600,
+                          tabular: true,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
+    if (onDismiss != null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onDismiss,
+        child: card,
+      );
+    }
+    return card;
   }
 }
 
@@ -411,6 +419,31 @@ class WebTermHeatmap extends StatefulWidget {
 
 class _WebTermHeatmapState extends State<WebTermHeatmap> {
   DateTime? _hover;
+  Timer? _dismissTimer;
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleDismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted && _hover != null) {
+        setState(() => _hover = null);
+      }
+    });
+  }
+
+  void _cancelDismiss() {
+    _dismissTimer?.cancel();
+  }
+
+  void _clearHover() {
+    _dismissTimer?.cancel();
+    if (_hover != null) setState(() => _hover = null);
+  }
 
   static const _gap = 3.0;
   static const _left = 32.0;
@@ -537,7 +570,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                 left: (x + cell + 8 + 190 <= c.maxWidth ? x + cell + 8 : x - 198)
                     .clamp(0.0, math.max(0.0, c.maxWidth - 190)),
                 top: 0,
-                child: _Tip(title: title, rows: rows),
+                child: _Tip(title: title, rows: rows, onDismiss: _clearHover),
               );
             }
 
@@ -545,13 +578,35 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
               height: height,
               child: MouseRegion(
                 onHover: (e) {
+                  _cancelDismiss();
                   final d = dayAt(e.localPosition);
                   if (d != _hover) setState(() => _hover = d);
                 },
-                onExit: (_) => setState(() => _hover = null),
+                onExit: (_) => _clearHover(),
                 child: GestureDetector(
-                  onTapDown: (e) =>
-                      setState(() => _hover = dayAt(e.localPosition)),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (e) {
+                    final d = dayAt(e.localPosition);
+                    if (d == null || d == _hover) {
+                      _clearHover();
+                    } else {
+                      _cancelDismiss();
+                      setState(() => _hover = d);
+                      _scheduleDismiss();
+                    }
+                  },
+                  onPanDown: (e) {
+                    _cancelDismiss();
+                    final d = dayAt(e.localPosition);
+                    if (d != null && d != _hover) setState(() => _hover = d);
+                  },
+                  onPanUpdate: (e) {
+                    _cancelDismiss();
+                    final d = dayAt(e.localPosition);
+                    if (d != null && d != _hover) setState(() => _hover = d);
+                  },
+                  onPanEnd: (_) => _scheduleDismiss(),
+                  onPanCancel: () => _scheduleDismiss(),
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -770,6 +825,31 @@ class _MiniTrend extends StatefulWidget {
 
 class _MiniTrendState extends State<_MiniTrend> {
   int? _hover;
+  Timer? _dismissTimer;
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleDismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted && _hover != null) {
+        setState(() => _hover = null);
+      }
+    });
+  }
+
+  void _cancelDismiss() {
+    _dismissTimer?.cancel();
+  }
+
+  void _clearHover() {
+    _dismissTimer?.cancel();
+    if (_hover != null) setState(() => _hover = null);
+  }
 
   static const _l = 28.0, _r = 6.0, _t = 8.0, _b = 18.0;
 
@@ -800,11 +880,32 @@ class _MiniTrendState extends State<_MiniTrend> {
         final w = c.maxWidth;
         final h = _hover;
         return MouseRegion(
-          onHover: (e) => _update(e.localPosition, w),
-          onExit: (_) => setState(() => _hover = null),
+          onHover: (e) {
+            _cancelDismiss();
+            _update(e.localPosition, w);
+          },
+          onExit: (_) => _clearHover(),
           child: GestureDetector(
-            onPanDown: (e) => _update(e.localPosition, w),
-            onPanUpdate: (e) => _update(e.localPosition, w),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (e) {
+              final prev = _hover;
+              _update(e.localPosition, w);
+              if (_hover == prev) {
+                _clearHover();
+              } else {
+                _scheduleDismiss();
+              }
+            },
+            onPanDown: (e) {
+              _cancelDismiss();
+              _update(e.localPosition, w);
+            },
+            onPanUpdate: (e) {
+              _cancelDismiss();
+              _update(e.localPosition, w);
+            },
+            onPanEnd: (_) => _scheduleDismiss(),
+            onPanCancel: () => _scheduleDismiss(),
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -838,6 +939,7 @@ class _MiniTrendState extends State<_MiniTrend> {
                         ),
                         ('Target', formatPercent(widget.target)),
                       ],
+                      onDismiss: _clearHover,
                     ),
                   ),
               ],

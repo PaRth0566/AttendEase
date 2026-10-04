@@ -544,47 +544,50 @@ class _Day extends StatelessWidget {
           SkipVerdict.past => ('—', '—', p.faint, 'Already happened'),
         };
 
+    final col = Container(
+      color: isToday ? p.sunken : null,
+      padding: EdgeInsets.symmetric(
+        vertical: 16,
+        horizontal: narrow ? 4 : 14,
+      ),
+      child: Column(
+        crossAxisAlignment: narrow
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
+        children: [
+          Text(
+            // A phone column is too narrow for "TODAY"; the shaded cell and
+            // ink weekday already mark it there.
+            isToday && !narrow
+                ? 'TODAY'
+                : DateFormat('EEE').format(day.date).toUpperCase(),
+            style: caps(isToday ? p.ink : p.faint),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${day.date.day}',
+            style: display(
+              narrow ? 22 : 28,
+              past ? p.faint : p.ink,
+              weight: FontWeight.w600,
+              height: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            narrow ? short : word,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: sans(narrow ? 11.5 : 13, color, weight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+
+    if (narrow) return col;
     return Tooltip(
       message: tip,
-      child: Container(
-        color: isToday ? p.sunken : null,
-        padding: EdgeInsets.symmetric(
-          vertical: 16,
-          horizontal: narrow ? 4 : 14,
-        ),
-        child: Column(
-          crossAxisAlignment: narrow
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.start,
-          children: [
-            Text(
-              // A phone column is too narrow for "TODAY"; the shaded cell and
-              // ink weekday already mark it there.
-              isToday && !narrow
-                  ? 'TODAY'
-                  : DateFormat('EEE').format(day.date).toUpperCase(),
-              style: caps(isToday ? p.ink : p.faint),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${day.date.day}',
-              style: display(
-                narrow ? 22 : 28,
-                past ? p.faint : p.ink,
-                weight: FontWeight.w600,
-                height: 1,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              narrow ? short : word,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: sans(narrow ? 11.5 : 13, color, weight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
+      child: col,
     );
   }
 }
@@ -978,17 +981,23 @@ class _SubjectDetail extends StatelessWidget {
             runSpacing: 4,
             children: [
               for (final l in recent)
-                Tooltip(
-                  message:
-                      '${l.day == null ? l.date : DateFormat('EEE d MMM').format(l.day!)}'
-                      '  ${shortTime(l.time)}  ·  ${statusWord(l.status)}'
-                      '${l.simulated ? ' (simulated)' : ''}',
-                  child: WebMark(
-                    status: l.status,
-                    size: 20,
-                    simulated: l.simulated,
-                  ),
-                ),
+                narrow
+                    ? WebMark(
+                        status: l.status,
+                        size: 20,
+                        simulated: l.simulated,
+                      )
+                    : Tooltip(
+                        message:
+                            '${l.day == null ? l.date : DateFormat('EEE d MMM').format(l.day!)}'
+                            '  ${shortTime(l.time)}  ·  ${statusWord(l.status)}'
+                            '${l.simulated ? ' (simulated)' : ''}',
+                        child: WebMark(
+                          status: l.status,
+                          size: 20,
+                          simulated: l.simulated,
+                        ),
+                      ),
             ],
           ),
         if (report.hasDailyRecords) ...[

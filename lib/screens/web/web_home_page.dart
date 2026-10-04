@@ -51,32 +51,35 @@ class _WebHomePageState extends State<WebHomePage> {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final isMobile = AppBreakpoints.isWebMobile(context);
+    final scrollContent = SingleChildScrollView(
+      controller: _scroll,
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      child: Column(
+        children: [
+          const RepaintBoundary(child: _Hero()),
+          const RepaintBoundary(child: _Specimen()),
+          const RepaintBoundary(child: _Questions()),
+          RepaintBoundary(child: _Cta(onTop: _toTop)),
+          const RepaintBoundary(child: _Footer()),
+        ],
+      ),
+    );
+
     return ListenableBuilder(
       listenable: WebReportStore.instance,
       builder: (context, _) => Scaffold(
         backgroundColor: p.paper,
-        // The bar floats over the page so the hero blurs as it scrolls under.
         extendBodyBehindAppBar: true,
         appBar: PreferredSize(
           preferredSize: Size.fromHeight(webNarrow(context) ? 57 : 69),
           child: const _TopBar(),
         ),
-        // SelectionArea makes all page text selectable / copyable.
-        body: SelectionArea(
-          child: SingleChildScrollView(
-            controller: _scroll,
-            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-            child: Column(
-              children: [
-                const _Hero(),
-                const _Specimen(),
-                const _Questions(),
-                _Cta(onTop: _toTop),
-                const _Footer(),
-              ],
-            ),
-          ),
-        ),
+        // On mobile touch devices, SelectionArea's gesture recognizers compete
+        // with scroll drag gestures, causing touch stutter. We enable SelectionArea
+        // on desktop where mouse drag selection is expected.
+        body: isMobile ? scrollContent : SelectionArea(child: scrollContent),
       ),
     );
   }
@@ -136,29 +139,31 @@ class _BarIcon extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       side: primary ? BorderSide.none : BorderSide(color: p.ruleStrong, width: 1.2),
     );
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: primary ? p.ink : p.raised,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Center(
-              child: IconTheme(
-                data: IconThemeData(
-                  color: primary ? p.onInk : p.ink,
-                  size: 18,
-                ),
-                child: child,
+    final btn = Material(
+      color: primary ? p.ink : p.raised,
+      shape: shape,
+      child: InkWell(
+        customBorder: shape,
+        onTap: onTap,
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: Center(
+            child: IconTheme(
+              data: IconThemeData(
+                color: primary ? p.onInk : p.ink,
+                size: 18,
               ),
+              child: child,
             ),
           ),
         ),
       ),
+    );
+    if (webNarrow(context)) return btn;
+    return Tooltip(
+      message: tooltip,
+      child: btn,
     );
   }
 }
