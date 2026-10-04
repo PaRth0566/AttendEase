@@ -10,6 +10,7 @@ import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_home_page.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
+import 'package:attend_ease/screens/web/web_timetable_page.dart';
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
@@ -171,6 +172,37 @@ void main() {
       final back = edited.withStatus('A');
       expect(back.isEdited, isFalse);
       expect(back.originalStatus, isNull);
+    });
+
+    test('a custom timetable drives expectedOn, persists, and resets', () async {
+      await WebReportStore.instance.save(sampleReport());
+      final nextMonday = _nextWeekday(DateTime.monday);
+      final inferred = WebReportStore.instance.report!.expectedOn(nextMonday);
+      expect(inferred.map((l) => l.subjectId), [1, 2, 3]);
+
+      await WebReportStore.instance.simulate(inferred.first, 'P');
+      expect(WebReportStore.instance.report!.simulatedCount, 1);
+
+      // Monday becomes a single 8 AM lecture of subject 4.
+      await WebReportStore.instance.setTimetable({
+        DateTime.monday: [const TimetableSlot(4, '8:00:00 AM')],
+      });
+      var r = WebReportStore.instance.report!;
+      expect(r.hasCustomTimetable, isTrue);
+      expect(r.expectedOn(nextMonday).map((l) => l.subjectId), [4]);
+      expect(r.expectedOn(nextMonday).single.time, '8:00:00 AM');
+      // The simulated lecture no longer matches a slot, so it is dropped
+      // rather than left counting toward every number.
+      expect(r.simulatedCount, 0);
+
+      await WebReportStore.instance.load();
+      r = WebReportStore.instance.report!;
+      expect(r.expectedOn(nextMonday).map((l) => l.subjectId), [4]);
+
+      await WebReportStore.instance.setTimetable(null);
+      r = WebReportStore.instance.report!;
+      expect(r.hasCustomTimetable, isFalse);
+      expect(r.expectedOn(nextMonday).map((l) => l.subjectId), [1, 2, 3]);
     });
 
     test('simulated lectures count, stay flagged, and clear in one go', () async {
@@ -369,6 +401,41 @@ void main() {
       expect(find.textContaining('Edited (was'), findsOneWidget);
     });
 
+    testWidgets('timetable: edit, add a lecture and save', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/timetable');
+      expect(WebReportStore.instance.report!.hasCustomTimetable, isFalse);
+      final before = WebReportStore.instance.report!.weeklySlots[DateTime.monday]!;
+
+      await tester.tap(find.text('Edit timetable'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add lecture').first);
+      await tester.pumpAndSettle();
+      // Pinned: reachable without scrolling to the end of the week.
+      await tester.tap(find.text('Save timetable'));
+      await tester.pumpAndSettle();
+
+      final r = WebReportStore.instance.report!;
+      expect(r.hasCustomTimetable, isTrue);
+      expect(r.weeklySlots[DateTime.monday], hasLength(before.length + 1));
+      expect(find.text('Edit timetable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phone: timetable save bar stays on screen', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/timetable', size: const Size(390, 844));
+      await tester.tap(find.text('Edit timetable'));
+      await tester.pumpAndSettle();
+      final save = tester.getRect(find.text('Save timetable'));
+      expect(save.bottom, lessThanOrEqualTo(844));
+      expect(save.top, greaterThan(0));
+      await tester.tap(find.text('Save timetable'));
+      await tester.pumpAndSettle();
+      expect(WebReportStore.instance.report!.hasCustomTimetable, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('phone: bottom tabs switch screens', (tester) async {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
@@ -465,6 +532,11 @@ void main() {
           router.go('/web/calendar');
           await tester.pumpAndSettle();
           expect(find.byType(WebCalendarPage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          router.go('/web/timetable');
+          await tester.pumpAndSettle();
+          expect(find.byType(WebTimetablePage), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           router.go('/web/profile');

@@ -17,6 +17,7 @@ class _Dest {
 const _dests = [
   _Dest('Dashboard', Icons.space_dashboard_outlined, Icons.space_dashboard),
   _Dest('Calendar', Icons.calendar_today_outlined, Icons.calendar_today),
+  _Dest('Timetable', Icons.view_week_outlined, Icons.view_week),
   _Dest('Profile', Icons.person_outline, Icons.person),
 ];
 
@@ -382,10 +383,14 @@ class WebPageScaffold extends StatelessWidget {
   final List<Widget> children;
   final double maxWidth;
 
+  /// Room left under the last child, for something pinned over the page.
+  final double bottomExtra;
+
   const WebPageScaffold({
     super.key,
     required this.children,
     this.maxWidth = 1120,
+    this.bottomExtra = 0,
   });
 
   @override
@@ -398,7 +403,7 @@ class WebPageScaffold extends StatelessWidget {
         g,
         inset.top + (narrow ? 24 : 52),
         g,
-        inset.bottom + (narrow ? 32 : 56),
+        inset.bottom + (narrow ? 32 : 56) + bottomExtra,
       ),
       child: Center(
         child: ConstrainedBox(

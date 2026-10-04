@@ -91,6 +91,10 @@ class _DashboardBody extends StatelessWidget {
 
     return WebPageScaffold(
       children: [
+        if (r.skippedRows > 0) ...[
+          _SkippedBanner(count: r.skippedRows),
+          const SizedBox(height: 16),
+        ],
         if (r.simulatedCount > 0) ...[
           _SimulationBanner(count: r.simulatedCount),
           const SizedBox(height: 28),
@@ -110,21 +114,13 @@ class _DashboardBody extends StatelessWidget {
           onTrack: onTrack,
           subjects: r.subjects.length,
         ),
-        sectionGap,
         if (standouts.isNotEmpty) ...[
-          WebSection(
-            title: 'What stands out',
-            child: WebStandouts(items: standouts),
-          ),
+          SizedBox(height: narrow ? 20 : 28),
+          WebStandouts(items: standouts),
+          SizedBox(height: narrow ? 28 : 40),
+        ] else
           sectionGap,
-        ],
         if (r.hasDailyRecords) ...[
-          _WeekSection(plan: week, report: r),
-          sectionGap,
-        ],
-        _SubjectLedger(report: r, stats: stats, toneOf: subjectTone),
-        sectionGap,
-        if (r.hasDailyRecords)
           WebSection(
             title: "Where you'll finish",
             note:
@@ -132,8 +128,13 @@ class _DashboardBody extends StatelessWidget {
                 'term could go.',
             child: WebProjection(report: r, overallTarget: target),
           ),
-        if (r.hasDailyRecords) ...[
           sectionGap,
+          _WeekSection(plan: week, report: r),
+          sectionGap,
+        ],
+        _SubjectLedger(report: r, stats: stats, toneOf: subjectTone),
+        sectionGap,
+        if (r.hasDailyRecords) ...[
           WebSection(
             title: 'Term at a glance',
             note: 'Share of each day’s lectures you attended.',
@@ -156,6 +157,46 @@ class _DashboardBody extends StatelessWidget {
           style: sans(12.5, p.faint),
         ),
       ],
+    );
+  }
+}
+
+// ── Skipped rows banner ─────────────────────────────────────────────────────
+
+/// The parser saw lecture rows it could not read. Better to say so than to
+/// show numbers that quietly disagree with the portal.
+class _SkippedBanner extends StatelessWidget {
+  final int count;
+  const _SkippedBanner({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: p.warnSoft,
+        border: Border(left: BorderSide(color: p.warn, width: 3)),
+      ),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text:
+                  '$count lecture${count == 1 ? '' : 's'} could not be read. ',
+              style: sans(14, p.ink, weight: FontWeight.w600),
+            ),
+            TextSpan(
+              text:
+                  '${count == 1 ? 'That row' : 'Those rows'} of your PDF '
+                  '${count == 1 ? 'is' : 'are'} left out of every number '
+                  'here, so check your totals against the portal before '
+                  'relying on them.',
+            ),
+          ],
+        ),
+        style: sans(14, p.ink, height: 1.5),
+      ),
     );
   }
 }

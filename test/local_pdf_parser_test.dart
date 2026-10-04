@@ -227,6 +227,69 @@ void main() {
       expect(timetable['1'], ['Current']);
     });
 
+    test('drops a slot replaced in the last two weeks', () {
+      // Old was replaced by New two Mondays before the report ends. One
+      // sighting among the last three Mondays is a slot that has moved.
+      final timetable = LocalPdfParser.inferWeeklyTimetable([
+        for (final d in ['2025-10-20', '2025-10-27', '2025-11-03'])
+          {'date': d, 'subject': 'Old', 'status': 'P', 'time': '11:00:00 AM'},
+        for (final d in ['2025-11-10', '2025-11-17'])
+          {'date': d, 'subject': 'New', 'status': 'P', 'time': '11:00:00 AM'},
+        for (final d in ['2025-10-20', '2025-10-27', '2025-11-03', '2025-11-10', '2025-11-17'])
+          {'date': d, 'subject': 'Fixed', 'status': 'P', 'time': '9:20:00 AM'},
+      ]);
+
+      expect(timetable['1'], ['Fixed', 'New']);
+    });
+
+    test('substitutions do not replace the scheduled subject', () {
+      // From a real report: OS held Thursday 7:00 and 8:00 for weeks, then the
+      // SE faculty took the periods twice in the last three weeks. The slot is
+      // still OS.
+      final thursdays = [
+        '2026-08-06', '2026-08-13', '2026-08-20', '2026-08-27',
+        '2026-09-03', '2026-09-10', '2026-09-24', '2026-10-01',
+      ];
+      const substituted = {'2026-09-10', '2026-10-01'};
+      final timetable = LocalPdfParser.inferWeeklyTimetable([
+        for (final d in thursdays) ...[
+          for (final t in ['7:00:01 AM', '8:00:01 AM'])
+            {
+              'date': t.startsWith('8') ? '${d}_2' : d,
+              'subject': substituted.contains(d) ? 'SE' : 'OS',
+              'status': 'P',
+              'time': t,
+            },
+          {'date': d, 'subject': 'Practical', 'status': 'P', 'time': '9:20:01 AM'},
+        ],
+      ]);
+
+      expect(timetable['4'], ['OS', 'OS', 'Practical']);
+    });
+
+    test('a slot keeps the time the report gives it', () {
+      final slots = LocalPdfParser.inferWeeklySlots([
+        for (final d in ['2025-11-03', '2025-11-10', '2025-11-17'])
+          {'date': d, 'subject': 'OS', 'status': 'P', 'time': '10:21:00 AM'},
+      ]);
+      expect(slots[DateTime.monday]!.single.time, '10:21:00 AM');
+    });
+
+    test('one cancelled lecture on the latest date keeps the usual count', () {
+      // OS is taught twice every Monday; on the last one the second period was
+      // not conducted (NC rows are dropped), leaving a single OS.
+      final timetable = LocalPdfParser.inferWeeklyTimetable([
+        for (final d in ['2025-11-03', '2025-11-10']) ...[
+          {'date': d, 'subject': 'OS', 'status': 'P', 'time': '9:20:00 AM'},
+          {'date': '${d}_2', 'subject': 'OS', 'status': 'P', 'time': '10:15:00 AM'},
+        ],
+        {'date': '2025-11-17', 'subject': 'OS', 'status': 'P', 'time': '9:20:00 AM'},
+        {'date': '2025-11-17_2', 'subject': 'OS', 'status': 'NC', 'time': '10:15:00 AM'},
+      ]);
+
+      expect(timetable['1'], ['OS', 'OS']);
+    });
+
     test('a subject whose name carries a hyphen and numeral survives intact', () {
       // The names most at risk from the old letters-only extraction. Two
       // variants of one stem must stay two separate slots, not merge.

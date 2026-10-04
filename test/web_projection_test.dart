@@ -145,6 +145,52 @@ void main() {
       expect(pr.maxMiss, lessThan(0));
     });
 
+    test('a simulated day ahead keeps its outcome and the days before it', () {
+      final r = _report();
+      final plain = Projection.build(report: r, target: 75, end: _end)!;
+      // Simulate both lectures on the last day of the window: one absent.
+      final slots = r.expectedOn(_end);
+      final sim = r.copyWith(
+        lectures: [
+          ...r.lectures,
+          slots[0].withStatus('A'),
+          slots[1].withStatus('P'),
+        ],
+      );
+      final pr = Projection.build(report: sim, target: 75, end: _end)!;
+      // "So far" is still the report, and every day up to the simulated one
+      // still counts; only the two simulated lectures are no longer open.
+      expect(pr.from, plain.from);
+      expect(pr.total, plain.total);
+      expect(pr.left, plain.left - 2);
+      expect(pr.simulatedAhead, 2);
+      // Attend-all can't undo the simulated absence.
+      expect(
+        pr.lines[0].finalPct,
+        closeTo((pr.attended + 19) / (pr.total + 20) * 100, 1e-9),
+      );
+      expect(pr.maxMiss, plain.maxMiss - 1);
+    });
+
+    test('lectures the portal has not marked are reported, not counted', () {
+      final r = _report();
+      final first = r.lectures.first;
+      final nu = r.copyWith(
+        lectures: [
+          WebLecture(
+            date: first.date,
+            subjectId: first.subjectId,
+            time: first.time,
+            status: 'NU',
+          ),
+          ...r.lectures.skip(1),
+        ],
+      );
+      final pr = Projection.build(report: nu, target: 75, end: _end)!;
+      expect(pr.pending, 1);
+      expect(pr.total, r.lectures.length - 1);
+    });
+
     test('nothing left when the end is on or before the last record', () {
       final pr = Projection.build(
         report: _report(),
@@ -202,6 +248,25 @@ void main() {
       expect(find.text('estimate'), findsOneWidget);
       expect(find.textContaining('Skip 9:00 AM ('), findsOneWidget);
       expect(find.text('Attend every lecture'), findsOneWidget);
+    });
+
+    testWidgets('warns that the lines rest on the timetable', (tester) async {
+      await pump(tester, _report());
+      expect(find.textContaining('Check your timetable first.'), findsOneWidget);
+      expect(find.textContaining('worked out from your report'), findsOneWidget);
+      expect(find.text('Review and correct timetable'), findsOneWidget);
+
+      // Once the user has set their own week, say that instead.
+      await pump(
+        tester,
+        _report().copyWith(
+          customTimetable: {
+            DateTime.monday: [const TimetableSlot(1, '9:00:00 AM')],
+          },
+        ),
+      );
+      expect(find.textContaining('the timetable you edited'), findsOneWidget);
+      expect(find.text('Review timetable'), findsOneWidget);
     });
 
     testWidgets('a saved end date replaces the estimate', (tester) async {

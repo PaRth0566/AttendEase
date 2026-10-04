@@ -95,6 +95,29 @@ class WebLecture {
   );
 }
 
+/// One recurring lecture in the weekly timetable.
+@immutable
+class TimetableSlot {
+  final int subjectId;
+
+  /// Display time such as `9:20:00 AM`; empty when unknown.
+  final String time;
+
+  const TimetableSlot(this.subjectId, this.time);
+
+  int get minuteOfDay => WebLecture(
+    date: '',
+    subjectId: subjectId,
+    time: time,
+    status: 'NU',
+  ).minuteOfDay;
+
+  Map<String, dynamic> toJson() => {'s': subjectId, 't': time};
+
+  factory TimetableSlot.fromJson(Map<String, dynamic> j) =>
+      TimetableSlot((j['s'] as num).toInt(), (j['t'] ?? '') as String);
+}
+
 /// Everything the web dashboard, calendar and profile need, read from one PDF.
 @immutable
 class WebReport {
@@ -130,6 +153,14 @@ class WebReport {
   /// Empty when unset: reports never carry it.
   final String termEnd;
 
+  /// The user's own weekly timetable (weekday `DateTime.monday`… -> slots).
+  /// Empty means "use the one inferred from the report".
+  final Map<int, List<TimetableSlot>> customTimetable;
+
+  /// Lecture rows the parser saw in the PDF but could not read. Non-zero
+  /// means every count here is short of the portal's.
+  final int skippedRows;
+
   const WebReport({
     required this.studentName,
     required this.program,
@@ -146,6 +177,8 @@ class WebReport {
     required this.lectures,
     required this.fixedStats,
     this.termEnd = '',
+    this.customTimetable = const {},
+    this.skippedRows = 0,
   });
 
   DateTime? get termEndDay => DateTime.tryParse(termEnd);
@@ -182,65 +215,68 @@ class WebReport {
   /// out of recent history, so slots that moved mid-semester are already
   /// dropped. A subject held twice that day gets a `_2` date suffix, the same
   /// scheme the parser uses for real rows.
-  List<WebLecture> expectedOn(DateTime day) {
-    final real = lectures.where((l) => !l.simulated).toList();
-    return _expectedOn(day, _weeklyTimetable(real), real);
-  }
+  List<WebLecture> expectedOn(DateTime day) =>
+      _expectedOn(day, weeklySlots);
 
-  /// [expectedOn] for every day in `(from, to]`, inferring the timetable once.
+  /// [expectedOn] for every day in `(from, to]`, building the week once.
   List<WebLecture> expectedBetween(DateTime from, DateTime to) {
-    final real = lectures.where((l) => !l.simulated).toList();
-    final timetable = _weeklyTimetable(real);
+    final weekly = weeklySlots;
     final out = <WebLecture>[];
     for (var d = DateTime(from.year, from.month, from.day + 1);
         !d.isAfter(to);
         d = DateTime(d.year, d.month, d.day + 1)) {
-      out.addAll(_expectedOn(d, timetable, real));
+      out.addAll(_expectedOn(d, weekly));
     }
     return out;
   }
 
-  Map<String, List<String>> _weeklyTimetable(List<WebLecture> real) =>
-      LocalPdfParser.inferWeeklyTimetable([
-        for (final l in real)
+  bool get hasCustomTimetable => customTimetable.isNotEmpty;
+
+  /// The week every projection and simulation assumes: the user's own when
+  /// they have edited it, otherwise the one inferred from recent history.
+  Map<int, List<TimetableSlot>> get weeklySlots =>
+      hasCustomTimetable ? customTimetable : inferredSlots;
+
+  /// The timetable the parser reconstructs from the report's own lectures.
+  Map<int, List<TimetableSlot>> get inferredSlots {
+    final weekly = LocalPdfParser.inferWeeklySlots([
+      for (final l in lectures)
+        if (!l.simulated)
           {
             'date': l.date,
             'subject': subjectName(l.subjectId),
             'status': l.status,
             'time': l.time,
           },
-      ]);
+    ]);
+    final idByName = {for (final s in subjects) s.name: s.id!};
+    return {
+      for (final e in weekly.entries)
+        e.key: [
+          for (final s in e.value)
+            if (idByName[s.subject] case final id?) TimetableSlot(id, s.time),
+        ],
+    };
+  }
 
+  /// Unmarked placeholders for [day] from [weekly]. A subject held twice that
+  /// day gets a `_2` date suffix, the same scheme the parser uses for real rows.
   List<WebLecture> _expectedOn(
     DateTime day,
-    Map<String, List<String>> timetable,
-    List<WebLecture> real,
+    Map<int, List<TimetableSlot>> weekly,
   ) {
-    final names = timetable['${day.weekday}'];
-    if (names == null) return const [];
-    final idByName = {for (final s in subjects) s.name: s.id!};
+    final slots = weekly[day.weekday];
+    if (slots == null) return const [];
     final base = DateFormat('yyyy-MM-dd').format(day);
     final seen = <int, int>{};
     final out = <WebLecture>[];
-    for (final name in names) {
-      final id = idByName[name];
-      if (id == null) continue;
-      final n = seen[id] = (seen[id] ?? 0) + 1;
-      // Borrow the time from this subject's latest lecture on this weekday.
-      final same = real
-          .where(
-            (l) =>
-                l.subjectId == id &&
-                l.day?.weekday == day.weekday &&
-                (l.date.contains('_') ? int.parse(l.date.split('_').last) : 1) == n,
-          )
-          .toList()
-        ..sort((a, b) => a.baseDate.compareTo(b.baseDate));
+    for (final slot in slots) {
+      final n = seen[slot.subjectId] = (seen[slot.subjectId] ?? 0) + 1;
       out.add(
         WebLecture(
           date: n > 1 ? '${base}_$n' : base,
-          subjectId: id,
-          time: same.isEmpty ? '' : same.last.time,
+          subjectId: slot.subjectId,
+          time: slot.time,
           status: 'NU',
           simulated: true,
         ),
@@ -287,6 +323,7 @@ class WebReport {
     List<Subject>? subjects,
     List<WebLecture>? lectures,
     String? termEnd,
+    Map<int, List<TimetableSlot>>? customTimetable,
   }) => WebReport(
     studentName: studentName,
     program: program,
@@ -303,6 +340,8 @@ class WebReport {
     lectures: lectures ?? this.lectures,
     fixedStats: fixedStats,
     termEnd: termEnd ?? this.termEnd,
+    customTimetable: customTimetable ?? this.customTimetable,
+    skippedRows: skippedRows,
   );
 
   Map<String, dynamic> toJson() => {
@@ -324,6 +363,12 @@ class WebReport {
       for (final e in fixedStats.entries) '${e.key}': e.value,
     },
     if (termEnd.isNotEmpty) 'termEnd': termEnd,
+    if (skippedRows > 0) 'skipped': skippedRows,
+    if (customTimetable.isNotEmpty)
+      'timetable': {
+        for (final e in customTimetable.entries)
+          '${e.key}': e.value.map((s) => s.toJson()).toList(),
+      },
   };
 
   factory WebReport.fromJson(Map<String, dynamic> j) => WebReport(
@@ -355,6 +400,14 @@ class WebReport {
         },
     },
     termEnd: (j['termEnd'] ?? '') as String,
+    skippedRows: ((j['skipped'] ?? 0) as num).toInt(),
+    customTimetable: {
+      for (final e in ((j['timetable'] as Map?) ?? const {}).entries)
+        int.parse(e.key as String): [
+          for (final s in e.value as List)
+            TimetableSlot.fromJson(Map<String, dynamic>.from(s as Map)),
+        ],
+    },
   );
 }
 
@@ -475,6 +528,40 @@ class WebReportStore extends ChangeNotifier {
       }
     }
     await save(r.copyWith(lectures: rest));
+  }
+
+  /// Saves the user's weekly timetable; null (or empty) goes back to the one
+  /// inferred from the report. Simulated lectures that no longer match a slot
+  /// would otherwise keep counting toward every number, so they are dropped.
+  Future<void> setTimetable(Map<int, List<TimetableSlot>>? weekly) async {
+    final r = _report;
+    if (r == null) return;
+    final next = r.copyWith(
+      customTimetable: {
+        for (final e in (weekly ?? const <int, List<TimetableSlot>>{}).entries)
+          if (e.value.isNotEmpty) e.key: e.value,
+      },
+    );
+    final valid = <String>{};
+    final simDays = [
+      for (final l in r.lectures)
+        if (l.simulated && l.day != null) l.day!,
+    ];
+    if (simDays.isNotEmpty) {
+      final last = r.lastRecordedDay ?? simDays.first;
+      final end = simDays.reduce((a, b) => a.isAfter(b) ? a : b);
+      for (final l in next.expectedBetween(last, end)) {
+        valid.add(l.key);
+      }
+    }
+    await save(
+      next.copyWith(
+        lectures: [
+          for (final l in r.lectures)
+            if (!l.simulated || valid.contains(l.key)) l,
+        ],
+      ),
+    );
   }
 
   Future<void> clearSimulation() async {

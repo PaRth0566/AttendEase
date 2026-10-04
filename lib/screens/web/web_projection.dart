@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/subject.dart';
@@ -85,6 +86,14 @@ class Projection {
   /// Weekdays (DateTime.monday…) that hold lectures.
   final List<int> weekdays;
 
+  /// Lectures before [from] the portal hasn't marked yet. They will count
+  /// once marked, but nobody knows which way, so they sit outside every line.
+  final int pending;
+
+  /// Lectures ahead that the user has already simulated. Every line takes
+  /// their marked outcome as given; [left] is only what is still undecided.
+  final int simulatedAhead;
+
   const Projection._({
     required this.history,
     required this.from,
@@ -98,6 +107,8 @@ class Projection {
     required this.lines,
     required this.slots,
     required this.weekdays,
+    required this.pending,
+    required this.simulatedAhead,
   });
 
   double get pct => percentOf(attended, total);
@@ -112,19 +123,28 @@ class Projection {
   }) {
     bool inScope(WebLecture l) =>
         subjectId == null || l.subjectId == subjectId;
+    // "So far" is the report itself. Simulated days are the user's guess at
+    // the future, so they are folded into the lines below, on their own days.
     final counted = [
       for (final l in report.lectures)
-        if ((l.status == 'P' || l.status == 'A') && l.day != null && inScope(l))
+        if (!l.simulated &&
+            (l.status == 'P' || l.status == 'A') &&
+            l.day != null &&
+            inScope(l))
           l,
     ];
     if (counted.isEmpty) return null;
 
-    // Everything already marked, simulated days included, is "so far".
-    DateTime from = report.lectures.first.day ?? counted.first.day!;
-    for (final l in report.lectures) {
-      final d = l.day;
-      if (d != null && d.isAfter(from)) from = d;
-    }
+    // Start from the report's last day, not the last simulated one: every
+    // timetable lecture in between still has to happen.
+    final from = report.lastRecordedDay!;
+    final pending = report.lectures
+        .where((l) => !l.simulated && l.status == 'NU' && inScope(l))
+        .length;
+    final simulated = {
+      for (final l in report.lectures)
+        if (l.simulated && (l.status == 'P' || l.status == 'A')) l.key: l,
+    };
 
     final byDay = <DateTime, List<WebLecture>>{};
     for (final l in counted) {
@@ -155,19 +175,33 @@ class Projection {
       (futureDays[l.day!] ??= []).add(l);
     }
     final fDays = futureDays.keys.toList()..sort();
-    final left = fDays.fold<int>(0, (n, d) => n + futureDays[d]!.length);
+    var left = 0, fixedA = 0, fixedT = 0;
+    for (final d in fDays) {
+      for (final l in futureDays[d]!) {
+        final sim = simulated[l.key];
+        if (sim == null) {
+          left++;
+        } else {
+          fixedT++;
+          if (sim.status == 'P') fixedA++;
+        }
+      }
+    }
+    bool open(WebLecture l) => !simulated.containsKey(l.key);
 
     // Recent pace: real records in the 30 days before the last one.
     final cutoff = from.subtract(const Duration(days: 30));
     var ra = 0, rt = 0;
     for (final l in counted) {
-      if (l.simulated || !l.day!.isAfter(cutoff)) continue;
+      if (!l.day!.isAfter(cutoff)) continue;
       rt++;
       if (l.status == 'P') ra++;
     }
     final pace = rt > 0 ? ra / rt : a / t;
 
-    final maxMiss = (a + left - target / 100 * (t + left) + 1e-9).floor();
+    final maxMiss =
+        (a + fixedA + left - target / 100 * (t + fixedT + left) + 1e-9)
+            .floor();
     final missCount = (custom.missCount ?? maxMiss).clamp(0, left);
 
     bool skips(WebLecture l) =>
@@ -183,12 +217,17 @@ class Projection {
       var extra = 0.0;
       final pts = [ProjPoint(from, percentOf(a, t))];
       for (final d in fDays) {
-        final l = futureDays[d]!;
-        final k = take(l, seen);
+        final day = futureDays[d]!;
+        // Simulated lectures keep their marked outcome under every scenario;
+        // the scenario only decides the rest.
+        final free = day.where(open).toList();
+        final k =
+            take(free, seen) +
+            day.where((l) => simulated[l.key]?.status == 'P').length;
         extra += k;
         att += k;
-        tot += l.length;
-        seen += l.length;
+        tot += day.length;
+        seen += free.length;
         pts.add(ProjPoint(d, att / tot * 100));
       }
       return ProjLine(label, short, pts, extra);
@@ -208,7 +247,7 @@ class Projection {
     } else {
       final skipped = fDays.fold<int>(
         0,
-        (n, d) => n + futureDays[d]!.where(skips).length,
+        (n, d) => n + futureDays[d]!.where((l) => open(l) && skips(l)).length,
       );
       final full = [
         for (final m in custom.skipMinutes.toList()..sort())
@@ -261,6 +300,8 @@ class Projection {
         slots.entries.toList()..sort((x, y) => x.key.compareTo(y.key)),
       ),
       weekdays: weekdays.toList()..sort(),
+      pending: pending,
+      simulatedAhead: fixedT,
     );
   }
 }
@@ -557,6 +598,8 @@ class _WebProjectionState extends State<WebProjection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _TimetableCheck(report: r, projection: pr),
+        const SizedBox(height: 18),
         toolbar,
         const SizedBox(height: 12),
         custom,
@@ -579,6 +622,90 @@ class _WebProjectionState extends State<WebProjection> {
           child: _ProjectionChart(projection: pr, colors: colors),
         ),
       ],
+    );
+  }
+}
+
+// ── Timetable check ─────────────────────────────────────────────────────────
+
+/// Every line here is the weekly timetable repeated out to the term end, so
+/// a wrong timetable means wrong numbers. Says so up front, with a way to fix
+/// it, and names anything else the lines leave out.
+class _TimetableCheck extends StatelessWidget {
+  final WebReport report;
+  final Projection projection;
+  const _TimetableCheck({required this.report, required this.projection});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final pr = projection;
+    final bold = const TextStyle(fontWeight: FontWeight.w600);
+    final notes = <String>[
+      if (pr.pending > 0)
+        '${pr.pending} lecture${pr.pending == 1 ? ' is' : 's are'} still '
+            'not updated on the portal and not counted. Mark '
+            '${pr.pending == 1 ? 'it' : 'them'} in the Calendar for a truer '
+            'picture.',
+      if (pr.simulatedAhead > 0)
+        '${pr.simulatedAhead} simulated lecture'
+            '${pr.simulatedAhead == 1 ? ' keeps its' : 's keep their'} '
+            'marked outcome in every line.',
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 16, 14),
+      decoration: BoxDecoration(
+        color: p.warnSoft,
+        border: Border(left: BorderSide(color: p.warn, width: 3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const WebToneIcon(tone: WebTone.warn),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: 'Check your timetable first. ', style: bold),
+                      TextSpan(
+                        text: report.hasCustomTimetable
+                            ? 'These lines repeat the timetable you edited every '
+                                  'week until term ends. '
+                            : 'These lines repeat the timetable worked out from '
+                                  'your report every week until term ends. If a '
+                                  'lecture is missing, extra or at the wrong '
+                                  'time, every number below will be off. ',
+                      ),
+                      const TextSpan(
+                        text:
+                            'Holidays and one-off changes aren\'t known, so '
+                            'leave yourself some margin.',
+                      ),
+                    ],
+                  ),
+                  style: sans(13.5, p.ink, height: 1.5),
+                ),
+                for (final n in notes) ...[
+                  const SizedBox(height: 6),
+                  Text(n, style: sans(13, p.muted, height: 1.45)),
+                ],
+                const SizedBox(height: 8),
+                WebLink(
+                  label: report.hasCustomTimetable
+                      ? 'Review timetable'
+                      : 'Review and correct timetable',
+                  size: 13.5,
+                  onTap: () => context.go('/web/timetable'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

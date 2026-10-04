@@ -6,6 +6,7 @@ import '../screens/web/web_dashboard_page.dart';
 import '../screens/web/web_home_page.dart';
 import '../screens/web/web_profile_page.dart';
 import '../screens/web/web_terms_page.dart';
+import '../screens/web/web_timetable_page.dart';
 import '../services/web_report_store.dart';
 
 /// The browser experience's routes, kept apart from the mobile app's so the
@@ -19,7 +20,12 @@ class WebRoutes {
   static const dashboard = '/web/dashboard';
   static const terms = '/web/terms';
 
-  static const _gated = {'/web/dashboard', '/web/calendar', '/web/profile'};
+  static const _gated = {
+    '/web/dashboard',
+    '/web/calendar',
+    '/web/timetable',
+    '/web/profile',
+  };
 
   /// The start page: straight into the dashboard for a returning visitor.
   static String get start =>
@@ -65,6 +71,14 @@ class WebRoutes {
             GoRoute(
               path: '/web/calendar',
               builder: (context, state) => const WebCalendarPage(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/web/timetable',
+              builder: (context, state) => const WebTimetablePage(),
             ),
           ],
         ),

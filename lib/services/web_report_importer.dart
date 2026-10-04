@@ -99,6 +99,7 @@ class WebReportImporter {
       subjects: subjects,
       lectures: lectures,
       fixedStats: const {},
+      skippedRows: (data['skippedRows'] as num?)?.toInt() ?? 0,
     );
   }
 
