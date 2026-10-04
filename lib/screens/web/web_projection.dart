@@ -314,7 +314,7 @@ const kTermEstimateWeeks = 6;
 (DateTime, bool) termEndFor(WebReport r) {
   final last = r.lastRecordedDay ?? DateTime.now();
   final saved = r.termEndDay;
-  if (saved != null && saved.isAfter(last)) return (saved, false);
+  if (saved != null) return (saved, false);
   return (last.add(const Duration(days: kTermEstimateWeeks * 7)), true);
 }
 
@@ -421,7 +421,7 @@ class _WebProjectionState extends State<WebProjection> {
                 label: fmt.format(end),
                 icon: Icons.calendar_today_outlined,
                 onTap: () async {
-                  final first = pr.from.add(const Duration(days: 1));
+                  final first = pr.history.first.day;
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: end.isBefore(first) ? first : end,
