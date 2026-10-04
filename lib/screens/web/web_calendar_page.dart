@@ -872,18 +872,19 @@ class _DayPanel extends StatelessWidget {
           ],
           if (editable) ...[
             SizedBox(height: webNarrow(context) ? 20 : 14),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
-                WebLink(
+                WebButton.secondary(
                   label: 'Mark all present',
-                  size: 13.5,
-                  onTap: () => _markAll(context, 'P'),
+                  compact: true,
+                  onPressed: () => _markAll(context, 'P'),
                 ),
-                const SizedBox(width: 20),
-                WebLink(
+                WebButton.secondary(
                   label: 'Mark all absent',
-                  size: 13.5,
-                  onTap: () => _markAll(context, 'A'),
+                  compact: true,
+                  onPressed: () => _markAll(context, 'A'),
                 ),
               ],
             ),
