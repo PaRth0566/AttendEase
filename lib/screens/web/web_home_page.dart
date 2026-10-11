@@ -54,7 +54,9 @@ class _WebHomePageState extends State<WebHomePage> {
     final isMobile = AppBreakpoints.isWebMobile(context);
     final scrollContent = SingleChildScrollView(
       controller: _scroll,
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
       child: Column(
         children: [
@@ -137,7 +139,9 @@ class _BarIcon extends StatelessWidget {
     final p = WebPalette.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
-      side: primary ? BorderSide.none : BorderSide(color: p.ruleStrong, width: 1.2),
+      side: primary
+          ? BorderSide.none
+          : BorderSide(color: p.ruleStrong, width: 1.2),
     );
     final btn = Material(
       color: primary ? p.ink : p.raised,
@@ -150,10 +154,7 @@ class _BarIcon extends StatelessWidget {
           height: 38,
           child: Center(
             child: IconTheme(
-              data: IconThemeData(
-                color: primary ? p.onInk : p.ink,
-                size: 18,
-              ),
+              data: IconThemeData(color: primary ? p.onInk : p.ink, size: 18),
               child: child,
             ),
           ),
@@ -161,10 +162,7 @@ class _BarIcon extends StatelessWidget {
       ),
     );
     if (webNarrow(context)) return btn;
-    return Tooltip(
-      message: tooltip,
-      child: btn,
-    );
+    return Tooltip(message: tooltip, child: btn);
   }
 }
 
@@ -178,8 +176,9 @@ class _TopBar extends StatelessWidget {
     final hasReport = WebReportStore.instance.hasReport;
     final signedIn = _signedIn();
     final accountLabel = signedIn ? 'Your account' : 'Log in';
-    final accountIcon =
-        signedIn ? Icons.person_outline_rounded : Icons.login_rounded;
+    final accountIcon = signedIn
+        ? Icons.person_outline_rounded
+        : Icons.login_rounded;
     void goAccount() => context.go(signedIn ? '/app/dashboard' : '/login');
     return WebBlurBar(
       child: SafeArea(
@@ -254,7 +253,6 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-
 /// Closing call to action.
 class _Cta extends StatelessWidget {
   final VoidCallback onTop;
@@ -269,7 +267,12 @@ class _Cta extends StatelessWidget {
       children: [
         Text(
           'Know before you bunk.',
-          style: display(narrow ? 24 : 32, p.ink, weight: FontWeight.w700, height: 1.15),
+          style: display(
+            narrow ? 24 : 32,
+            p.ink,
+            weight: FontWeight.w700,
+            height: 1.15,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -330,10 +333,7 @@ class _Hero extends StatelessWidget {
       children: [
         Text('FOR SVKM & MITHIBAI STUDENTS', style: caps(p.muted)),
         SizedBox(height: narrow ? 14 : 20),
-        Text(
-          'Can I skip\ntomorrow?',
-          style: h1,
-        ),
+        Text('Can I skip\ntomorrow?', style: h1),
         SizedBox(height: narrow ? 20 : 28),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 470),
@@ -528,12 +528,22 @@ class _Specimen extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           '86.5%',
-          style: display(narrow ? 52 : 68, p.ink, weight: FontWeight.w700, height: 1.05),
+          style: display(
+            narrow ? 52 : 68,
+            p.ink,
+            weight: FontWeight.w700,
+            height: 1.05,
+          ),
         ),
         const SizedBox(height: 10),
         Text(
           'You can miss 27 more lectures.',
-          style: display(narrow ? 18 : 21, p.ink, weight: FontWeight.w500, height: 1.3),
+          style: display(
+            narrow ? 18 : 21,
+            p.ink,
+            weight: FontWeight.w500,
+            height: 1.3,
+          ),
         ),
         const SizedBox(height: 14),
         const WebTag(label: 'On track', tone: WebTone.good),
@@ -618,7 +628,8 @@ class _Specimen extends StatelessWidget {
       bottom: webNarrow(context) ? 56 : 96,
       child: WebSection(
         title: 'What you\'ll see',
-        note: 'A sample with made-up numbers. Yours appear once you add a report.',
+        note:
+            'A sample with made-up numbers. Yours appear once you add a report.',
         gap: 28,
         child: WebPanel(
           padding: EdgeInsets.all(narrow ? 20 : 36),
@@ -690,7 +701,11 @@ class _Questions extends StatelessWidget {
                         children: [
                           Text(
                             qa.$1,
-                            style: display(narrow ? 18 : 20, p.ink, weight: FontWeight.w600),
+                            style: display(
+                              narrow ? 18 : 20,
+                              p.ink,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(qa.$2, style: sans(14.5, p.muted, height: 1.6)),
@@ -703,7 +718,11 @@ class _Questions extends StatelessWidget {
                             flex: 4,
                             child: Text(
                               qa.$1,
-                              style: display(20, p.ink, weight: FontWeight.w600),
+                              style: display(
+                                20,
+                                p.ink,
+                                weight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 40),
@@ -732,7 +751,9 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     return Container(
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.rule))),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: p.rule)),
+      ),
       child: _Measure(
         top: 28,
         bottom: 36,
@@ -760,6 +781,12 @@ class _Footer extends StatelessWidget {
                   compact: true,
                   icon: Icons.description_outlined,
                   onPressed: () => context.go('/web/terms'),
+                ),
+                WebButton.secondary(
+                  label: 'FAQ',
+                  compact: true,
+                  icon: Icons.help_outline_rounded,
+                  onPressed: () => context.go('/web/faq'),
                 ),
                 WebButton.secondary(
                   label: 'Android app',

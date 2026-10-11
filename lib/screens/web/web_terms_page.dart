@@ -25,7 +25,9 @@ class WebTermsPage extends StatelessWidget {
       ),
       body: () {
         final scrollContent = SingleChildScrollView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
           padding: EdgeInsets.fromLTRB(
             narrow ? 20 : 40,
             (narrow ? 56.0 : 68.0) + (narrow ? 28.0 : 48.0),
@@ -43,7 +45,8 @@ class WebTermsPage extends StatelessWidget {
                     label: hasReport ? 'Back to Dashboard' : 'Back to Home',
                     compact: true,
                     icon: Icons.arrow_back_rounded,
-                    onPressed: () => context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                    onPressed: () =>
+                        context.go(hasReport ? '/web/dashboard' : '/web/home'),
                   ),
                   SizedBox(height: narrow ? 24 : 32),
 
@@ -59,7 +62,7 @@ class WebTermsPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Last updated: October 2026  ·  AttendEase Web Portal',
+                    'Last updated: October 2026  ·  AttendEase App & Web Portal',
                     style: sans(13.5, p.muted),
                   ),
                   SizedBox(height: narrow ? 28 : 40),
@@ -78,19 +81,31 @@ class WebTermsPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.info_outline_rounded, size: 20, color: p.ink),
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 20,
+                              color: p.ink,
+                            ),
                             const SizedBox(width: 10),
-                            Text(
-                              'Please read carefully before using AttendEase.',
-                              style: sans(14.5, p.ink, weight: FontWeight.w600),
+                            Expanded(
+                              child: Text(
+                                'Please read carefully before using AttendEase.',
+                                style: sans(
+                                  14.5,
+                                  p.ink,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'By accessing or using the AttendEase website, uploading attendance reports, '
-                          'or utilizing our planning tools, you agree to be bound by these terms.',
+                          'By accessing or using the AttendEase website or mobile app, uploading or '
+                          'fetching attendance reports, or utilizing our planning tools, you agree to be '
+                          'bound by these terms.',
                           style: sans(13.5, p.muted, height: 1.55),
                         ),
                       ],
@@ -162,9 +177,47 @@ class WebTermsPage extends StatelessWidget {
                     number: '06',
                     title: 'Modifications to the Service',
                     content:
-                        'We reserve the right to improve, modify, or discontinue any aspect of the AttendEase '
-                        'web portal at any time without notice. We may also revise these Terms and Conditions '
-                        'periodically; continued use of the website signifies acceptance of the updated terms.',
+                        'We reserve the right to improve, modify, or discontinue any aspect of AttendEase, '
+                        'the app, or the web portal at any time without notice. We may also revise these '
+                        'Terms and Conditions periodically; continued use of the app or website signifies '
+                        'acceptance of the updated terms.',
+                  ),
+
+                  const _Section(
+                    number: '07',
+                    title: 'SAP Portal Access & Credentials (App)',
+                    content:
+                        'The AttendEase app can, at your choice, sign in to your institution\'s SAP student '
+                        'portal (such as the SVKM / Mithibai portal) on your behalf to download your '
+                        'attendance report. This happens entirely on your device, using the SAP ID and '
+                        'password you enter.\n\n'
+                        'Your portal credentials are stored only on your device, inside the operating '
+                        'system\'s encrypted keystore (such as the Android Keystore). They are never '
+                        'transmitted to, or stored on, AttendEase servers, and the sign-in goes directly '
+                        'from your device to the portal. The fetch is read-only: the app only downloads your '
+                        'own attendance report and never modifies or submits anything on the portal. You may '
+                        'decline this feature and upload a PDF manually instead, and you can remove stored '
+                        'credentials at any time, which erases them from the device.\n\n'
+                        'By enabling portal access you authorize the app to use your credentials for this '
+                        'single purpose on your device. You remain responsible for complying with your '
+                        'institution\'s portal terms and acceptable-use policies. AttendEase is an '
+                        'independent tool, is not affiliated with or endorsed by SVKM or any institution, '
+                        'and cannot be held responsible for any action a portal operator may take in '
+                        'connection with your account.',
+                  ),
+
+                  const _Section(
+                    number: '08',
+                    title: 'Account & Cloud Backup (App)',
+                    content:
+                        'When you use the app with an account, your extracted attendance data — not your '
+                        'portal password, and not the report file itself — is saved to a private cloud '
+                        'backup linked to your account, so you can restore it on another device. This backup '
+                        'is protected by access rules that restrict it to your own account; it is not shared '
+                        'with other users, your institution, or third parties, and it is never sold.\n\n'
+                        'Your SAP report is parsed on your device and then discarded — only the resulting '
+                        'attendance figures are stored. You can delete your data at any time from the '
+                        'app\'s settings.',
                   ),
 
                   SizedBox(height: narrow ? 16 : 24),
@@ -179,18 +232,26 @@ class WebTermsPage extends StatelessWidget {
                       WebButton(
                         label: hasReport ? 'Return to Dashboard' : 'Go to Home',
                         icon: Icons.check_circle_outline_rounded,
-                        onPressed: () => context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                        onPressed: () => context.go(
+                          hasReport ? '/web/dashboard' : '/web/home',
+                        ),
                       ),
                       WebButton.secondary(
                         label: 'Android app',
                         leading: const GooglePlayIcon(size: 15),
-                        trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+                        trailing: const Icon(
+                          Icons.arrow_outward_rounded,
+                          size: 14,
+                        ),
                         onPressed: () => openExternal(kPlayUrl),
                       ),
                       WebButton.secondary(
                         label: 'SAP portal',
                         leading: const SapPortalIcon(width: 22, height: 18),
-                        trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
+                        trailing: const Icon(
+                          Icons.arrow_outward_rounded,
+                          size: 14,
+                        ),
                         onPressed: () => openExternal(kSapUrl),
                       ),
                     ],
@@ -225,7 +286,8 @@ class _TermsTopBar extends StatelessWidget {
               children: [
                 WebWordmark(
                   size: narrow ? 22 : 25,
-                  onTap: () => context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  onTap: () =>
+                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
                 ),
                 const Spacer(),
                 const WebThemeToggle(),
@@ -233,8 +295,11 @@ class _TermsTopBar extends StatelessWidget {
                 WebButton.secondary(
                   label: hasReport ? 'Dashboard' : 'Home',
                   compact: true,
-                  icon: hasReport ? Icons.space_dashboard_outlined : Icons.home_outlined,
-                  onPressed: () => context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  icon: hasReport
+                      ? Icons.space_dashboard_outlined
+                      : Icons.home_outlined,
+                  onPressed: () =>
+                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
                 ),
               ],
             ),
@@ -279,21 +344,29 @@ class _Section extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Container(width: 4, height: 4, decoration: BoxDecoration(color: p.faint, shape: BoxShape.circle)),
+              Container(
+                width: 4,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: p.faint,
+                  shape: BoxShape.circle,
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   title,
-                  style: display(narrow ? 19 : 22, p.ink, weight: FontWeight.w600),
+                  style: display(
+                    narrow ? 19 : 22,
+                    p.ink,
+                    weight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Text(
-            content,
-            style: sans(narrow ? 14 : 15, p.muted, height: 1.65),
-          ),
+          Text(content, style: sans(narrow ? 14 : 15, p.muted, height: 1.65)),
         ],
       ),
     );

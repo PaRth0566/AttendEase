@@ -14,6 +14,7 @@ import '../../services/cloud_sync_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/container_transform.dart';
 import '../../utils/db_utils.dart';
+import '../../widgets/terms_notice.dart';
 import 'package:go_router/go_router.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
@@ -684,6 +685,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ),
+
+                      const SizedBox(height: 28),
+                      const TermsNotice(),
                     ],
                   ),
                 ),

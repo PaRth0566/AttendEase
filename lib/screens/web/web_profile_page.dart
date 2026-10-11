@@ -35,7 +35,12 @@ class WebProfilePage extends StatelessWidget {
           children: [
             Text(
               r.studentName.isEmpty ? 'Your profile' : titleCase(r.studentName),
-              style: display(narrow ? 30 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
+              style: display(
+                narrow ? 30 : 40,
+                p.ink,
+                weight: FontWeight.w700,
+                height: 1.1,
+              ),
             ),
             if (sub.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -54,10 +59,7 @@ class WebProfilePage extends StatelessWidget {
                   : 'Every subject is measured against its own target.',
               child: _Targets(report: r),
             ),
-            _Block(
-              title: 'Appearance',
-              child: const _Appearance(),
-            ),
+            _Block(title: 'Appearance', child: const _Appearance()),
             _Block(
               title: 'Your data',
               note: 'Kept in this browser only.',
@@ -229,7 +231,10 @@ class _TargetsState extends State<_Targets> {
     await WebReportStore.instance.setAllSubjectTargets(v);
     _allCtrl.clear();
     if (mounted) {
-      showWebToast(context, 'Every subject now targets ${v.toStringAsFixed(0)}%.');
+      showWebToast(
+        context,
+        'Every subject now targets ${v.toStringAsFixed(0)}%.',
+      );
     }
   }
 
@@ -488,7 +493,9 @@ class _DataActions extends StatelessWidget {
             compact: true,
             onPressed: () async {
               final ok = await showWebUploadDialog(context);
-              if (ok && context.mounted) showWebToast(context, 'Report replaced.');
+              if (ok && context.mounted) {
+                showWebToast(context, 'Report replaced.');
+              }
             },
           ),
         ),
@@ -510,7 +517,8 @@ class _DataActions extends StatelessWidget {
           ),
         if (edits > 0)
           _Line(
-            label: '$edits lecture${edits == 1 ? '' : 's'} changed in the calendar',
+            label:
+                '$edits lecture${edits == 1 ? '' : 's'} changed in the calendar',
             value: WebLink(
               label: 'Undo all',
               size: 14,
@@ -568,6 +576,15 @@ class _Links extends StatelessWidget {
             compact: true,
             icon: Icons.description_outlined,
             onPressed: () => context.go('/web/terms'),
+          ),
+        ),
+        _Line(
+          label: 'Questions about safety, data & how it works',
+          value: WebButton.secondary(
+            label: 'FAQ',
+            compact: true,
+            icon: Icons.help_outline_rounded,
+            onPressed: () => context.go('/web/faq'),
           ),
         ),
         const SizedBox(height: 16),

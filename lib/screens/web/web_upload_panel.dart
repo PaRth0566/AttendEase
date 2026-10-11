@@ -39,9 +39,13 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   late final TextEditingController _overallCtrl;
   late final TextEditingController _subjectCtrl;
   TapGestureRecognizer? _termsRecognizer;
+  TapGestureRecognizer? _faqRecognizer;
 
   TapGestureRecognizer get _termsRec =>
       _termsRecognizer ??= (TapGestureRecognizer()..onTap = _openTerms);
+
+  TapGestureRecognizer get _faqRec =>
+      _faqRecognizer ??= (TapGestureRecognizer()..onTap = _openFaq);
 
   _Phase _phase = _Phase.idle;
   bool _dragging = false;
@@ -88,6 +92,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   @override
   void dispose() {
     _termsRecognizer?.dispose();
+    _faqRecognizer?.dispose();
     _drop.detach();
     _stepTimer?.cancel();
     _overallCtrl.dispose();
@@ -100,6 +105,13 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       Navigator.of(context).pop();
     }
     context.go('/web/terms');
+  }
+
+  void _openFaq() {
+    if (widget.embedded && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    context.go('/web/faq');
   }
 
   double get _overall {
@@ -263,6 +275,25 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
             ],
           ),
         ),
+        const SizedBox(height: 6),
+        Text.rich(
+          TextSpan(
+            text: 'Have questions? Read our ',
+            style: sans(12.0, p.muted, height: 1.45),
+            children: [
+              TextSpan(
+                text: 'Questions / FAQ',
+                mouseCursor: SystemMouseCursors.click,
+                recognizer: _faqRec,
+                style: sans(12.0, p.ink, weight: FontWeight.w600).copyWith(
+                  decoration: TextDecoration.underline,
+                  decorationColor: p.muted,
+                ),
+              ),
+              const TextSpan(text: '.'),
+            ],
+          ),
+        ),
       ],
     );
     if (widget.embedded) return body;
@@ -313,7 +344,9 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           _dragging
               ? 'Let go to read it.'
               // Phones have no drag and drop; don't ask for one.
-              : (webNarrow(context) ? 'Add your report.' : 'Drop your report here.'),
+              : (webNarrow(context)
+                    ? 'Add your report.'
+                    : 'Drop your report here.'),
           style: display(
             webNarrow(context) ? 22 : 26,
             p.ink,
@@ -358,7 +391,11 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           style: display(20, p.ink, weight: FontWeight.w600),
         ),
         const SizedBox(height: 14),
-        LinearProgressIndicator(minHeight: 2, backgroundColor: p.rule, color: p.ink),
+        LinearProgressIndicator(
+          minHeight: 2,
+          backgroundColor: p.rule,
+          color: p.ink,
+        ),
         const SizedBox(height: 18),
         for (var i = 0; i < _steps.length; i++)
           Padding(
@@ -432,7 +469,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
             const SizedBox(width: 10),
             SizedBox(
               width: 78,
-              child: WebPercentField(controller: _overallCtrl, enabled: enabled),
+              child: WebPercentField(
+                controller: _overallCtrl,
+                enabled: enabled,
+              ),
             ),
           ],
         ),
@@ -443,7 +483,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
             const SizedBox(width: 10),
             SizedBox(
               width: 78,
-              child: WebPercentField(controller: _subjectCtrl, enabled: enabled),
+              child: WebPercentField(
+                controller: _subjectCtrl,
+                enabled: enabled,
+              ),
             ),
           ],
         ),
