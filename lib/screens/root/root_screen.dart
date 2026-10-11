@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
@@ -12,6 +13,7 @@ import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
+import '../../widgets/app_tour.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
@@ -93,6 +95,36 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// where every settle is a real destination.
   int? _navTarget;
 
+  // ── App-wide guided tour ────────────────────────────────────────────────
+  // One controller drives the whole walkthrough; [AppTour] holds the per-step
+  // keys and the themed wrapper. The tour runs in segments, one per tab, and
+  // this screen switches tabs between them (showcaseview can only highlight
+  // widgets that are mounted and on-screen).
+  late final ShowcaseView _tour;
+  int _tourSegment = -1; // -1 = idle, else index into [_tourSegments].
+  static final List<({int tab, List<GlobalKey> keys})> _tourSegments = [
+    (
+      tab: 0,
+      keys: [
+        AppTour.dashOverall,
+        AppTour.dashFetch,
+        AppTour.dashPortal,
+        AppTour.dashUpload,
+        AppTour.navBar,
+      ],
+    ),
+    (tab: 1, keys: [AppTour.calCalendar]),
+    (
+      tab: 2,
+      keys: [
+        AppTour.profReports,
+        AppTour.profSync,
+        AppTour.profAccount,
+        AppTour.profTour,
+      ],
+    ),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -103,7 +135,24 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _pageController.addListener(_onPageScroll);
     WidgetsBinding.instance.addObserver(this);
     AppRefreshBus.instance.addListener(_reloadAllPages);
+    _tour = ShowcaseView.register(
+      enableAutoScroll: true, // Profile's targets sit below the fold.
+      skipIfTargetNotPresent: true, // Never hard-fail on a missing target.
+      onFinish: _onTourSegmentFinished,
+      onDismiss: (_) => _finishTour(markSeen: true),
+      // A persistent "Skip tour" pill in the same spot on every step.
+      globalFloatingActionWidget: _skipTourButton,
+    );
+    AppTour.instance.addListener(_startTour);
     _initialSync();
+    // First-run: play the tour once after setup, on mobile. (Web users land in
+    // a desktop viewport where the SAP steps don't apply; they can still replay
+    // it from Profile.)
+    if (!kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (mounted && !await AppTour.seen()) _startTour();
+      });
+    }
   }
 
   /// Re-reads every mounted tab's data.
@@ -157,19 +206,158 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _initialSync() async {
-    if (kIsWeb) {
-      await CloudSyncService().restoreDataFromCloud();
-      if (mounted) {
-        // No page refresh needed: `_isSyncing` gates the body, so the pages
-        // are built for the first time here, after the restore has landed.
-        setState(() => _isSyncing = false);
-      }
+    // Web restores cloud data on open and gates the body until it lands. Mobile
+    // has nothing to do here — attendance is fetched manually from the
+    // dashboard header, never automatically on open.
+    if (!kIsWeb) return;
+    await CloudSyncService().restoreDataFromCloud();
+    if (mounted) {
+      // No page refresh needed: `_isSyncing` gates the body, so the pages are
+      // built for the first time here, after the restore has landed.
+      setState(() => _isSyncing = false);
     }
+  }
+
+  // ── Tour orchestration ──────────────────────────────────────────────────
+
+  /// Plays the whole tour from the first segment. No-op if already running.
+  void _startTour() {
+    if (_tourSegment != -1) return;
+    _tourSegment = 0;
+    _runTourSegment();
+  }
+
+  /// Switches to this segment's tab, waits for its first target to actually
+  /// mount (the destination page builds lazily, and the dashboard may still be
+  /// loading), then highlights the segment's targets in order.
+  Future<void> _runTourSegment() async {
+    final seg = _tourSegments[_tourSegment];
+    if (_currentIndex != seg.tab) _onTabSelected(seg.tab);
+    // Let the slide settle before measuring/highlighting.
+    await Future<void>.delayed(_pillSettleDelay);
+    if (!mounted || _tourSegment == -1) return;
+    final ready = await _waitForTarget(seg.keys.first);
+    if (!mounted || _tourSegment == -1) return;
+    if (ready) {
+      _tour.startShowCase(seg.keys);
+    } else {
+      // Target never showed (shouldn't happen) — don't stall the tour.
+      _onTourSegmentFinished();
+    }
+  }
+
+  /// Called by the controller when a segment's showcase finishes; advances to
+  /// the next tab, or ends the tour after the last one.
+  void _onTourSegmentFinished() {
+    if (_tourSegment == -1) return;
+    _tourSegment++;
+    if (_tourSegment >= _tourSegments.length) {
+      _finishTour(markSeen: true);
+    } else {
+      _runTourSegment();
+    }
+  }
+
+  void _finishTour({required bool markSeen}) {
+    _tourSegment = -1;
+    if (markSeen) AppTour.markSeen();
+    if (mounted && _currentIndex != 0) _onTabSelected(0);
+  }
+
+  /// The persistent "Skip tour" control shown over the scrim. Dismissing the
+  /// controller routes through [onDismiss] → [_finishTour], so skipping ends
+  /// the tour and marks it seen, exactly like finishing it.
+  FloatingActionWidget _skipTourButton(BuildContext context) {
+    // Read the screen's real bottom inset from the view, NOT
+    // MediaQuery.of(context): that padding varies per target (a Scaffold
+    // consumes it for its body), which was moving the pill between steps. This
+    // value is identical for every step.
+    final bottomInset = MediaQueryData.fromView(
+      View.of(context),
+    ).padding.bottom;
+    // The nav-bar step is the only one whose tooltip sits at the bottom (above
+    // the bar), so the normal bottom-centre spot lands on top of that message.
+    // Lift the pill clear of it for that step only; every other step keeps the
+    // normal position (+100 clears the floating nav bar — barHeight 58 + its
+    // insets ≈ 86).
+    final bool onNavBarStep = _tour.getActiveShowcaseKey == AppTour.navBar;
+    return FloatingActionWidget(
+      left: 0,
+      right: 0,
+      bottom: (onNavBarStep ? 260 : 100) + bottomInset,
+      child: Center(
+        // A floating glass pill like the nav bar: a near-opaque dark gradient
+        // with a hairline rim and a drop shadow, so it reads clearly as a
+        // button over any background (the showcase scrim is only ~black45, so a
+        // translucent fill alone was invisible against it).
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black.withValues(alpha: 0.82),
+                Colors.black.withValues(alpha: 0.94),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.40),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: _tour.dismiss,
+              customBorder: const StadiumBorder(),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.close_rounded, size: 18, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text(
+                      'Skip tour',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Polls (bounded) until [key]'s showcase target is mounted and rendered.
+  Future<bool> _waitForTarget(
+    GlobalKey key, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (mounted && _tourSegment != -1 && DateTime.now().isBefore(deadline)) {
+      if (_tour.isTargetRendered(key)) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
+    return mounted && _tour.isTargetRendered(key);
   }
 
   @override
   void dispose() {
     AppRefreshBus.instance.removeListener(_reloadAllPages);
+    AppTour.instance.removeListener(_startTour);
+    _tour.unregister();
     _pageController.removeListener(_onPageScroll);
     _pageController.dispose();
     _pagePosition.dispose();
@@ -427,193 +615,191 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
               // `opaqueWebBar` is computed once in `build`, above, because the
               // bar's material is chosen from it too.
               final GlassTabBar tabBar = GlassTabBar.bottom(
-                  selectedIndex: _currentIndex,
-                  // Maps page position 0…2 onto the pill's alignment space -1…1 —
-                  // same mapping as computeAlignment, on a continuous position.
-                  // (pos / (count - 1)) * 2 - 1; 2 is hard-coded to match the three
-                  // hard-coded tabs below.
-                  alignmentOverride: (pagePosition / 2).clamp(0.0, 1.0) * 2 - 1,
-                  onTabSelected: _onTabSelected,
-                  settings: glassSettings,
+                selectedIndex: _currentIndex,
+                // Maps page position 0…2 onto the pill's alignment space -1…1 —
+                // same mapping as computeAlignment, on a continuous position.
+                // (pos / (count - 1)) * 2 - 1; 2 is hard-coded to match the three
+                // hard-coded tabs below.
+                alignmentOverride: (pagePosition / 2).clamp(0.0, 1.0) * 2 - 1,
+                onTabSelected: _onTabSelected,
+                settings: glassSettings,
 
-                  // Proportions — a floating object, not a full-width toolbar.
-                  barHeight: GlassNavTheme.barHeight,
-                  barBorderRadius: GlassNavTheme.barRadius,
-                  horizontalPadding: GlassNavTheme.horizontalInset,
-                  verticalPadding: GlassNavTheme.verticalInset,
-                  iconSize: GlassNavTheme.iconSize,
-                  iconLabelSpacing: 3,
+                // Proportions — a floating object, not a full-width toolbar.
+                barHeight: GlassNavTheme.barHeight,
+                barBorderRadius: GlassNavTheme.barRadius,
+                horizontalPadding: GlassNavTheme.horizontalInset,
+                verticalPadding: GlassNavTheme.verticalInset,
+                iconSize: GlassNavTheme.iconSize,
+                iconLabelSpacing: 3,
 
-                  // ── The pill: the demo's look, this app's motion ──────────
-                  //
-                  // Look is upstream's. `indicatorSettings` is gone — that was the
-                  // blur-0 / index-1.0 material that made the pill a flat tinted
-                  // chip instead of a glass lens — so the pill takes the package's
-                  // own material, tinted and masked exactly as the demo does it.
-                  // `indicatorBorderRadius` and `indicatorExpansion` are unset for
-                  // the same reason: the demo sets neither, and both were hand-fitted
-                  // off [GlassNavTheme.barRadius].
-                  // Neutral frosted chip rather than a blue tint; the selected
-                  // icon/label colours below are untouched.
-                  //
-                  // The tint has to invert with the theme, because the pill is a step
-                  // in brightness away from the bar and the bar's glass sits at
-                  // opposite ends in the two themes. White at 0.12 is a visible lift
-                  // on dark glass; light mode steps *up* toward a blue-tinted fill
-                  // instead of down toward black.
-                  //
-                  // Light mode used to darken here — `Color(0xFF1F2126)` at low alpha
-                  // — on the theory that a light bar needs a dark pill to be found.
-                  // On Impeller that composites through the glass to a faint grey; on
-                  // web, where the glass shader is dropped, the same near-black tint
-                  // painted straight through as an opaque black slab over the icon and
-                  // label, animating from black→grey→light as its alpha rose across a
-                  // trip. A constant, opaque, blue-tinted fill resolved from the brand
-                  // (`#DBEAFE`, primary at ~12% over white) can never resolve dark, and
-                  // does not animate its alpha. The selected icon/label below stay the
-                  // brand blue and read cleanly on it (≈4.7:1 and up).
-                  indicatorColor: brightness == Brightness.dark
-                      ? Colors.white.withValues(alpha: 0.12)
-                      : GlassNavTheme.lightIndicatorFill,
+                // ── The pill: the demo's look, this app's motion ──────────
+                //
+                // Look is upstream's. `indicatorSettings` is gone — that was the
+                // blur-0 / index-1.0 material that made the pill a flat tinted
+                // chip instead of a glass lens — so the pill takes the package's
+                // own material, tinted and masked exactly as the demo does it.
+                // `indicatorBorderRadius` and `indicatorExpansion` are unset for
+                // the same reason: the demo sets neither, and both were hand-fitted
+                // off [GlassNavTheme.barRadius].
+                // Neutral frosted chip rather than a blue tint; the selected
+                // icon/label colours below are untouched.
+                //
+                // The tint has to invert with the theme, because the pill is a step
+                // in brightness away from the bar and the bar's glass sits at
+                // opposite ends in the two themes. White at 0.12 is a visible lift
+                // on dark glass; light mode steps *up* toward a blue-tinted fill
+                // instead of down toward black.
+                //
+                // Light mode used to darken here — `Color(0xFF1F2126)` at low alpha
+                // — on the theory that a light bar needs a dark pill to be found.
+                // On Impeller that composites through the glass to a faint grey; on
+                // web, where the glass shader is dropped, the same near-black tint
+                // painted straight through as an opaque black slab over the icon and
+                // label, animating from black→grey→light as its alpha rose across a
+                // trip. A constant, opaque, blue-tinted fill resolved from the brand
+                // (`#DBEAFE`, primary at ~12% over white) can never resolve dark, and
+                // does not animate its alpha. The selected icon/label below stay the
+                // brand blue and read cleanly on it (≈4.7:1 and up).
+                indicatorColor: brightness == Brightness.dark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : GlassNavTheme.lightIndicatorFill,
 
-                  // The *travelling* pill, light mode only.
-                  //
-                  // `indicatorColor` above is only the resting chip. The moment the
-                  // pill starts moving it cross-fades to the package's glass lens,
-                  // whose default material is a near-transparent white — a lift, on a
-                  // bar that is already the brightest thing on a light screen. That
-                  // is the pill going faint mid-trip: not the chip's colour, the
-                  // lens's. Light mode swaps in a flat chip that matches the resting
-                  // one, so the cross-fade has nothing to give away.
-                  //
-                  // Dark mode passes null and keeps the package lens untouched — the
-                  // default lift works there precisely because the bar is dark.
-                  indicatorSettings: brightness == Brightness.dark
-                      ? null
-                      : GlassNavTheme.travellingPill(brightness),
-                  // High-quality masking is the pill's most expensive frame by far:
-                  // it clips two full-bar-width icon layers through
-                  // `Clip.antiAliasWithSaveLayer` and rebuilds two jelly clip paths
-                  // *every frame* the pill moves — the costliest raster op Flutter
-                  // has, on the Impeller path. None of it is visible mid-slide: the
-                  // "magic lens" reveal it buys only reads once the pill is parked
-                  // over an icon. So it runs at rest and drops to the clip-free
-                  // `.off` path the instant the pill is travelling.
-                  //
-                  // The swap is invisible because it happens at the extremes only.
-                  // `.off` parks the selected icon as a static overlay at the target
-                  // tab; `.high` reveals it through the moving lens. Those two
-                  // coincide exactly when the pill is over a tab, so restoring `.high`
-                  // within 0.02 of a whole tab (essentially parked) shows no jump.
-                  // `_pagePosition` is an exact integer at rest, so at rest this is
-                  // always `.high`.
-                  maskingQuality: offTab < 0.02
-                      ? MaskingQuality.high
-                      : MaskingQuality.off,
+                // The *travelling* pill, light mode only.
+                //
+                // `indicatorColor` above is only the resting chip. The moment the
+                // pill starts moving it cross-fades to the package's glass lens,
+                // whose default material is a near-transparent white — a lift, on a
+                // bar that is already the brightest thing on a light screen. That
+                // is the pill going faint mid-trip: not the chip's colour, the
+                // lens's. Light mode swaps in a flat chip that matches the resting
+                // one, so the cross-fade has nothing to give away.
+                //
+                // Dark mode passes null and keeps the package lens untouched — the
+                // default lift works there precisely because the bar is dark.
+                indicatorSettings: brightness == Brightness.dark
+                    ? null
+                    : GlassNavTheme.travellingPill(brightness),
+                // High-quality masking is the pill's most expensive frame by far:
+                // it clips two full-bar-width icon layers through
+                // `Clip.antiAliasWithSaveLayer` and rebuilds two jelly clip paths
+                // *every frame* the pill moves — the costliest raster op Flutter
+                // has, on the Impeller path. None of it is visible mid-slide: the
+                // "magic lens" reveal it buys only reads once the pill is parked
+                // over an icon. So it runs at rest and drops to the clip-free
+                // `.off` path the instant the pill is travelling.
+                //
+                // The swap is invisible because it happens at the extremes only.
+                // `.off` parks the selected icon as a static overlay at the target
+                // tab; `.high` reveals it through the moving lens. Those two
+                // coincide exactly when the pill is over a tab, so restoring `.high`
+                // within 0.02 of a whole tab (essentially parked) shows no jump.
+                // `_pagePosition` is an exact integer at rest, so at rest this is
+                // always `.high`.
+                maskingQuality: offTab < 0.02
+                    ? MaskingQuality.high
+                    : MaskingQuality.off,
 
-                  // Motion is unchanged from what this app already had.
-                  //
-                  // The package layers three deformations on top of the glide — a
-                  // concave lens pinch, an icon scale-up, and a press bounce — and
-                  // with only three tabs the trip is short enough that they all fire
-                  // at once and read as the pill wobbling rather than moving. The
-                  // metaball blend that stretches it toward the bar's edges is the
-                  // fourth, and it costs a shared-layer composite every frame of the
-                  // move. All four stay neutralised, so the motion is one thing:
-                  // position.
-                  //
-                  // The one deformation kept is the jelly stretch, because it is the
-                  // only one that describes the travel rather than decorating it: the
-                  // pill elongates along its path and contracts on arrival, holding
-                  // its area throughout. Upstream has that backwards — it squashes
-                  // *along* the direction of motion, which took the pill to 0.6x
-                  // width on the Dashboard↔Profile trip and read as it receding
-                  // rather than accelerating. Fixed in the vendored copy of the
-                  // package; see third_party/liquid_glass_widgets/README.attendease.md.
-                  enableBlend: false,
-                  indicatorPinchStrength: 0,
-                  magnification: 1.0,
-                  pressScale: 1.0,
+                // Motion is unchanged from what this app already had.
+                //
+                // The package layers three deformations on top of the glide — a
+                // concave lens pinch, an icon scale-up, and a press bounce — and
+                // with only three tabs the trip is short enough that they all fire
+                // at once and read as the pill wobbling rather than moving. The
+                // metaball blend that stretches it toward the bar's edges is the
+                // fourth, and it costs a shared-layer composite every frame of the
+                // move. All four stay neutralised, so the motion is one thing:
+                // position.
+                //
+                // The one deformation kept is the jelly stretch, because it is the
+                // only one that describes the travel rather than decorating it: the
+                // pill elongates along its path and contracts on arrival, holding
+                // its area throughout. Upstream has that backwards — it squashes
+                // *along* the direction of motion, which took the pill to 0.6x
+                // width on the Dashboard↔Profile trip and read as it receding
+                // rather than accelerating. Fixed in the vendored copy of the
+                // package; see third_party/liquid_glass_widgets/README.attendease.md.
+                enableBlend: false,
+                indicatorPinchStrength: 0,
+                magnification: 1.0,
+                pressScale: 1.0,
 
-                  // The tap glow, disabled on light web (bug item 4).
-                  //
-                  // Press feedback is a `GlassGlow` — an additive radial glare
-                  // that follows the pointer and clears on pointer-up/cancel.
-                  // On a touch web build there is no `PointerExit` to fall back
-                  // on, and a tap that ends without a clean up event leaves the
-                  // glare latched: the grey disc that stayed painted, off-centre,
-                  // after the finger lifted. `none` removes the glow sensor
-                  // entirely (`hasGlow` is false, so the wrapper is skipped), so
-                  // there is nothing left to latch; the pill already carries the
-                  // selection. App builds and web dark keep the full iOS-26
-                  // interaction — the latch was only ever the light-web case the
-                  // bug was filed against.
-                  interactionBehavior: opaqueWebBar
-                      ? GlassInteractionBehavior.none
-                      : GlassInteractionBehavior.full,
+                // The tap glow, disabled on light web (bug item 4).
+                //
+                // Press feedback is a `GlassGlow` — an additive radial glare
+                // that follows the pointer and clears on pointer-up/cancel.
+                // On a touch web build there is no `PointerExit` to fall back
+                // on, and a tap that ends without a clean up event leaves the
+                // glare latched: the grey disc that stayed painted, off-centre,
+                // after the finger lifted. `none` removes the glow sensor
+                // entirely (`hasGlow` is false, so the wrapper is skipped), so
+                // there is nothing left to latch; the pill already carries the
+                // selection. App builds and web dark keep the full iOS-26
+                // interaction — the latch was only ever the light-web case the
+                // bug was filed against.
+                interactionBehavior: opaqueWebBar
+                    ? GlassInteractionBehavior.none
+                    : GlassInteractionBehavior.full,
 
-                  // The pill keeps its resting chip for the whole gesture, on
-                  // light web only.
-                  //
-                  // The package paints the pill in two passes that trade places
-                  // on the jelly spring: the chip (`indicatorColor` above) while
-                  // it is parked, and a glass lens (`indicatorSettings`) while it
-                  // travels. Which one is on screen depends on how the pill was
-                  // moved — a page slide leaves the spring at rest and keeps the
-                  // chip, a drag *on the bar* raises it and hands over to the
-                  // lens. On Impeller the two match, so the swap is invisible.
-                  //
-                  // On web there is no glass shader, so the lens falls back to
-                  // painting a flat body of its own tint at full alpha: dragging
-                  // the pill along the bar turned it into an opaque light-blue
-                  // slab that covered its own icon and label, while the same pill
-                  // slid correctly when the *page* was swiped. That asymmetry is
-                  // the whole bug. Pinning the chip removes the second pass, so
-                  // both gestures render the one appearance that was already
-                  // right. Geometry is untouched — the pill still stretches and
-                  // travels on the same spring.
-                  staticIndicator: opaqueWebBar,
+                // The pill keeps its resting chip for the whole gesture, on
+                // light web only.
+                //
+                // The package paints the pill in two passes that trade places
+                // on the jelly spring: the chip (`indicatorColor` above) while
+                // it is parked, and a glass lens (`indicatorSettings`) while it
+                // travels. Which one is on screen depends on how the pill was
+                // moved — a page slide leaves the spring at rest and keeps the
+                // chip, a drag *on the bar* raises it and hands over to the
+                // lens. On Impeller the two match, so the swap is invisible.
+                //
+                // On web there is no glass shader, so the lens falls back to
+                // painting a flat body of its own tint at full alpha: dragging
+                // the pill along the bar turned it into an opaque light-blue
+                // slab that covered its own icon and label, while the same pill
+                // slid correctly when the *page* was swiped. That asymmetry is
+                // the whole bug. Pinning the chip removes the second pass, so
+                // both gestures render the one appearance that was already
+                // right. Geometry is untouched — the pill still stretches and
+                // travels on the same spring.
+                staticIndicator: opaqueWebBar,
 
-                  selectedIconColor: GlassNavTheme.selectedIcon(brightness),
-                  selectedLabelColor: GlassNavTheme.selectedLabel(brightness),
-                  unselectedIconColor: unselectedContent,
-                  unselectedLabelColor: unselectedContent,
-                  labelFontSize: GlassNavTheme.labelSize,
-                  selectedLabelStyle: GlassNavTheme.labelStyle(selected: true),
-                  unselectedLabelStyle: GlassNavTheme.labelStyle(
-                    selected: false,
+                selectedIconColor: GlassNavTheme.selectedIcon(brightness),
+                selectedLabelColor: GlassNavTheme.selectedLabel(brightness),
+                unselectedIconColor: unselectedContent,
+                unselectedLabelColor: unselectedContent,
+                labelFontSize: GlassNavTheme.labelSize,
+                selectedLabelStyle: GlassNavTheme.labelStyle(selected: true),
+                unselectedLabelStyle: GlassNavTheme.labelStyle(selected: false),
+
+                // No glowColor on any tab. The package's default halo is 32px blur
+                // at 0.6 opacity per tab, which is where the coloured haze across
+                // the bar came from.
+                //
+                // One painter per tab in two variants — outline resting, solid
+                // active — replacing the Material outlined/rounded pair. Mixing a
+                // hand-drawn set with Material's would put two icon vocabularies in
+                // one bar. See [_navIcon]: `filled` is the row, `active` is the
+                // animation, and they are not the same axis.
+                tabs: [
+                  GlassTab(
+                    icon: _navIcon(0, filled: false),
+                    activeIcon: _navIcon(0, filled: true),
+                    label: 'DASHBOARD',
+                    semanticLabel: 'Dashboard',
                   ),
-
-                  // No glowColor on any tab. The package's default halo is 32px blur
-                  // at 0.6 opacity per tab, which is where the coloured haze across
-                  // the bar came from.
-                  //
-                  // One painter per tab in two variants — outline resting, solid
-                  // active — replacing the Material outlined/rounded pair. Mixing a
-                  // hand-drawn set with Material's would put two icon vocabularies in
-                  // one bar. See [_navIcon]: `filled` is the row, `active` is the
-                  // animation, and they are not the same axis.
-                  tabs: [
-                    GlassTab(
-                      icon: _navIcon(0, filled: false),
-                      activeIcon: _navIcon(0, filled: true),
-                      label: 'DASHBOARD',
-                      semanticLabel: 'Dashboard',
-                    ),
-                    GlassTab(
-                      icon: _navIcon(1, filled: false),
-                      activeIcon: _navIcon(1, filled: true),
-                      label: 'CALENDAR',
-                      semanticLabel: 'Calendar',
-                    ),
-                    GlassTab(
-                      icon: _navIcon(2, filled: false),
-                      activeIcon: _navIcon(2, filled: true),
-                      label: 'PROFILE',
-                      semanticLabel: 'Profile',
-                    ),
-                  ],
-                );
+                  GlassTab(
+                    icon: _navIcon(1, filled: false),
+                    activeIcon: _navIcon(1, filled: true),
+                    label: 'CALENDAR',
+                    semanticLabel: 'Calendar',
+                  ),
+                  GlassTab(
+                    icon: _navIcon(2, filled: false),
+                    activeIcon: _navIcon(2, filled: true),
+                    label: 'PROFILE',
+                    semanticLabel: 'Profile',
+                  ),
+                ],
+              );
 
               // The opaque white pad, light-web-only. A shape-matched
               // `#FFFFFF` fill clipped to the capsule, with a soft shadow and a
@@ -664,10 +850,17 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                     )
                   : tabBar;
 
-              final Widget navBar = Padding(
-                key: const Key('bottom_nav_bar'),
-                padding: EdgeInsets.only(bottom: systemNavInset),
-                child: barContent,
+              final Widget navBar = AppTour.step(
+                context,
+                key: AppTour.navBar,
+                title: 'Move around the app',
+                description:
+                    'Switch between your Dashboard, Calendar and Profile here.',
+                child: Padding(
+                  key: const Key('bottom_nav_bar'),
+                  padding: EdgeInsets.only(bottom: systemNavInset),
+                  child: barContent,
+                ),
               );
 
               // Cap the bar to the content column on a desktop browser.

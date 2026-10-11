@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../models/subject.dart';
+import '../../services/attendance_report_sync_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -16,6 +17,8 @@ import '../../theme/app_theme.dart';
 import '../../theme/container_transform.dart';
 import '../../utils/calculation_utils.dart';
 import '../root/tab_page_state.dart';
+import '../../widgets/app_tour.dart';
+import '../../widgets/auto_fetch_button.dart';
 import '../../widgets/beak_bubble.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/empty_state.dart';
@@ -91,6 +94,9 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
 
   bool _loading = true;
 
+  /// The "Updated …" line for the overall card, or null if never imported.
+  String? _lastUpdatedLabel;
+
   @override
   void initState() {
     super.initState();
@@ -153,11 +159,17 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
       final prefs = await SharedPreferences.getInstance();
       _activeSemester = prefs.getInt('semester') ?? 1;
       _collegeType = prefs.getString('college_type') ?? 'degree';
-      _term = prefs.getString('term') ??
+      _term =
+          prefs.getString('term') ??
           (_activeSemester == 12 || _activeSemester == 2 ? 'SYJC' : 'FYJC');
       _requiredTarget = _collegeType == 'junior'
           ? 75.0
           : (prefs.getDouble('overall_required_attendance') ?? 75.0);
+
+      final updatedAt = await AttendanceReportSyncService.lastUpdatedAt();
+      _lastUpdatedLabel = updatedAt == null
+          ? null
+          : 'Updated ${DateFormat('d MMM, h:mm a').format(updatedAt)}';
 
       if (widget.overrideSubjects != null && widget.overrideStats != null) {
         _subjects = widget.overrideSubjects!;
@@ -319,11 +331,40 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         title: Text('Dashboard', style: theme.textTheme.headlineSmall),
-        // The pair reads left to right in the order of the task: fetch the
-        // report from SAP, then import it here. One-tap import refreshes every
-        // tab through [AppRefreshBus], so `_loadDashboardData` here is not what
-        // updates the screen — this page is reloaded along with the others.
-        actions: const [SapPortalAction(), SyncReportAction()],
+        // Left to right: fetch straight from SAP (on-device), open the SAP
+        // portal in a browser, or upload a PDF. All refresh every tab through
+        // [AppRefreshBus], so `_loadDashboardData` here is not what updates the
+        // screen — this page is reloaded along with the others.
+        // Each is wrapped as a step of the app-wide tour (see AppTour).
+        actions: [
+          AppTour.step(
+            context,
+            key: AppTour.dashFetch,
+            title: 'Fetch from SAP',
+            description:
+                'Pull your latest attendance straight from the SVKM portal — '
+                'no manual download needed.',
+            child: const AutoFetchAction(),
+          ),
+          AppTour.step(
+            context,
+            key: AppTour.dashPortal,
+            title: 'Open the SAP portal',
+            description:
+                'Opens the attendance portal in your browser, if you’d '
+                'rather download the report yourself.',
+            child: const SapPortalAction(),
+          ),
+          AppTour.step(
+            context,
+            key: AppTour.dashUpload,
+            title: 'Upload a report',
+            description:
+                'Already have the attendance PDF? Import it here to update '
+                'your records.',
+            child: const SyncReportAction(),
+          ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(
@@ -359,146 +400,183 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // ── Overall attendance card ──────────────────────────
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppDimens.space16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text.rich(
-                                        TextSpan(
-                                          children: [
-                                            TextSpan(
-                                              text: 'Overall Attendance ',
-                                              style: theme.textTheme.bodyMedium,
-                                            ),
-                                            TextSpan(
-                                              text: _collegeType == 'junior'
-                                                  ? '($_term)'
-                                                  : '(Sem $_activeSemester)',
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                    color: AppTheme.primaryBlue,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: AppDimens.space4),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          '${_currentOverall.toStringAsFixed(1)}%',
-                                          style: theme.textTheme.displaySmall
-                                              ?.copyWith(
-                                                color: theme
+                    // First step of the app-wide tour (see AppTour).
+                    AppTour.step(
+                      context,
+                      key: AppTour.dashOverall,
+                      title: 'Your attendance at a glance',
+                      description:
+                          'Your overall percentage and how far you are from the '
+                          'target. The “Updated” line shows when it last refreshed.',
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppDimens.space16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text.rich(
+                                          TextSpan(
+                                            children: [
+                                              TextSpan(
+                                                text: 'Overall Attendance ',
+                                                style:
+                                                    theme.textTheme.bodyMedium,
+                                              ),
+                                              TextSpan(
+                                                text: _collegeType == 'junior'
+                                                    ? '($_term)'
+                                                    : '(Sem $_activeSemester)',
+                                                style: theme
                                                     .textTheme
-                                                    .bodyLarge
-                                                    ?.color,
-                                                // The one number the card exists
-                                                // to show, sized to dominate it
-                                                // as in the reference.
-                                                fontSize: 30,
-                                                height: 1.1,
+                                                    .bodyMedium
+                                                    ?.copyWith(
+                                                      color:
+                                                          AppTheme.primaryBlue,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(
+                                          height: AppDimens.space4,
+                                        ),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            '${_currentOverall.toStringAsFixed(1)}%',
+                                            style: theme.textTheme.displaySmall
+                                                ?.copyWith(
+                                                  color: theme
+                                                      .textTheme
+                                                      .bodyLarge
+                                                      ?.color,
+                                                  // The one number the card exists
+                                                  // to show, sized to dominate it
+                                                  // as in the reference.
+                                                  fontSize: 30,
+                                                  height: 1.1,
+                                                ),
+                                          ),
+                                        ),
+                                        const SizedBox(
+                                          height: AppDimens.space2,
+                                        ),
+                                        Text(
+                                          'Target: ${overallTarget.toStringAsFixed(1)}%',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (_lastUpdatedLabel != null) ...[
+                                          const SizedBox(
+                                            height: AppDimens.space4,
+                                          ),
+                                          Text(
+                                            _lastUpdatedLabel!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  fontSize: 11,
+                                                  color: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.color
+                                                      ?.withValues(alpha: 0.6),
+                                                ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppDimens.space16),
+                                  Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      SizedBox(
+                                        height: 68,
+                                        width: 68,
+                                        child: TweenAnimationBuilder<double>(
+                                          // Sweep from 0 only on the first app-open;
+                                          // afterwards jump straight to the value so
+                                          // it doesn't re-animate on every tab return.
+                                          tween: Tween(
+                                            begin: _sweepsPlayed
+                                                ? _currentOverall / 100
+                                                : 0,
+                                            end: _currentOverall / 100,
+                                          ),
+                                          duration: _sweepsPlayed
+                                              ? Duration.zero
+                                              : AppMotion.duration(
+                                                  context,
+                                                  AppMotion.slow,
+                                                ),
+                                          curve: AppMotion.enter,
+                                          onEnd: () => _sweepsPlayed = true,
+                                          builder: (context, value, _) =>
+                                              CircularProgressIndicator(
+                                                value: value,
+                                                backgroundColor:
+                                                    theme.dividerColor,
+                                                color: statusColor,
+                                                strokeWidth: 9,
                                               ),
                                         ),
                                       ),
-                                      const SizedBox(height: AppDimens.space2),
-                                      Text(
-                                        'Target: ${overallTarget.toStringAsFixed(1)}%',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: statusColor,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                      Icon(
+                                        isSafe
+                                            ? Icons.check_rounded
+                                            : Icons.close_rounded,
+                                        color: statusColor,
+                                        size: 26,
+                                        weight: 900,
                                       ),
                                     ],
                                   ),
-                                ),
-                                const SizedBox(width: AppDimens.space16),
-                                Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    SizedBox(
-                                      height: 68,
-                                      width: 68,
-                                      child: TweenAnimationBuilder<double>(
-                                        // Sweep from 0 only on the first app-open;
-                                        // afterwards jump straight to the value so
-                                        // it doesn't re-animate on every tab return.
-                                        tween: Tween(
-                                          begin: _sweepsPlayed
-                                              ? _currentOverall / 100
-                                              : 0,
-                                          end: _currentOverall / 100,
-                                        ),
-                                        duration: _sweepsPlayed
-                                            ? Duration.zero
-                                            : AppMotion.duration(
-                                                context,
-                                                AppMotion.slow,
-                                              ),
-                                        curve: AppMotion.enter,
-                                        onEnd: () => _sweepsPlayed = true,
-                                        builder: (context, value, _) =>
-                                            CircularProgressIndicator(
-                                              value: value,
-                                              backgroundColor:
-                                                  theme.dividerColor,
-                                              color: statusColor,
-                                              strokeWidth: 9,
-                                            ),
-                                      ),
-                                    ),
-                                    Icon(
-                                      isSafe
-                                          ? Icons.check_rounded
-                                          : Icons.close_rounded,
-                                      color: statusColor,
-                                      size: 26,
-                                      weight: 900,
-                                    ),
-                                  ],
+                                ],
+                              ),
+                              if (_totalLecturesOverall > 0) ...[
+                                const SizedBox(height: AppDimens.space12),
+                                _InsightFooter(
+                                  isSafe: overallInsight['isSafe'] as bool,
+                                  text: overallInsight['text'] as String,
+                                  // The lecture count is the number you act on, so
+                                  // it carries the status colour while the sentence
+                                  // around it stays body text.
+                                  highlight: (overallInsight['isSafe'] as bool)
+                                      ? overallInsight['skips'] as int?
+                                      : overallInsight['attends'] as int?,
                                 ),
                               ],
-                            ),
-                            if (_totalLecturesOverall > 0) ...[
-                              const SizedBox(height: AppDimens.space12),
-                              _InsightFooter(
-                                isSafe: overallInsight['isSafe'] as bool,
-                                text: overallInsight['text'] as String,
-                                // The lecture count is the number you act on, so
-                                // it carries the status colour while the sentence
-                                // around it stays body text.
-                                highlight: (overallInsight['isSafe'] as bool)
-                                    ? overallInsight['skips'] as int?
-                                    : overallInsight['attends'] as int?,
-                              ),
+                              if (_weekSkipPlan != null) ...[
+                                const SizedBox(height: AppDimens.space16),
+                                Divider(height: 1, color: theme.dividerColor),
+                                const SizedBox(height: AppDimens.space12),
+                                _SkippableDaysSection(
+                                  plan: _weekSkipPlan!,
+                                  subjectNames: _subjectNames,
+                                  popover: _dayPopover,
+                                ),
+                              ],
                             ],
-                            if (_weekSkipPlan != null) ...[
-                              const SizedBox(height: AppDimens.space16),
-                              Divider(height: 1, color: theme.dividerColor),
-                              const SizedBox(height: AppDimens.space12),
-                              _SkippableDaysSection(
-                                plan: _weekSkipPlan!,
-                                subjectNames: _subjectNames,
-                                popover: _dayPopover,
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -524,7 +602,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                     else
                       for (int i = 0; i < _subjects.length; i++) ...[
                         if (i > 0) const SizedBox(height: AppDimens.space12),
-                        _buildSubjectCard(_subjects[i], juniorOverallSafe: isSafe),
+                        _buildSubjectCard(
+                          _subjects[i],
+                          juniorOverallSafe: isSafe,
+                        ),
                       ],
 
                     const SizedBox(height: AppDimens.space16),
@@ -1248,10 +1329,14 @@ class _SubjectCard extends StatelessWidget {
     // percentage is purely informational (no subject compliance threshold);
     // the bar color reflects the OVERALL Junior term attendance status.
     final Color barColor = isJunior
-        ? (juniorOverallSafe ? const Color(0xFF49AD4F) : const Color(0xFFF14134))
+        ? (juniorOverallSafe
+              ? const Color(0xFF49AD4F)
+              : const Color(0xFFF14134))
         : (isSafe ? const Color(0xFF49AD4F) : const Color(0xFFF14134));
     final Color labelColor = isJunior
-        ? (juniorOverallSafe ? const Color(0xFF358D3E) : const Color(0xFFF34032))
+        ? (juniorOverallSafe
+              ? const Color(0xFF358D3E)
+              : const Color(0xFFF34032))
         : (isSafe ? const Color(0xFF358D3E) : const Color(0xFFF34032));
     // Message line pulls from the shared status-container tokens, which already
     // carry the per-mode green/red tints (light tint + dark text in light mode,

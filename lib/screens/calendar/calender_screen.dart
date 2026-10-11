@@ -16,6 +16,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
+import '../../widgets/app_tour.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/glass_action_button.dart';
 import '../../widgets/app_overlays.dart';
@@ -1364,8 +1365,8 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     // indents every row's pills by 42px away from the card's right edge, which
     // is what made an all-"Not Updated" day look mis-aligned. Decided once for
     // the whole day, so rows still agree with each other either way.
-    final dayHasDeleteColumn = !isFutureDay &&
-        _dayRecords.any(occupiesDeleteColumn);
+    final dayHasDeleteColumn =
+        !isFutureDay && _dayRecords.any(occupiesDeleteColumn);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -1431,339 +1432,354 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Calendar widget
-                  Container(
-                    // Same header-to-content gap as Dashboard and Profile (§3).
-                    margin: const EdgeInsets.fromLTRB(
-                      10,
-                      AppDimens.headerContentGap,
-                      10,
-                      0,
-                    ),
-                    padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.white.withAlpha(15)
-                          : Colors.grey.withAlpha(20),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Column(
-                      children: [
-                        !_isCalendarReady
-                            ? const SizedBox(
-                                height: 80,
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                              )
-                            : TableCalendar(
-                                firstDay: _firstDay,
-                                lastDay: _lastDay,
-                                focusedDay: _focusedDay,
-                                selectedDayPredicate: (day) =>
-                                    isSameDay(_selectedDay, day),
-                                calendarFormat: CalendarFormat.month,
-                                availableCalendarFormats: const {
-                                  CalendarFormat.month: 'Month',
-                                },
-                                // Match row height to the cell width (~width/7)
-                                // so each filled tile reads as a rounded square.
-                                rowHeight:
-                                    (MediaQuery.sizeOf(context).width / 7.2)
-                                        .clamp(44.0, 58.0),
-                                daysOfWeekHeight: 16,
-                                headerStyle: HeaderStyle(
-                                  formatButtonVisible: false,
-                                  titleCentered: true,
-                                  headerPadding: EdgeInsets.zero,
-                                  titleTextStyle: TextStyle(
-                                    color: theme.textTheme.bodyLarge?.color,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
+                  AppTour.step(
+                    context,
+                    key: AppTour.calCalendar,
+                    title: 'Your attendance calendar',
+                    description:
+                        'Each day is colour-coded by attendance. Tap a day to see '
+                        'or add what was marked.',
+                    child: Container(
+                      // Same header-to-content gap as Dashboard and Profile (§3).
+                      margin: const EdgeInsets.fromLTRB(
+                        10,
+                        AppDimens.headerContentGap,
+                        10,
+                        0,
+                      ),
+                      padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withAlpha(15)
+                            : Colors.grey.withAlpha(20),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        children: [
+                          !_isCalendarReady
+                              ? const SizedBox(
+                                  height: 80,
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
                                   ),
-                                  leftChevronIcon: Container(
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? Colors.white.withAlpha(25)
-                                          : Colors.grey.withAlpha(30),
-                                      shape: BoxShape.circle,
+                                )
+                              : TableCalendar(
+                                  firstDay: _firstDay,
+                                  lastDay: _lastDay,
+                                  focusedDay: _focusedDay,
+                                  selectedDayPredicate: (day) =>
+                                      isSameDay(_selectedDay, day),
+                                  calendarFormat: CalendarFormat.month,
+                                  availableCalendarFormats: const {
+                                    CalendarFormat.month: 'Month',
+                                  },
+                                  // Match row height to the cell width (~width/7)
+                                  // so each filled tile reads as a rounded square.
+                                  rowHeight:
+                                      (MediaQuery.sizeOf(context).width / 7.2)
+                                          .clamp(44.0, 58.0),
+                                  daysOfWeekHeight: 16,
+                                  headerStyle: HeaderStyle(
+                                    formatButtonVisible: false,
+                                    titleCentered: true,
+                                    headerPadding: EdgeInsets.zero,
+                                    titleTextStyle: TextStyle(
+                                      color: theme.textTheme.bodyLarge?.color,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                    child: Icon(
-                                      Icons.chevron_left,
-                                      color: theme.iconTheme.color,
-                                      size: 15,
-                                    ),
-                                  ),
-                                  rightChevronIcon: Container(
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? Colors.white.withAlpha(25)
-                                          : Colors.grey.withAlpha(30),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.chevron_right,
-                                      color: theme.iconTheme.color,
-                                      size: 15,
-                                    ),
-                                  ),
-                                ),
-                                daysOfWeekStyle: DaysOfWeekStyle(
-                                  weekdayStyle: TextStyle(
-                                    color: theme.textTheme.bodyMedium?.color,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.2,
-                                  ),
-                                  weekendStyle: TextStyle(
-                                    color: theme.textTheme.bodyMedium?.color,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.2,
-                                  ),
-                                  dowTextFormatter: (date, locale) =>
-                                      DateFormat.E(
-                                        locale,
-                                      ).format(date).toUpperCase(),
-                                ),
-                                calendarBuilders: CalendarBuilders(
-                                  prioritizedBuilder: (context, day, focusedDay) {
-                                    final normalizedDay = DateTime.utc(
-                                      day.year,
-                                      day.month,
-                                      day.day,
-                                    );
-                                    final bool isSelected = isSameDay(
-                                      _selectedDay,
-                                      day,
-                                    );
-                                    final bool isToday = isSameDay(
-                                      DateTime.now(),
-                                      day,
-                                    );
-
-                                    final status =
-                                        _monthStatuses[normalizedDay];
-                                    Color? bgColor;
-                                    Color? borderColor;
-                                    Color textColor =
-                                        theme.textTheme.bodyLarge?.color ??
-                                        Colors.black;
-                                    // Selection no longer has a fill to carry it,
-                                    // so it takes the same bold the current date
-                                    // gets — otherwise the only thing separating a
-                                    // picked day from an unpicked one is a 2px
-                                    // border it may already share with its status.
-                                    final FontWeight weight =
-                                        isToday || isSelected
-                                        ? FontWeight.bold
-                                        : FontWeight.w600;
-
-                                    switch (status) {
-                                      case 'outside':
-                                        textColor = isDark
-                                            ? Colors.white.withAlpha(50)
-                                            : Colors.black.withAlpha(50);
-                                      case 'holiday':
-                                        bgColor = colorHolidayBg;
-                                        textColor =
-                                            theme.textTheme.bodyMedium?.color ??
-                                            Colors.grey;
-                                      case 'all_p':
-                                        bgColor = colorPresentBg;
-                                        borderColor = colorPresentBorder;
-                                      case 'all_a':
-                                        bgColor = colorAbsentBg;
-                                        borderColor = colorAbsentBorder;
-                                      case 'mixed':
-                                        bgColor = colorMixedBg;
-                                        borderColor = colorMixedBorder;
-                                      case 'all_nu':
-                                        bgColor = colorMixedBg;
-                                        borderColor = colorMixedBorder;
-                                    }
-
-                                    // Fill the whole grid cell with an equal
-                                    // margin on every side, so the gaps between
-                                    // day tiles are the same horizontally and
-                                    // vertically. A rounded rect gives the tile
-                                    // its soft-square shape.
-                                    Widget dayCell({
-                                      required Color? fill,
-                                      required Border? border,
-                                      required Widget child,
-                                    }) {
-                                      return Container(
-                                        width: double.infinity,
-                                        height: double.infinity,
-                                        margin: const EdgeInsets.all(3),
-                                        decoration: BoxDecoration(
-                                          color: fill,
-                                          border: border,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: child,
-                                      );
-                                    }
-
-                                    // The date itself. Today is marked by a short
-                                    // rounded underline beneath the number rather
-                                    // than a border or a disc, which leaves the
-                                    // border free to mean one thing only —
-                                    // selection — so a selected day that is not
-                                    // today can no longer be confused with the
-                                    // current date. An underline also sits clear
-                                    // of the tile's attendance fill instead of
-                                    // covering it, which is what the old solid
-                                    // chip (and its 8px blurred shadow, the glow)
-                                    // got wrong.
-                                    //
-                                    // The stack is 14px of text + 3 gap + 3 rule =
-                                    // ~26, safe at every row height: rowHeight
-                                    // clamps to 44…58 and dayCell insets 3 a side,
-                                    // so the cell is never shorter than 38.
-                                    Widget label = Text(
-                                      '${day.day}',
-                                      style: TextStyle(
-                                        color: textColor,
-                                        fontWeight: weight,
-                                        fontSize: 14,
+                                    leftChevronIcon: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? Colors.white.withAlpha(25)
+                                            : Colors.grey.withAlpha(30),
+                                        shape: BoxShape.circle,
                                       ),
-                                    );
-                                    if (isToday) {
-                                      label = Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          label,
-                                          const SizedBox(height: 3),
-                                          Container(
-                                            width: 16,
-                                            height: 3,
-                                            decoration: BoxDecoration(
-                                              color: theme.colorScheme.primary,
-                                              borderRadius:
-                                                  BorderRadius.circular(3),
+                                      child: Icon(
+                                        Icons.chevron_left,
+                                        color: theme.iconTheme.color,
+                                        size: 15,
+                                      ),
+                                    ),
+                                    rightChevronIcon: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? Colors.white.withAlpha(25)
+                                            : Colors.grey.withAlpha(30),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        Icons.chevron_right,
+                                        color: theme.iconTheme.color,
+                                        size: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  daysOfWeekStyle: DaysOfWeekStyle(
+                                    weekdayStyle: TextStyle(
+                                      color: theme.textTheme.bodyMedium?.color,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                    ),
+                                    weekendStyle: TextStyle(
+                                      color: theme.textTheme.bodyMedium?.color,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                    ),
+                                    dowTextFormatter: (date, locale) =>
+                                        DateFormat.E(
+                                          locale,
+                                        ).format(date).toUpperCase(),
+                                  ),
+                                  calendarBuilders: CalendarBuilders(
+                                    prioritizedBuilder: (context, day, focusedDay) {
+                                      final normalizedDay = DateTime.utc(
+                                        day.year,
+                                        day.month,
+                                        day.day,
+                                      );
+                                      final bool isSelected = isSameDay(
+                                        _selectedDay,
+                                        day,
+                                      );
+                                      final bool isToday = isSameDay(
+                                        DateTime.now(),
+                                        day,
+                                      );
+
+                                      final status =
+                                          _monthStatuses[normalizedDay];
+                                      Color? bgColor;
+                                      Color? borderColor;
+                                      Color textColor =
+                                          theme.textTheme.bodyLarge?.color ??
+                                          Colors.black;
+                                      // Selection no longer has a fill to carry it,
+                                      // so it takes the same bold the current date
+                                      // gets — otherwise the only thing separating a
+                                      // picked day from an unpicked one is a 2px
+                                      // border it may already share with its status.
+                                      final FontWeight weight =
+                                          isToday || isSelected
+                                          ? FontWeight.bold
+                                          : FontWeight.w600;
+
+                                      switch (status) {
+                                        case 'outside':
+                                          textColor = isDark
+                                              ? Colors.white.withAlpha(50)
+                                              : Colors.black.withAlpha(50);
+                                        case 'holiday':
+                                          bgColor = colorHolidayBg;
+                                          textColor =
+                                              theme
+                                                  .textTheme
+                                                  .bodyMedium
+                                                  ?.color ??
+                                              Colors.grey;
+                                        case 'all_p':
+                                          bgColor = colorPresentBg;
+                                          borderColor = colorPresentBorder;
+                                        case 'all_a':
+                                          bgColor = colorAbsentBg;
+                                          borderColor = colorAbsentBorder;
+                                        case 'mixed':
+                                          bgColor = colorMixedBg;
+                                          borderColor = colorMixedBorder;
+                                        case 'all_nu':
+                                          bgColor = colorMixedBg;
+                                          borderColor = colorMixedBorder;
+                                      }
+
+                                      // Fill the whole grid cell with an equal
+                                      // margin on every side, so the gaps between
+                                      // day tiles are the same horizontally and
+                                      // vertically. A rounded rect gives the tile
+                                      // its soft-square shape.
+                                      Widget dayCell({
+                                        required Color? fill,
+                                        required Border? border,
+                                        required Widget child,
+                                      }) {
+                                        return Container(
+                                          width: double.infinity,
+                                          height: double.infinity,
+                                          margin: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            color: fill,
+                                            border: border,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
                                             ),
                                           ),
-                                        ],
-                                      );
-                                    }
+                                          alignment: Alignment.center,
+                                          child: child,
+                                        );
+                                      }
 
-                                    return dayCell(
-                                      fill: bgColor,
-                                      border: isSelected
-                                          ? Border.all(
-                                              color: theme.colorScheme.primary,
-                                              width: 2,
-                                            )
-                                          : borderColor != null
-                                          ? Border.all(
-                                              color: borderColor,
-                                              width: 1.2,
-                                            )
-                                          : null,
-                                      child: label,
-                                    );
+                                      // The date itself. Today is marked by a short
+                                      // rounded underline beneath the number rather
+                                      // than a border or a disc, which leaves the
+                                      // border free to mean one thing only —
+                                      // selection — so a selected day that is not
+                                      // today can no longer be confused with the
+                                      // current date. An underline also sits clear
+                                      // of the tile's attendance fill instead of
+                                      // covering it, which is what the old solid
+                                      // chip (and its 8px blurred shadow, the glow)
+                                      // got wrong.
+                                      //
+                                      // The stack is 14px of text + 3 gap + 3 rule =
+                                      // ~26, safe at every row height: rowHeight
+                                      // clamps to 44…58 and dayCell insets 3 a side,
+                                      // so the cell is never shorter than 38.
+                                      Widget label = Text(
+                                        '${day.day}',
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontWeight: weight,
+                                          fontSize: 14,
+                                        ),
+                                      );
+                                      if (isToday) {
+                                        label = Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            label,
+                                            const SizedBox(height: 3),
+                                            Container(
+                                              width: 16,
+                                              height: 3,
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    theme.colorScheme.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(3),
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      }
+
+                                      return dayCell(
+                                        fill: bgColor,
+                                        border: isSelected
+                                            ? Border.all(
+                                                color:
+                                                    theme.colorScheme.primary,
+                                                width: 2,
+                                              )
+                                            : borderColor != null
+                                            ? Border.all(
+                                                color: borderColor,
+                                                width: 1.2,
+                                              )
+                                            : null,
+                                        child: label,
+                                      );
+                                    },
+                                  ),
+                                  onDaySelected: (selectedDay, focusedDay) {
+                                    if (!isSameDay(_selectedDay, selectedDay)) {
+                                      setState(() {
+                                        _selectedDay = selectedDay;
+                                        _focusedDay = focusedDay;
+                                      });
+                                      _loadForDate(selectedDay);
+                                    }
+                                  },
+                                  onPageChanged: (focusedDay) {
+                                    // Keep focus inside the semester range; a page
+                                    // at the very edge can report a day just past
+                                    // the bound, which TableCalendar's base asserts.
+                                    final clamped =
+                                        focusedDay.isBefore(_firstDay)
+                                        ? _firstDay
+                                        : (focusedDay.isAfter(_lastDay)
+                                              ? _lastDay
+                                              : focusedDay);
+                                    _focusedDay = clamped;
+                                    _fetchMonthData(clamped);
                                   },
                                 ),
-                                onDaySelected: (selectedDay, focusedDay) {
-                                  if (!isSameDay(_selectedDay, selectedDay)) {
-                                    setState(() {
-                                      _selectedDay = selectedDay;
-                                      _focusedDay = focusedDay;
-                                    });
-                                    _loadForDate(selectedDay);
-                                  }
-                                },
-                                onPageChanged: (focusedDay) {
-                                  // Keep focus inside the semester range; a page
-                                  // at the very edge can report a day just past
-                                  // the bound, which TableCalendar's base asserts.
-                                  final clamped = focusedDay.isBefore(_firstDay)
-                                      ? _firstDay
-                                      : (focusedDay.isAfter(_lastDay)
-                                            ? _lastDay
-                                            : focusedDay);
-                                  _focusedDay = clamped;
-                                  _fetchMonthData(clamped);
-                                },
+
+                          // Divider above legend
+                          if (_isCalendarReady)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                              child: Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: c.cardBorder,
                               ),
-
-                        // Divider above legend
-                        if (_isCalendarReady)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                            child: Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: c.cardBorder,
                             ),
-                          ),
 
-                        // Legend
-                        if (_isCalendarReady)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-                            // The legend must read as a single row on every
-                            // device. Three things guarantee that:
-                            //  1. the row is pinned to its own text scale (below)
-                            //     so a large system font cannot widen it;
-                            //  2. mainAxisSize.min + explicit gutters — under a
-                            //     FittedBox the main axis is unbounded, where
-                            //     spaceBetween is undefined and used to leave a
-                            //     few pixels of overflow;
-                            //  3. scaleDown as the final fit, which on a narrow
-                            //     phone trims a few percent rather than wrapping.
-                            child: MediaQuery(
-                              data: MediaQuery.of(
-                                context,
-                              ).copyWith(textScaler: TextScaler.linear(1.0)),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.center,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    _buildLegendItem(
-                                      c.success,
-                                      'All Present',
-                                      'Attended all',
-                                      theme,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _buildLegendItem(
-                                      c.danger,
-                                      'All Absent',
-                                      'Absent all',
-                                      theme,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _buildLegendItem(
-                                      c.warning,
-                                      'Mixed',
-                                      'Partial attendance',
-                                      theme,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    _buildLegendItem(
-                                      isDark
-                                          ? Colors.white.withAlpha(100)
-                                          : Colors.grey,
-                                      'Off',
-                                      'No classes',
-                                      theme,
-                                    ),
-                                  ],
+                          // Legend
+                          if (_isCalendarReady)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                              // The legend must read as a single row on every
+                              // device. Three things guarantee that:
+                              //  1. the row is pinned to its own text scale (below)
+                              //     so a large system font cannot widen it;
+                              //  2. mainAxisSize.min + explicit gutters — under a
+                              //     FittedBox the main axis is unbounded, where
+                              //     spaceBetween is undefined and used to leave a
+                              //     few pixels of overflow;
+                              //  3. scaleDown as the final fit, which on a narrow
+                              //     phone trims a few percent rather than wrapping.
+                              child: MediaQuery(
+                                data: MediaQuery.of(
+                                  context,
+                                ).copyWith(textScaler: TextScaler.linear(1.0)),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.center,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      _buildLegendItem(
+                                        c.success,
+                                        'All Present',
+                                        'Attended all',
+                                        theme,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _buildLegendItem(
+                                        c.danger,
+                                        'All Absent',
+                                        'Absent all',
+                                        theme,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _buildLegendItem(
+                                        c.warning,
+                                        'Mixed',
+                                        'Partial attendance',
+                                        theme,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _buildLegendItem(
+                                        isDark
+                                            ? Colors.white.withAlpha(100)
+                                            : Colors.grey,
+                                        'Off',
+                                        'No classes',
+                                        theme,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
@@ -1911,7 +1927,8 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   // left — repeating it here would cost the
                                   // single line and say nothing new.
                                   ? 'From your report — can’t be deleted'
-                                  : null;                              final c = context.appColors;
+                                  : null;
+                              final c = context.appColors;
                               // Future rows are a read-only preview; a neutral
                               // dot rather than the warning colour NU picks (§4).
                               final statusColor = isFutureDay

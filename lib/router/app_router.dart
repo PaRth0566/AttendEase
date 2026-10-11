@@ -10,13 +10,16 @@ import '../screens/calendar/calender_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/refresh_pdf_screen.dart';
 import '../screens/profile/account_settings_screen.dart';
+import '../screens/profile/auto_refresh_settings_screen.dart';
 import '../screens/profile/bug_report_screen.dart';
+import '../screens/profile/faq_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/report/report_screen.dart';
 import '../screens/root/root_screen.dart';
 import '../screens/setup/add_subjects_screen.dart';
 import '../screens/setup/attendance_criteria_screen.dart';
 import '../screens/setup/basic_info_screen.dart';
+import '../screens/setup/fetch_sap_screen.dart';
 import '../screens/setup/setup_choice_screen.dart';
 import '../screens/setup/timetable_setup_screen.dart';
 import '../screens/setup/upload_pdf_screen.dart';
@@ -27,9 +30,9 @@ import '../database/db_helper.dart';
 import '../services/cloud_sync_service.dart';
 import 'web_routes.dart';
 
-
 class AppRouter {
-  static final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> rootNavigatorKey =
+      GlobalKey<NavigatorState>();
 
   /// Router-level cache of "does this user have setup data yet?".
   ///
@@ -76,6 +79,10 @@ class AppRouter {
           state.matchedLocation == '/terms-and-conditions') {
         return WebRoutes.terms;
       }
+      if (state.matchedLocation == '/faq' ||
+          state.matchedLocation == '/questions') {
+        return WebRoutes.faq;
+      }
 
       // ── 0. WEB ROUTES ─────────────────────────────────────────
       // Decided before Firebase is consulted at all: the browser flow keeps
@@ -85,7 +92,8 @@ class AppRouter {
       }
 
       final user = FirebaseAuth.instance.currentUser;
-      final bool isLoggingIn = state.matchedLocation == '/login' ||
+      final bool isLoggingIn =
+          state.matchedLocation == '/login' ||
           state.matchedLocation == '/signup' ||
           state.matchedLocation == '/forgot-password';
       final bool isAppRoute = state.matchedLocation.startsWith('/app');
@@ -185,7 +193,10 @@ class AppRouter {
                     },
                     pageBuilder: (context, state) {
                       final subject = state.extra as Subject;
-                      return AppPageTransition.containerPage(state, SubjectDetailScreen(subject: subject));
+                      return AppPageTransition.containerPage(
+                        state,
+                        SubjectDetailScreen(subject: subject),
+                      );
                     },
                   ),
                 ],
@@ -212,32 +223,47 @@ class AppRouter {
                   GoRoute(
                     path: 'basic',
                     parentNavigatorKey: rootNavigatorKey,
-                    pageBuilder: (context, state) => AppPageTransition.containerPage(
-                        state, const BasicInfoScreen(isEditMode: true)),
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const BasicInfoScreen(isEditMode: true),
+                        ),
                   ),
                   GoRoute(
                     path: 'subjects',
                     parentNavigatorKey: rootNavigatorKey,
-                    pageBuilder: (context, state) => AppPageTransition.containerPage(
-                        state, const AddSubjectsScreen(isEditMode: true)),
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const AddSubjectsScreen(isEditMode: true),
+                        ),
                   ),
                   GoRoute(
                     path: 'timetable',
                     parentNavigatorKey: rootNavigatorKey,
-                    pageBuilder: (context, state) => AppPageTransition.containerPage(
-                        state, const TimetableSetupScreen(isEditMode: true)),
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const TimetableSetupScreen(isEditMode: true),
+                        ),
                   ),
                   GoRoute(
                     path: 'criteria',
                     parentNavigatorKey: rootNavigatorKey,
-                    pageBuilder: (context, state) => AppPageTransition.containerPage(
-                        state, const AttendanceCriteriaScreen(isEditMode: true)),
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const AttendanceCriteriaScreen(isEditMode: true),
+                        ),
                   ),
                   GoRoute(
                     path: 'report',
                     parentNavigatorKey: rootNavigatorKey,
                     pageBuilder: (context, state) =>
-                        AppPageTransition.containerPage(state, const ReportScreen()),
+                        AppPageTransition.containerPage(
+                          state,
+                          const ReportScreen(),
+                        ),
                     routes: [
                       // The report's subject-breakdown cards open the same
                       // detail page the Dashboard's do — same container
@@ -276,19 +302,46 @@ class AppRouter {
                     path: 'refresh-pdf',
                     parentNavigatorKey: rootNavigatorKey,
                     pageBuilder: (context, state) =>
-                        AppPageTransition.containerPage(state, const RefreshPdfScreen()),
+                        AppPageTransition.containerPage(
+                          state,
+                          const RefreshPdfScreen(),
+                        ),
                   ),
                   GoRoute(
                     path: 'account',
                     parentNavigatorKey: rootNavigatorKey,
-                    pageBuilder: (context, state) => AppPageTransition.containerPage(
-                        state, const AccountSettingsScreen()),
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const AccountSettingsScreen(),
+                        ),
                   ),
                   GoRoute(
                     path: 'bug-report',
                     parentNavigatorKey: rootNavigatorKey,
                     pageBuilder: (context, state) =>
-                        AppPageTransition.containerPage(state, const BugReportScreen()),
+                        AppPageTransition.containerPage(
+                          state,
+                          const BugReportScreen(),
+                        ),
+                  ),
+                  GoRoute(
+                    path: 'faq',
+                    parentNavigatorKey: rootNavigatorKey,
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const FaqScreen(),
+                        ),
+                  ),
+                  GoRoute(
+                    path: 'auto-refresh',
+                    parentNavigatorKey: rootNavigatorKey,
+                    pageBuilder: (context, state) =>
+                        AppPageTransition.containerPage(
+                          state,
+                          const AutoRefreshSettingsScreen(),
+                        ),
                   ),
                 ],
               ),
@@ -296,12 +349,9 @@ class AppRouter {
           ),
         ],
       ),
-      
+
       // Auth
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/signup',
         pageBuilder: (context, state) =>
@@ -309,10 +359,12 @@ class AppRouter {
       ),
       GoRoute(
         path: '/forgot-password',
-        pageBuilder: (context, state) =>
-            AppPageTransition.containerPage(state, const ForgotPasswordScreen()),
+        pageBuilder: (context, state) => AppPageTransition.containerPage(
+          state,
+          const ForgotPasswordScreen(),
+        ),
       ),
-      
+
       // Setup Flow (Now as fully linkable routes)
       GoRoute(
         path: '/setup',
@@ -324,29 +376,37 @@ class AppRouter {
                 AppPageTransition.containerPage(state, const UploadPdfScreen()),
           ),
           GoRoute(
+            path: 'fetch',
+            pageBuilder: (context, state) =>
+                AppPageTransition.containerPage(state, const FetchSapScreen()),
+          ),
+          GoRoute(
             path: 'basic',
             pageBuilder: (context, state) {
               final extra = state.extra as Map<String, dynamic>?;
               // Reached two ways: tapping the "Manual Configuration" card
               // (container transform) or continuing after a PDF upload
               // (no anchor → falls back to fade + slide).
-              return AppPageTransition.containerPage(state, BasicInfoScreen(
-                isEditMode: false,
-                prefilledData: extra,
-              ));
+              return AppPageTransition.containerPage(
+                state,
+                BasicInfoScreen(isEditMode: false, prefilledData: extra),
+              );
             },
             routes: [
               GoRoute(
                 path: 'criteria',
-                builder: (context, state) => const AttendanceCriteriaScreen(isEditMode: false),
+                builder: (context, state) =>
+                    const AttendanceCriteriaScreen(isEditMode: false),
                 routes: [
                   GoRoute(
                     path: 'subjects',
-                    builder: (context, state) => const AddSubjectsScreen(isEditMode: false),
+                    builder: (context, state) =>
+                        const AddSubjectsScreen(isEditMode: false),
                     routes: [
                       GoRoute(
                         path: 'timetable',
-                        builder: (context, state) => const TimetableSetupScreen(isEditMode: false),
+                        builder: (context, state) =>
+                            const TimetableSetupScreen(isEditMode: false),
                       ),
                     ],
                   ),
@@ -356,7 +416,7 @@ class AppRouter {
           ),
         ],
       ),
-      
+
       // Legacy root redirect
       GoRoute(
         path: '/',
@@ -365,8 +425,9 @@ class AppRouter {
           final bg = kIsWeb
               ? (isDark ? const Color(0xFF12110F) : const Color(0xFFF6F4EE))
               : Theme.of(context).scaffoldBackgroundColor;
-          final spinnerColor =
-              isDark ? const Color(0xFFA7A297) : const Color(0xFF68645A);
+          final spinnerColor = isDark
+              ? const Color(0xFFA7A297)
+              : const Color(0xFF68645A);
           return Scaffold(
             backgroundColor: bg,
             body: Center(

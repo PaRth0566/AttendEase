@@ -18,11 +18,13 @@ import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/container_transform.dart';
 import '../../theme/theme_provider.dart'; // ✅ NEW IMPORT
+import '../../widgets/app_tour.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/smooth_theme_switch.dart';
 import '../../widgets/theme_crossfade.dart';
+import '../../widgets/terms_notice.dart';
 import '../root/tab_page_state.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -99,7 +101,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final prefs = await SharedPreferences.getInstance();
     semester = prefs.getInt('semester') ?? 1;
     collegeType = prefs.getString('college_type') ?? 'degree';
-    term = prefs.getString('term') ?? (semester == 12 || semester == 2 ? 'SYJC' : 'FYJC');
+    term =
+        prefs.getString('term') ??
+        (semester == 12 || semester == 2 ? 'SYJC' : 'FYJC');
     _requiredTarget = prefs.getDouble('overall_required_attendance') ?? 75.0;
 
     final subjectsForSem = await _subjectDao.getSubjectsBySemester(semester);
@@ -142,7 +146,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     if (newTerm != null) {
       await prefs.setString('term', newTerm);
     } else if (collegeType == 'junior') {
-      await prefs.setString('term', (newSemester == 12 || newSemester == 2) ? 'SYJC' : 'FYJC');
+      await prefs.setString(
+        'term',
+        (newSemester == 12 || newSemester == 2) ? 'SYJC' : 'FYJC',
+      );
     }
 
     setState(() => _loading = true);
@@ -155,9 +162,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final message = collegeType == 'junior'
         ? 'Switched to $term'
         : 'Switched to Semester $newSemester';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// The hero card's semester switcher — a bottom sheet rather than an anchored
@@ -208,7 +215,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                     title: Text(
                       t,
                       style: TextStyle(
-                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: isCurrent
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                         color: isCurrent ? theme.colorScheme.primary : null,
                       ),
                     ),
@@ -561,32 +570,80 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           onTap: () => context.go('/app/profile/criteria'),
                         ),
 
-                        _profileTile(
-                          icon: Icons.bar_chart_rounded,
+                        AppTour.step(
+                          context,
+                          key: AppTour.profReports,
                           title: 'Reports & Analytics',
-                          onTap: () => context.go('/app/profile/report'),
+                          description:
+                              'Generate an attendance report for any date range '
+                              'and see per-subject breakdowns.',
+                          autoScroll: true,
+                          child: _profileTile(
+                            icon: Icons.bar_chart_rounded,
+                            title: 'Reports & Analytics',
+                            onTap: () => context.go('/app/profile/report'),
+                          ),
                         ),
 
-                        _profileTile(
-                          icon: Icons.cloud_sync_rounded,
-                          title: 'Sync New Attendance Report',
-                          onTap: () => context.go('/app/profile/refresh-pdf'),
+                        AppTour.step(
+                          context,
+                          key: AppTour.profSync,
+                          title: 'Sync a new report',
+                          description:
+                              'Import a fresh attendance PDF to update all your '
+                              'subjects at once.',
+                          autoScroll: true,
+                          child: _profileTile(
+                            icon: Icons.cloud_sync_rounded,
+                            title: 'Sync New Attendance Report',
+                            onTap: () => context.go('/app/profile/refresh-pdf'),
+                          ),
                         ),
 
                         // Carries its own 12px bottom margin, matching the tiles'
                         // rhythm — no extra spacers, which made its gap wider before.
                         BackupSyncCard(onSyncComplete: _loadProfileData),
 
+                        AppTour.step(
+                          context,
+                          key: AppTour.profAccount,
+                          title: 'Account & SAP settings',
+                          description:
+                              'Change your SAP portal password, link a Google '
+                              'account, and manage other account details here.',
+                          autoScroll: true,
+                          child: _profileTile(
+                            icon: Icons.manage_accounts_rounded,
+                            title: 'Account Settings',
+                            onTap: () => context.go('/app/profile/account'),
+                          ),
+                        ),
+
                         _profileTile(
-                          icon: Icons.manage_accounts_rounded,
-                          title: 'Account Settings',
-                          onTap: () => context.go('/app/profile/account'),
+                          icon: Icons.help_center_outlined,
+                          title: 'Questions / FAQ',
+                          onTap: () => context.go('/app/profile/faq'),
                         ),
 
                         _profileTile(
                           icon: Icons.bug_report_rounded,
                           title: 'Report a Bug',
                           onTap: () => context.go('/app/profile/bug-report'),
+                        ),
+
+                        AppTour.step(
+                          context,
+                          key: AppTour.profTour,
+                          title: 'Replay this tour anytime',
+                          description:
+                              'Tap here whenever you want to walk through the '
+                              'app again.',
+                          autoScroll: true,
+                          child: _profileTile(
+                            icon: Icons.help_outline_rounded,
+                            title: 'Take a Quick Tour',
+                            onTap: () => AppTour.instance.requestStart(),
+                          ),
                         ),
 
                         // No manual "Check for Updates" tile: Google Play
@@ -605,6 +662,15 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           title: 'Log Out',
                           isRedAlert: true,
                           onTap: _handleLogout,
+                        ),
+
+                        // By using the app you accept the Terms; the words open
+                        // the web Terms page in the browser.
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppDimens.space16,
+                          ),
+                          child: TermsNotice(),
                         ),
 
                         // Centred under the cards. The Log Out tile already carries
