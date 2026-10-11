@@ -112,6 +112,20 @@ class SetupChoiceScreen extends StatelessWidget {
                     onTap: () => context.go('/setup/upload'),
                   ),
 
+                  // Auto-Fetch from SAP — mobile only (the web build can't
+                  // cross-origin the portal).
+                  if (!kIsWeb) ...[
+                    const SizedBox(height: 20),
+                    _buildGlassCard(
+                      context: context,
+                      title: "Auto-Fetch from SAP",
+                      subtitle:
+                          "Enter your SVKM ID and password to pull your attendance directly — no PDF, no manual steps.",
+                      icon: Icons.cloud_download_rounded,
+                      onTap: () => context.go('/setup/fetch'),
+                    ),
+                  ],
+
                   const SizedBox(height: 20),
 
                   // Manual Entry Option

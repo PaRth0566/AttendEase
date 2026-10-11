@@ -556,6 +556,20 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                             onTap: _changePassword,
                             theme: theme,
                           ),
+                        // On-device auto-refresh works for everyone (even guest
+                        // accounts) since it needs no server — but only on
+                        // mobile; the web build can't cross-origin the portal.
+                        if (!kIsWeb) ...[
+                          const SizedBox(height: AppDimens.space12),
+                          _actionTile(
+                            icon: Icons.update,
+                            title: 'Auto-Refresh from SAP',
+                            subtitle:
+                                'Refresh attendance from the SVKM portal, on your device.',
+                            onTap: () => context.push('/app/profile/auto-refresh'),
+                            theme: theme,
+                          ),
+                        ],
 
                         const SizedBox(height: AppDimens.space24),
                         _sectionHeader('DANGER ZONE', theme, color: c.danger),

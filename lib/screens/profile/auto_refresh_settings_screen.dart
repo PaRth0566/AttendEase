@@ -1,0 +1,587 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../services/auto_refresh_service.dart';
+import '../../theme/app_breakpoints.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_dimens.dart';
+import '../../widgets/pdf_source_widgets.dart';
+
+/// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
+///
+/// The screen asks for the portal ID and password, verifies them against the
+/// live portal, and stores them only in this device's secure keystore. From
+/// then on the app itself signs in and refreshes attendance when you open it —
+/// nothing is ever sent to a server. Turning auto-refresh off wipes the stored
+/// credentials from the device.
+class AutoRefreshSettingsScreen extends StatefulWidget {
+  const AutoRefreshSettingsScreen({super.key});
+
+  @override
+  State<AutoRefreshSettingsScreen> createState() =>
+      _AutoRefreshSettingsScreenState();
+}
+
+class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
+  final AutoRefreshService _service = AutoRefreshService();
+  final _formKey = GlobalKey<FormState>();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+
+  bool _loading = true;
+  bool _busy = false;
+  bool _obscure = true;
+  bool _disclosed = false; // the user expanded the "what this means" note
+  Map<String, dynamic> _status = {'enrolled': false};
+  DateTime? _termStart;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadStatus() async {
+    try {
+      final status = await _service.status();
+      final termStart = await _service.getTermStart();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _termStart = termStart;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  void _showSnackBar(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _enroll() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _busy = true);
+    try {
+      final warning = await _service.enroll(
+        _usernameController.text,
+        _passwordController.text,
+      );
+      if (!mounted) return;
+      _passwordController.clear();
+      if (warning != null) {
+        _showSnackBar('Saved. $warning');
+      } else {
+        _showSnackBar('Auto-refresh is on. Your attendance updates when you open the app.');
+      }
+      await _loadStatus();
+    } on FormatException catch (e) {
+      _showSnackBar(e.message);
+    } catch (_) {
+      _showSnackBar('Could not enable auto-refresh. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disenroll() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Turn off auto-refresh?'),
+        content: const Text(
+          'Your stored SVKM password will be deleted from this device and '
+          'attendance will no longer refresh automatically. This app\'s data '
+          'is not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Turn Off'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _busy = true);
+    try {
+      await _service.disenroll();
+      _showSnackBar('Auto-refresh is off; your SVKM password was deleted from this device.');
+      await _loadStatus();
+    } on FormatException catch (e) {
+      _showSnackBar(e.message);
+    } catch (_) {
+      _showSnackBar('Could not turn off auto-refresh. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The "Fetch Now" button: a manual fetch (time-window + cooldown enforced),
+  /// then reload. Shows what happened.
+  Future<void> _refreshNow() async {
+    setState(() => _busy = true);
+    try {
+      final result = await _service.manualFetch();
+      _showSnackBar(result.message);
+      await _loadStatus();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Change the semester start date every fetch runs from. Persisted; the next
+  /// fetch (manual or on-open) uses it.
+  Future<void> _changeTermStart() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _termStart ?? now,
+      firstDate: DateTime(now.year - 4, 1, 1),
+      lastDate: now,
+    );
+    if (picked == null) return;
+    await _service.setTermStart(picked);
+    if (!mounted) return;
+    setState(() => _termStart = picked);
+    _showSnackBar('Semester start date updated. Tap "Fetch Now" to re-pull.');
+  }
+
+  /// Re-enter the SVKM password after changing it on the portal. Verified
+  /// against the portal; the SVKM ID is kept.
+  Future<void> _updatePassword() async {
+    final newPass = await showDialog<String>(
+      context: context,
+      builder: (_) => const _UpdatePasswordDialog(),
+    );
+    if (newPass == null || newPass.isEmpty) return;
+
+    setState(() => _busy = true);
+    try {
+      final warning = await _service.updatePassword(newPass);
+      _showSnackBar(warning ?? 'Password updated.');
+      await _loadStatus();
+    } on FormatException catch (e) {
+      _showSnackBar(e.message);
+    } catch (_) {
+      _showSnackBar('Could not update the password. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = theme.extension<AppColors>()!;
+    final enrolled = _status['enrolled'] == true;
+    final lastError = _status['lastError'] as String?;
+
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: AppBar(title: const Text('Auto-Refresh')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    AppBreakpoints.isMobile(context)
+                        ? AppDimens.space16
+                        : AppDimens.space32,
+                    AppDimens.headerContentGap,
+                    AppBreakpoints.isMobile(context)
+                        ? AppDimens.space16
+                        : AppDimens.space32,
+                    AppDimens.space24,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth > 720 ? 640 : double.infinity,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PdfSourceHeroCard(
+                          icon: Icons.update,
+                          title: 'SAP Attendance Sync',
+                          subtitle: enrolled
+                              ? 'Your attendance refreshes on this device when you open the app.'
+                              : 'Let AttendEase fetch your attendance for you, right on your phone.',
+                        ),
+                        const SizedBox(height: AppDimens.space24),
+
+                        if (lastError == 'invalid_credentials')
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: AppDimens.space16),
+                            child: _noticeCard(
+                              theme,
+                              c.danger,
+                              Icons.error_outline,
+                              'The portal rejected your saved password — it may '
+                              'have been changed. Re-enter it below to keep '
+                              'auto-refresh working.',
+                            ),
+                          ),
+
+                        _sectionHeader('HOW IT WORKS', theme),
+                        const SizedBox(height: AppDimens.space10),
+                        _howItWorksCard(theme),
+
+                        const SizedBox(height: AppDimens.space24),
+                        _sectionHeader(
+                          enrolled ? 'YOUR SVKM ACCOUNT' : 'CONNECT YOUR SVKM ACCOUNT',
+                          theme,
+                        ),
+                        const SizedBox(height: AppDimens.space10),
+                        enrolled
+                            ? _enrolledCard(theme, enrolled)
+                            : _enrollForm(theme),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _sectionHeader(String text, ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.only(left: AppDimens.space4),
+      child: Text(
+        text,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+
+  Widget _card({required ThemeData theme, required Widget child}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: AppDimens.brLg,
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _howItWorksCard(ThemeData theme) {
+    return _card(
+      theme: theme,
+      child: Padding(
+        padding: const EdgeInsets.all(AppDimens.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'When you open AttendEase, the app signs in to the SVKM portal as '
+              'you, downloads your attendance report and updates your numbers — '
+              'all on your phone, with no manual download. It only refreshes '
+              'when your data has gone stale, so it stays light on the portal.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppDimens.space12),
+            // The disclosure is collapsed by default: the trade-off is stated
+            // in one line, and the details are there for anyone who wants them.
+            InkWell(
+              borderRadius: AppDimens.brSm,
+              onTap: () => setState(() => _disclosed = !_disclosed),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppDimens.space4),
+                child: Row(
+                  children: [
+                    Icon(
+                      _disclosed
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: AppDimens.space8),
+                    Text(
+                      'What happens to my SVKM password?',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 180),
+              crossFadeState: _disclosed
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              firstChild: const SizedBox(width: double.infinity),
+              secondChild: Padding(
+                padding: const EdgeInsets.only(top: AppDimens.space8),
+                child: Text(
+                  'Your password is stored only on this device, in its secure '
+                  'keystore (Android Keystore / iOS Keychain) — it is never sent '
+                  'to any server and never leaves your phone. It is used only to '
+                  'sign in to the SVKM portal directly from your device. Turning '
+                  'auto-refresh off wipes it immediately, and the downloaded PDF '
+                  'is parsed on-device and never saved.',
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _enrollForm(ThemeData theme) {
+    return _card(
+      theme: theme,
+      child: Padding(
+        padding: const EdgeInsets.all(AppDimens.space16),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              TextFormField(
+                controller: _usernameController,
+                decoration: const InputDecoration(
+                  labelText: 'SVKM ID',
+                  hintText: 'e.g. 40721240035',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
+                textInputAction: TextInputAction.next,
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter your SVKM ID.' : null,
+              ),
+              const SizedBox(height: AppDimens.space16),
+              TextFormField(
+                controller: _passwordController,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'SVKM Portal Password',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Enter your portal password.' : null,
+                onFieldSubmitted: (_) => _busy ? null : _enroll(),
+              ),
+              const SizedBox(height: AppDimens.space20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _enroll,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync),
+                  label: const Text('Enable Auto-Refresh'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _enrolledCard(ThemeData theme, bool enrolled) {
+    final masked = (_status['usernameMasked'] as String?) ?? '••••';
+    return _card(
+      theme: theme,
+      child: Padding(
+        padding: const EdgeInsets.all(AppDimens.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.green.shade600, size: 20),
+                const SizedBox(width: AppDimens.space8),
+                Expanded(
+                  child: Text(
+                    'Auto-refresh is on for $masked',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppDimens.space16),
+            InkWell(
+              onTap: _busy ? null : _changeTermStart,
+              borderRadius: AppDimens.brSm,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppDimens.space8),
+                child: Row(
+                  children: [
+                    Icon(Icons.event_outlined,
+                        size: 20, color: theme.colorScheme.primary),
+                    const SizedBox(width: AppDimens.space12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Semester start date',
+                              style: TextStyle(fontWeight: FontWeight.w600)),
+                          Text(
+                            _termStart != null
+                                ? DateFormat('dd MMM yyyy').format(_termStart!)
+                                : 'Auto (term start)',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.edit_outlined,
+                        size: 18,
+                        color: theme.iconTheme.color?.withValues(alpha: 0.6)),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: AppDimens.space24),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _refreshNow,
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Fetch Now'),
+                  ),
+                ),
+                const SizedBox(width: AppDimens.space12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _updatePassword,
+                    icon: const Icon(Icons.password),
+                    label: const Text('Password'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppDimens.space12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _disenroll,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.extension<AppColors>()!.danger,
+                ),
+                icon: const Icon(Icons.link_off),
+                label: const Text('Turn Off Auto-Refresh'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _noticeCard(
+    ThemeData theme,
+    Color color,
+    IconData icon,
+    String text,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(AppDimens.space12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: AppDimens.brLg,
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: AppDimens.space8),
+          Expanded(
+            child: Text(text, style: theme.textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Owns its own TextEditingController so the field's controller is disposed by
+/// the dialog's own State (after the close animation), not eagerly by the
+/// caller — eager disposal was leaving the exiting TextField with a dead
+/// controller and freezing the app on Cancel.
+class _UpdatePasswordDialog extends StatefulWidget {
+  const _UpdatePasswordDialog();
+
+  @override
+  State<_UpdatePasswordDialog> createState() => _UpdatePasswordDialogState();
+}
+
+class _UpdatePasswordDialogState extends State<_UpdatePasswordDialog> {
+  final _controller = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Update SAP password'),
+      content: TextField(
+        controller: _controller,
+        obscureText: _obscure,
+        autofocus: true,
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+        decoration: InputDecoration(
+          labelText: 'New SVKM portal password',
+          suffixIcon: IconButton(
+            icon: Icon(_obscure
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined),
+            onPressed: () => setState(() => _obscure = !_obscure),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Update'),
+        ),
+      ],
+    );
+  }
+}

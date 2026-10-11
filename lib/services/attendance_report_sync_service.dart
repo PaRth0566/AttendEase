@@ -142,8 +142,45 @@ class AttendanceReportSyncService {
     );
   }
 
+  /// Imports an already-parsed report — the map shape [LocalPdfParser] emits —
+  /// without a PDF in sight.
+  ///
+  /// The nightly auto-refresh parses on the server and stores the result in
+  /// Firestore; this folds it in through exactly the same routing, owner check
+  /// and backup as a manual upload, so the two paths cannot drift. Null when
+  /// the report describes a different student or course and [confirmReplace]
+  /// declined or was not supplied — merging two courses is precisely what must
+  /// never happen silently, day or night.
+  Future<AttendanceReportSyncResult?> syncFromParsedData(
+    Map<String, dynamic> data, {
+    ReportReplaceConfirm? confirmReplace,
+  }) async {
+    final applied = await _applyData(data, confirmReplace);
+    if (applied == null) return null;
+
+    await CloudSyncService().backupDataToCloud();
+
+    return AttendanceReportSyncResult(
+      semester: applied.semester,
+      replacedPreviousData: applied.replaced,
+      collegeType: applied.collegeType,
+      term: applied.term,
+    );
+  }
+
   /// Cap on the local parse. A well-formed report parses in well under a second.
   static const Duration parseTimeout = Duration(seconds: 25);
+
+  /// SharedPreferences key: epoch ms of the last successful import, any source.
+  static const _lastUpdatedKey = 'attendance_last_updated_at';
+
+  /// When attendance was last imported (any source: PDF upload, SAP fetch,
+  /// setup), or null if never.
+  static Future<DateTime?> lastUpdatedAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final ms = prefs.getInt(_lastUpdatedKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
 
   /// Writes the parsed report into the database, and returns the semester it
   /// landed in. The user is switched to that semester, since a report they just
@@ -236,6 +273,9 @@ class AttendanceReportSyncService {
       data: data,
       semester: targetSemester,
     );
+    // Record when attendance was last imported (any source), for the dashboard
+    // "Updated …" line.
+    await prefs.setInt(_lastUpdatedKey, DateTime.now().millisecondsSinceEpoch);
     return (
       semester: targetSemester,
       replaced: replaced,
