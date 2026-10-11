@@ -38,6 +38,10 @@ dependencies:
   sqflite_common_ffi_web: ^1.1.1
   file_picker: ^10.3.10
   http: ^1.6.0
+  # SVKM portal credentials live only on the device, in the OS keystore
+  # (Android Keystore / iOS Keychain) — never on a server. See
+  # lib/services/portal/portal_credentials_store.dart.
+  flutter_secure_storage: ^9.2.2
   package_info_plus: ^8.3.0
   url_launcher: ^6.3.2
   syncfusion_flutter_pdf: ^33.1.49
@@ -58,6 +62,7 @@ dependencies:
   web: ^1.1.0
   http_parser: ^4.1.0
   liquid_glass_widgets: ^0.18.4
+  showcaseview: ^5.1.0
 
 # A vendored copy of liquid_glass_widgets 0.18.4, patched in one place.
 #
