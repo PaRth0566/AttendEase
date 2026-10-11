@@ -5,11 +5,27 @@ import dotenv from 'dotenv';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { fileTypeFromBuffer } from 'file-type';
+import fs from 'node:fs';
 import admin from 'firebase-admin';
 
 dotenv.config();
 
 const app = express();
+
+// Behind Render's proxy: trust the first hop so req.ip is the real client IP.
+// Without this every request appears to come from the proxy and the rate
+// limiters below would bucket all users into one shared counter.
+app.set('trust proxy', 1);
+
+// Local development: a service-account key dropped beside this file
+// (backend/firebase-service-account.json — gitignored) is picked up
+// automatically so verifyIdToken works without touching the environment.
+// Render sets GOOGLE_APPLICATION_CREDENTIALS itself; this only fills the gap
+// when nothing is configured and the file exists.
+if (!process.env.GOOGLE_APPLICATION_CREDENTIALS
+  && fs.existsSync('firebase-service-account.json')) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = 'firebase-service-account.json';
+}
 
 admin.initializeApp({ credential: admin.credential.applicationDefault() });
 
@@ -36,10 +52,11 @@ async function requireAuth(req, res, next) {
 
 const analysisLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 5, // 5 requests per IP per minute
+  max: 5, // 5 requests per user per minute
   message: { error: 'Too many requests. Please wait.' },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => req.user?.uid ?? req.ip,
 });
 
 const healthLimiter = rateLimit({
@@ -101,7 +118,7 @@ app.get('/api/health', healthLimiter, (req, res) => {
 });
 
 // ── Attendance Analysis Endpoint (Web) ────────────────────────────────────────
-app.post('/api/analyze-attendance', analysisLimiter, requireAuth, (req, res, next) => {
+app.post('/api/analyze-attendance', requireAuth, analysisLimiter, (req, res, next) => {
   upload.single('report')(req, res, function (err) {
     if (err) {
       console.error("Multer Error:", err);

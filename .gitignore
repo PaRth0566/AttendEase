@@ -115,3 +115,7 @@ skills-lock.json
 # Local Dart/Android tooling output
 /.dart_appdata/
 /com/
+
+# Portal auto-refresh local artifacts
+backend/portal/last-report.pdf
+backend/.env
