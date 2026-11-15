@@ -850,16 +850,46 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                     )
                   : tabBar;
 
-              final Widget navBar = AppTour.step(
-                context,
-                key: AppTour.navBar,
-                title: 'Move around the app',
-                description:
-                    'Switch between your Dashboard, Calendar and Profile here.',
-                child: Padding(
-                  key: const Key('bottom_nav_bar'),
-                  padding: EdgeInsets.only(bottom: systemNavInset),
-                  child: barContent,
+              final Widget navBar = Padding(
+                key: const Key('bottom_nav_bar'),
+                padding: EdgeInsets.only(bottom: systemNavInset),
+                // The tour target is a marker *inside* the padded bar, sized to
+                // the capsule, not the bar's whole strip.
+                //
+                // The step used to wrap this Padding, so the spotlight — and the
+                // tooltip pinned above it — measured the strip: the capsule's own
+                // [GlassNavTheme.verticalInset] of empty space above it, plus the
+                // system nav inset below. On gesture navigation that bottom inset
+                // is ~0, which put the entire error on the top edge: the cutout
+                // reached above the pill and the card floated a full inset higher
+                // than the bar it describes. The marker below is placed exactly
+                // where the glass paints, so the arrow lands
+                // [Showcase.targetTooltipGap] above the capsule itself.
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    barContent,
+                    Positioned(
+                      top: GlassNavTheme.verticalInset,
+                      left: GlassNavTheme.horizontalInset,
+                      right: GlassNavTheme.horizontalInset,
+                      height: GlassNavTheme.barHeight,
+                      child: AppTour.step(
+                        context,
+                        key: AppTour.navBar,
+                        title: 'Move around the app',
+                        description:
+                            'Switch between your Dashboard, Calendar and Profile here.',
+                        child: IgnorePointer(
+                          child: SizedBox(
+                            key: AppTour.navBarTarget,
+                            width: double.infinity,
+                            height: GlassNavTheme.barHeight,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               );
 

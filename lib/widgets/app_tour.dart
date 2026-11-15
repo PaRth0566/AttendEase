@@ -31,6 +31,15 @@ class AppTour extends ChangeNotifier {
   static final GlobalKey dashPortal = GlobalKey();
   static final GlobalKey dashUpload = GlobalKey();
   static final GlobalKey navBar = GlobalKey();
+
+  /// The nav bar's step points at this marker, not at the bar's layout box.
+  ///
+  /// `RootScreen` overlays a transparent, input-ignoring box exactly where the
+  /// glass capsule is painted; the Showcase wraps *that*. Highlighting the bar
+  /// itself would include the capsule's [GlassNavTheme.verticalInset] of empty
+  /// space above it, and the tooltip, pinned a fixed gap above its target,
+  /// would float that much higher than the pill it points at.
+  static final GlobalKey navBarTarget = GlobalKey();
   static final GlobalKey calCalendar = GlobalKey();
   static final GlobalKey profReports = GlobalKey();
   static final GlobalKey profSync = GlobalKey();
