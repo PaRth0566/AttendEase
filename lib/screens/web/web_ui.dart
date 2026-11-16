@@ -19,8 +19,8 @@ import 'web_platform.dart';
 // chrome stays ink-on-paper. Clean, deliberate, non-AI-slop.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const String kDisplay = 'Poppins';
-const String kSans = 'Inter';
+const String kDisplay = 'Plus Jakarta Sans';
+const String kSans = 'Plus Jakarta Sans';
 const String kSerif = kDisplay;
 
 class WebPalette {
@@ -95,7 +95,7 @@ TextStyle display(
   fontWeight: weight,
   fontStyle: italic ? FontStyle.italic : FontStyle.normal,
   height: height,
-  letterSpacing: spacing ?? (size >= 36 ? -size * 0.02 : -size * 0.01),
+  letterSpacing: spacing,
   color: color,
 );
 

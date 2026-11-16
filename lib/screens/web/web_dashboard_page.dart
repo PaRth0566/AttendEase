@@ -689,6 +689,7 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
           const Hairline(strong: true),
           for (final s in list) ...[
             _LedgerRow(
+              key: ValueKey(s.id),
               report: r,
               subject: s,
               stat: widget.stats[s.id] ?? const {'attended': 0, 'total': 0},
@@ -746,6 +747,7 @@ class _LedgerRow extends StatefulWidget {
   final VoidCallback onTap;
 
   const _LedgerRow({
+    super.key,
     required this.report,
     required this.subject,
     required this.stat,
@@ -758,8 +760,29 @@ class _LedgerRow extends StatefulWidget {
   State<_LedgerRow> createState() => _LedgerRowState();
 }
 
-class _LedgerRowState extends State<_LedgerRow> {
-  bool _hover = false;
+class _LedgerRowState extends State<_LedgerRow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _hoverController;
+  late final Animation<double> _hoverAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _hoverController = AnimationController(
+      duration: const Duration(milliseconds: 120),
+      vsync: this,
+    );
+    _hoverAnimation = CurvedAnimation(
+      parent: _hoverController,
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void dispose() {
+    _hoverController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -881,36 +904,54 @@ class _LedgerRowState extends State<_LedgerRow> {
       );
     }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          color: _hover || widget.open ? p.sunken : Colors.transparent,
-          padding: EdgeInsets.symmetric(vertical: 16, horizontal: narrow ? 4 : 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              row,
-              AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: widget.open
-                    ? _SubjectDetail(
-                        report: r,
-                        subject: s,
-                        a: a,
-                        t: t,
-                        target: target,
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-            ],
+    final content = Padding(
+      padding: EdgeInsets.symmetric(vertical: 16, horizontal: narrow ? 4 : 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: widget.open
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {}, // Prevent taps inside detail from toggling the row
+                    child: _SubjectDetail(
+                      report: r,
+                      subject: s,
+                      a: a,
+                      t: t,
+                      target: target,
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
+      ),
+    );
+
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => _hoverController.forward(),
+        onExit: (_) => _hoverController.reverse(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedBuilder(
+            animation: _hoverAnimation,
+            child: RepaintBoundary(child: content),
+            builder: (context, child) {
+              final color = widget.open
+                  ? p.sunken
+                  : p.sunken.withValues(alpha: _hoverAnimation.value);
+              return ColoredBox(
+                color: color,
+                child: child,
+              );
+            },
           ),
         ),
       ),

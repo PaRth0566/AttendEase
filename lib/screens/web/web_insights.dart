@@ -122,40 +122,48 @@ class _Takeaway extends StatelessWidget {
 class _Tip extends StatelessWidget {
   final String title;
   final List<(String, String)> rows;
+  final List<String>? missed;
   final VoidCallback? onDismiss;
-  const _Tip({required this.title, required this.rows, this.onDismiss});
+  const _Tip({
+    required this.title,
+    required this.rows,
+    this.missed,
+    this.onDismiss,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final hasMissed = missed != null && missed!.isNotEmpty;
     final card = Container(
-      width: 190,
+      constraints: BoxConstraints(
+        minWidth: 190,
+        maxWidth: hasMissed ? 380 : 190,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: p.ink,
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(title, style: sans(11.5, p.onInk.withValues(alpha: 0.7))),
-          for (final (k, v) in rows)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
+      child: IntrinsicWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, style: sans(11.5, p.onInk.withValues(alpha: 0.7))),
+            for (final (k, v) in rows)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
                       k,
                       style: sans(12, p.onInk.withValues(alpha: 0.8)),
                     ),
-                  ),
-                  if (v.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
+                    if (v.isNotEmpty) ...[
+                      const SizedBox(width: 16),
+                      Text(
                         v,
                         textAlign: TextAlign.right,
                         style: sans(
@@ -165,12 +173,32 @@ class _Tip extends StatelessWidget {
                           tabular: true,
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-        ],
+            if (hasMissed) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Missed',
+                  style: sans(12, p.onInk.withValues(alpha: 0.8)),
+                ),
+              ),
+              const SizedBox(height: 3),
+              for (int i = 0; i < missed!.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1.5),
+                  child: Text(
+                    i < missed!.length - 1 ? '${missed![i]},' : missed![i],
+                    style: sans(12.5, p.onInk, weight: FontWeight.w600),
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
     if (onDismiss != null) {
@@ -384,7 +412,7 @@ class WebStandouts extends StatelessWidget {
 // ── Term at a glance ────────────────────────────────────────────────────────
 
 const _rampLight = [
-  Color(0xFFE6EFFA),
+  Color(0xFFDCE8F8),
   Color(0xFFB7D3F6),
   Color(0xFF6DA7EC),
   Color(0xFF2A78D6),
@@ -392,12 +420,12 @@ const _rampLight = [
   Color(0xFF0D366B),
 ];
 const _rampDark = [
-  Color(0xFF1B2939),
-  Color(0xFF184F95),
-  Color(0xFF256ABF),
-  Color(0xFF3987E5),
-  Color(0xFF86B6EF),
-  Color(0xFFCDE2FB),
+  Color(0xFF162232),
+  Color(0xFF183B63),
+  Color(0xFF1B5596),
+  Color(0xFF226FC8),
+  Color(0xFF2E80E5),
+  Color(0xFF3B8EF5),
 ];
 
 /// One-hue sequential ramp: 0 is "attended nothing", 1 is "attended all".
@@ -521,13 +549,23 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                     gradient: LinearGradient(
                       colors: p.dark ? _rampDark : _rampLight,
                     ),
+                    border: Border.all(
+                      color: p.dark
+                          ? const Color(0xFF26384F)
+                          : const Color(0xFFC2D6F0),
+                      width: 1,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
                 Text('100% attended', style: sans(12.5, p.muted)),
               ],
             ),
-            _Swatch(fill: p.rule, label: 'Nothing counted'),
+            _Swatch(
+              fill: p.rule,
+              outline: p.ruleStrong.withValues(alpha: 0.6),
+              label: 'Nothing counted',
+            ),
             _Swatch(outline: p.ruleStrong, label: 'Upcoming'),
           ],
         ),
@@ -555,7 +593,6 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
               if (d != null && d.total > 0) {
                 rows = [
                   ('Attended', '${d.attended} of ${d.total}'),
-                  if (d.missed.isNotEmpty) ('Missed', d.missed.join(', ')),
                 ];
               } else if (d != null) {
                 rows = [('Nothing counted (cancelled or not updated)', '')];
@@ -566,11 +603,20 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
               }
               final col = h.difference(start).inDays ~/ 7;
               final x = _left + col * (cell + _gap);
+              final tipWidth = (d != null && d.missed.isNotEmpty) ? 360.0 : 190.0;
+              final fitsRight = col < weeks - 4 &&
+                  (x + cell + 8 + tipWidth <= width) &&
+                  (x + cell + 8 + tipWidth <= c.maxWidth);
               tip = Positioned(
-                left: (x + cell + 8 + 190 <= c.maxWidth ? x + cell + 8 : x - 198)
-                    .clamp(0.0, math.max(0.0, c.maxWidth - 190)),
+                left: (fitsRight ? x + cell + 8 : x - tipWidth - 8)
+                    .clamp(0.0, math.max(0.0, c.maxWidth - tipWidth)),
                 top: 0,
-                child: _Tip(title: title, rows: rows, onDismiss: _clearHover),
+                child: _Tip(
+                  title: title,
+                  rows: rows,
+                  missed: d?.missed,
+                  onDismiss: _clearHover,
+                ),
               );
             }
 
@@ -728,10 +774,40 @@ class _HeatmapPainter extends CustomPainter {
         );
         final d = days[day];
         if (d != null) {
-          canvas.drawRRect(
-            rect,
-            Paint()..color = d.total > 0 ? _ramp(p, d.rate) : p.rule,
-          );
+          if (d.total > 0 && d.attended == 0) {
+            final zeroFill =
+                p.dark ? const Color(0xFF162232) : const Color(0xFFDCE8F8);
+            final zeroBorder =
+                p.dark ? const Color(0xFF26384F) : const Color(0xFFC2D6F0);
+            canvas.drawRRect(
+              rect,
+              Paint()..color = zeroFill,
+            );
+            canvas.drawRRect(
+              rect.deflate(0.5),
+              Paint()
+                ..color = zeroBorder
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1,
+            );
+          } else if (d.total == 0) {
+            canvas.drawRRect(
+              rect,
+              Paint()..color = p.rule,
+            );
+            canvas.drawRRect(
+              rect.deflate(0.5),
+              Paint()
+                ..color = p.ruleStrong.withValues(alpha: 0.6)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1,
+            );
+          } else {
+            canvas.drawRRect(
+              rect,
+              Paint()..color = _ramp(p, d.rate),
+            );
+          }
         } else if (upcoming[day] == true) {
           canvas.drawRRect(
             rect.deflate(0.5),

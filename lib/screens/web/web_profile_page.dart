@@ -381,9 +381,9 @@ class _Appearance extends StatelessWidget {
         final p = WebPalette.of(context);
         final currentMode = themeProvider.themeMode;
         const modes = [
-          (ThemeMode.light, 'Paper'),
-          (ThemeMode.dark, 'Ink'),
-          (ThemeMode.system, 'Match my system'),
+          (ThemeMode.light, 'Light'),
+          (ThemeMode.dark, 'Dark'),
+          (ThemeMode.system, 'System'),
         ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
