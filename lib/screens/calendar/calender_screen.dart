@@ -80,6 +80,17 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   // Records for the selected date: subjectId, subjectName, timetableEntryId, status
   List<Map<String, dynamic>> _dayRecords = [];
 
+  // The calendar card's margin (the same header-to-content gap as Dashboard
+  // and Profile, §3) and corners. Shared with its tour step, which trims the
+  // margin so its ring hugs the card.
+  static const EdgeInsets _calendarMargin = EdgeInsets.fromLTRB(
+    10,
+    AppDimens.headerContentGap,
+    10,
+    0,
+  );
+  static const double _calendarRadius = 18;
+
   // All subjects for the semester (used in the add-record sheet)
   List<Subject> _allSubjects = [];
 
@@ -1322,6 +1333,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
+    // The day list's rows are built lazily, after this method returns. Reading
+    // the field from inside its itemBuilder let a reload swap in a shorter list
+    // between the count and the rows (RangeError on an app-wide refresh), so
+    // the list is pinned here and the count and rows always agree.
+    final dayRecords = _dayRecords;
     final today = DateTime.utc(
       DateTime.now().year,
       DateTime.now().month,
@@ -1435,24 +1451,22 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                   AppTour.step(
                     context,
                     key: AppTour.calCalendar,
+                    // The card's corners and its margin below, so the ring
+                    // hugs the card rather than the space around it.
+                    targetRadius: _calendarRadius,
+                    targetInsets: _calendarMargin,
                     title: 'Your attendance calendar',
                     description:
                         'Each day is colour-coded by attendance. Tap a day to see '
                         'or add what was marked.',
                     child: Container(
-                      // Same header-to-content gap as Dashboard and Profile (§3).
-                      margin: const EdgeInsets.fromLTRB(
-                        10,
-                        AppDimens.headerContentGap,
-                        10,
-                        0,
-                      ),
+                      margin: _calendarMargin,
                       padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
                       decoration: BoxDecoration(
                         color: isDark
                             ? Colors.white.withAlpha(15)
                             : Colors.grey.withAlpha(20),
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(_calendarRadius),
                       ),
                       child: Column(
                         children: [
@@ -1829,7 +1843,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                         // so they preview as read-only "Scheduled" rows (controls
                         // suppressed below). This is the §4 fix that removes the
                         // daily re-upload requirement.
-                        : _dayRecords.isEmpty
+                        : dayRecords.isEmpty
                         ? const SizedBox(
                             height: 320,
                             key: ValueKey('empty'),
@@ -1863,9 +1877,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   AppDimens.space16 +
                                   MediaQuery.paddingOf(context).bottom,
                             ),
-                            itemCount: _dayRecords.length,
+                            itemCount: dayRecords.length,
                             itemBuilder: (_, i) {
-                              final record = _dayRecords[i];
+                              final record = dayRecords[i];
                               final recordId = record['record_id'] as int?;
                               final subjectName =
                                   record['subject_name'] as String? ??
@@ -1879,13 +1893,13 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
                               var lectureNum = 1;
                               for (var j = 0; j < i; j++) {
-                                if (_dayRecords[j]['subject_name'] ==
+                                if (dayRecords[j]['subject_name'] ==
                                     subjectName) {
                                   lectureNum++;
                                 }
                               }
                               final hasDuplicates =
-                                  _dayRecords
+                                  dayRecords
                                       .where(
                                         (r) => r['subject_name'] == subjectName,
                                       )

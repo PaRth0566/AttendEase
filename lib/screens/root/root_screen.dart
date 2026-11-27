@@ -8,6 +8,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 import '../../services/app_refresh_bus.dart';
+import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
@@ -138,10 +139,25 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _tour = ShowcaseView.register(
       enableAutoScroll: true, // Profile's targets sit below the fold.
       skipIfTargetNotPresent: true, // Never hard-fail on a missing target.
-      onFinish: _onTourSegmentFinished,
-      onDismiss: (_) => _finishTour(markSeen: true),
-      // A persistent "Skip tour" pill in the same spot on every step.
-      globalFloatingActionWidget: _skipTourButton,
+      // The tour bubble fades in on its own; the library's bob and scale-in
+      // would also throw off the bubble's pointer, which is aimed from where
+      // the bubble lands.
+      disableMovingAnimation: true,
+      disableScaleAnimation: true,
+      // Profile's steps scroll their target into view; at the default 300 ms
+      // that snapped. Matched to the spotlight's glide instead.
+      scrollDuration: AppTour.glideDuration,
+      // Tells the tour's spotlight which target to glide to.
+      onStart: (_, key) => AppTour.instance.active.value = key,
+      onFinish: () {
+        AppTour.instance.active.value = null;
+        _onTourSegmentFinished();
+      },
+      // Skip lives in the tour bubble; it dismisses, which ends the tour.
+      onDismiss: (_) {
+        AppTour.instance.active.value = null;
+        _finishTour(markSeen: true);
+      },
     );
     AppTour.instance.addListener(_startTour);
     _initialSync();
@@ -152,6 +168,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (mounted && !await AppTour.seen()) _startTour();
       });
+      // Opening the app refreshes attendance from SAP when it has gone stale
+      // (see AutoRefreshService.refreshIfStale — it decides whether to run).
+      unawaited(const AutoRefreshService().refreshIfStale());
     }
   }
 
@@ -220,10 +239,29 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   // ── Tour orchestration ──────────────────────────────────────────────────
 
-  /// Plays the whole tour from the first segment. No-op if already running.
-  void _startTour() {
+  /// Plays the whole tour: a welcome card, then every segment from the first.
+  /// No-op if already running.
+  Future<void> _startTour() async {
     if (_tourSegment != -1) return;
-    _tourSegment = 0;
+    _tourSegment = 0; // Claim the tour now, so a second request can't start one.
+    if (_currentIndex != 0) _onTabSelected(0);
+    // The dimmed layer stays up from the welcome card to the finish card, so
+    // the cut-out can glide between steps instead of the dim flashing on/off.
+    AppTour.openSpotlight(context);
+    final start = await AppTour.showCard(
+      context,
+      eyebrow: 'Quick tour · 30 sec',
+      title: 'Welcome to AttendEase',
+      body: 'A quick look at where everything lives. Tap anywhere to move on.',
+      primaryLabel: 'Start tour',
+      progress: 0,
+      counter: '${AppTour.order.length} steps',
+    );
+    if (!mounted || _tourSegment == -1) return;
+    if (!start) {
+      _finishTour(markSeen: true);
+      return;
+    }
     _runTourSegment();
   }
 
@@ -252,92 +290,43 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (_tourSegment == -1) return;
     _tourSegment++;
     if (_tourSegment >= _tourSegments.length) {
-      _finishTour(markSeen: true);
+      _finishTour(markSeen: true, keepSpotlight: true);
+      _showTourComplete();
     } else {
       _runTourSegment();
     }
   }
 
-  void _finishTour({required bool markSeen}) {
-    _tourSegment = -1;
-    if (markSeen) AppTour.markSeen();
-    if (mounted && _currentIndex != 0) _onTabSelected(0);
+  /// The closing card, once the last step is done (not after Skip).
+  Future<void> _showTourComplete() async {
+    // Let the hop back to the Dashboard settle first.
+    await Future<void>.delayed(_pillSettleDelay);
+    if (!mounted || _tourSegment != -1) {
+      AppTour.closeSpotlight();
+      return;
+    }
+    await AppTour.showCard(
+      context,
+      eyebrow: 'Tour complete',
+      title: 'You’re all set',
+      body: 'Replay it anytime from Profile → Take a tour.',
+      primaryLabel: 'Got it',
+      progress: 1,
+      counter: '${AppTour.order.length} of ${AppTour.order.length}',
+      showSkip: false,
+    );
+    // Unless a replay already started a new tour on the same layer.
+    if (_tourSegment == -1) AppTour.closeSpotlight();
   }
 
-  /// The persistent "Skip tour" control shown over the scrim. Dismissing the
-  /// controller routes through [onDismiss] → [_finishTour], so skipping ends
-  /// the tour and marks it seen, exactly like finishing it.
-  FloatingActionWidget _skipTourButton(BuildContext context) {
-    // Read the screen's real bottom inset from the view, NOT
-    // MediaQuery.of(context): that padding varies per target (a Scaffold
-    // consumes it for its body), which was moving the pill between steps. This
-    // value is identical for every step.
-    final bottomInset = MediaQueryData.fromView(
-      View.of(context),
-    ).padding.bottom;
-    // The nav-bar step is the only one whose tooltip sits at the bottom (above
-    // the bar), so the normal bottom-centre spot lands on top of that message.
-    // Lift the pill clear of it for that step only; every other step keeps the
-    // normal position (+100 clears the floating nav bar — barHeight 58 + its
-    // insets ≈ 86).
-    final bool onNavBarStep = _tour.getActiveShowcaseKey == AppTour.navBar;
-    return FloatingActionWidget(
-      left: 0,
-      right: 0,
-      bottom: (onNavBarStep ? 260 : 100) + bottomInset,
-      child: Center(
-        // A floating glass pill like the nav bar: a near-opaque dark gradient
-        // with a hairline rim and a drop shadow, so it reads clearly as a
-        // button over any background (the showcase scrim is only ~black45, so a
-        // translucent fill alone was invisible against it).
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.black.withValues(alpha: 0.82),
-                Colors.black.withValues(alpha: 0.94),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.40),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: _tour.dismiss,
-              customBorder: const StadiumBorder(),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 22, vertical: 11),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.close_rounded, size: 18, color: Colors.white),
-                    SizedBox(width: 8),
-                    Text(
-                      'Skip tour',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+  /// [keepSpotlight] leaves the dimmed layer up for the finish card, which
+  /// closes it itself.
+  void _finishTour({required bool markSeen, bool keepSpotlight = false}) {
+    _tourSegment = -1;
+    AppTour.instance.active.value = null;
+    if (!keepSpotlight) AppTour.closeSpotlight();
+    if (markSeen) AppTour.markSeen();
+    if (mounted && _currentIndex != 0) _onTabSelected(0);
   }
 
   /// Polls (bounded) until [key]'s showcase target is mounted and rendered.
@@ -373,6 +362,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       _performSilentBackup();
     } else if (state == AppLifecycleState.resumed) {
       _performSilentSync();
+      if (!kIsWeb) unawaited(const AutoRefreshService().refreshIfStale());
     }
   }
 
@@ -877,6 +867,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                       child: AppTour.step(
                         context,
                         key: AppTour.navBar,
+                        targetRadius: GlassNavTheme.barHeight / 2,
+                        above: true,
                         title: 'Move around the app',
                         description:
                             'Switch between your Dashboard, Calendar and Profile here.',

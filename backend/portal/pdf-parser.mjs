@@ -494,8 +494,10 @@ export function inferWeeklySlots(records) {
 
       let chosen;
       const lastA = subjectsAt(window[window.length - 1], b);
-      const lastB = subjectsAt(window[window.length - 2], b);
-      const sameLastTwo = window.length >= 2
+      // A slot held only once in the window has no second week to compare;
+      // the Dart original guards this the same way (lastTwo is null there).
+      const lastB = window.length >= 2 ? subjectsAt(window[window.length - 2], b) : null;
+      const sameLastTwo = lastB !== null
         && lastA.length === lastB.length
         && lastA.every((s, i) => s === lastB[i]);
       if (sameLastTwo && lastA.every((s) => candidates.has(s))) {

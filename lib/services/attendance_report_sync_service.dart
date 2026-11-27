@@ -1,14 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show Uint8List, visibleForTesting;
+import 'package:flutter/foundation.dart' show Uint8List, debugPrint, visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../database/subject_dao.dart';
 import 'cloud_sync_service.dart';
 import 'local_data_reset_service.dart';
 import 'local_pdf_parser.dart';
 import 'pdf_attendance_import_service.dart';
 import 'report_owner_check.dart';
+
+/// What `_applyData` did: where the report landed, and whether it was skipped
+/// as unchanged.
+typedef ReportApplyOutcome = ({
+  int semester,
+  bool replaced,
+  String? term,
+  String? collegeType,
+  bool unchanged,
+});
 
 /// The stage a report sync has reached, so a caller can narrate it.
 enum ReportSyncStage { reading, updating, saving }
@@ -28,7 +40,12 @@ class AttendanceReportSyncResult {
     this.replacedPreviousData = false,
     this.collegeType,
     this.term,
+    this.unchanged = false,
   });
+
+  /// The report matched the last one imported for this semester, so nothing
+  /// was written (only with `skipIfUnchanged`).
+  final bool unchanged;
 
   /// The semester the report was detected for — the one now active.
   final int semester;
@@ -113,10 +130,24 @@ class AttendanceReportSyncService {
   /// check exists to prevent, so doing nothing is the safe way to be wrong.
   ///
   /// Throws on anything genuinely wrong; pass it to [friendlyError].
+  ///
+  /// [expectedSemester] is for a report fetched *for* a known semester (the
+  /// portal's past-semester fetch): the report lands there, and one whose header
+  /// names a different semester is refused before anything is written.
+  /// [updateProfile] false keeps the profile's name, course and year as they
+  /// are — an old semester's report would otherwise roll the header back a year.
+  /// [skipIfUnchanged] skips the database work when the report carries the
+  /// same lectures as the last one imported for that semester (portal
+  /// refreshes; a manual upload always imports). [backup] false leaves the
+  /// cloud backup to the caller, so a run of imports uploads once.
   Future<AttendanceReportSyncResult?> syncFromBytes(
     Uint8List bytes, {
     void Function(ReportSyncStage stage)? onStage,
     ReportReplaceConfirm? confirmReplace,
+    int? expectedSemester,
+    bool updateProfile = true,
+    bool skipIfUnchanged = false,
+    bool backup = true,
   }) async {
     onStage?.call(ReportSyncStage.reading);
     // Bounded so a PDF the parser cannot handle gives the user their screen
@@ -128,17 +159,24 @@ class AttendanceReportSyncService {
             .timeout(parseTimeout);
 
     onStage?.call(ReportSyncStage.updating);
-    final applied = await _applyData(data, confirmReplace);
+    final applied = await _applyData(
+      data,
+      confirmReplace,
+      expectedSemester: expectedSemester,
+      updateProfile: updateProfile,
+      skipIfUnchanged: skipIfUnchanged,
+    );
     if (applied == null) return null;
 
     onStage?.call(ReportSyncStage.saving);
-    await CloudSyncService().backupDataToCloud();
+    if (backup && !applied.unchanged) await CloudSyncService().backupDataToCloud();
 
     return AttendanceReportSyncResult(
       semester: applied.semester,
       replacedPreviousData: applied.replaced,
       collegeType: applied.collegeType,
       term: applied.term,
+      unchanged: applied.unchanged,
     );
   }
 
@@ -165,7 +203,33 @@ class AttendanceReportSyncService {
       replacedPreviousData: applied.replaced,
       collegeType: applied.collegeType,
       term: applied.term,
+      unchanged: applied.unchanged,
     );
+  }
+
+  /// SharedPreferences key prefix: fingerprint of the last report imported
+  /// into a semester, for `skipIfUnchanged`.
+  static const _fingerprintKeyPrefix = 'report_fingerprint_';
+
+  /// A short fingerprint of what a report says about lectures: the start date,
+  /// semester, subjects and every record. The header's end date is left out —
+  /// a portal report is requested "up to today", so it moves every day even
+  /// when no lecture was added. FNV-1a (32-bit) over the canonical JSON, plus
+  /// its length; a collision here would only skip one refresh.
+  @visibleForTesting
+  static String reportFingerprint(Map<String, dynamic> data) {
+    final canonical = jsonEncode([
+      data['startDate'],
+      data['semesterNumber'],
+      data['term'],
+      data['subjects'],
+      data['attendanceRecords'],
+    ]);
+    var h = 0x811C9DC5;
+    for (final byte in utf8.encode(canonical)) {
+      h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF;
+    }
+    return '${canonical.length}:${h.toRadixString(16)}';
   }
 
   /// Cap on the local parse. A well-formed report parses in well under a second.
@@ -188,10 +252,13 @@ class AttendanceReportSyncService {
   ///
   /// Null when the report describes a different course and the replacement was
   /// declined — in which case nothing at all has been written.
-  Future<({int semester, bool replaced, String? term, String? collegeType})?> _applyData(
+  Future<ReportApplyOutcome?> _applyData(
     Map<String, dynamic> data,
-    ReportReplaceConfirm? confirmReplace,
-  ) async {
+    ReportReplaceConfirm? confirmReplace, {
+    int? expectedSemester,
+    bool updateProfile = true,
+    bool skipIfUnchanged = false,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final activeSemester = prefs.getInt('semester') ?? 1;
     final currentCollegeType = prefs.getString('college_type') ?? 'degree';
@@ -236,11 +303,42 @@ class AttendanceReportSyncService {
       }
     } else {
       // ── Existing Degree College routing (preserved exactly) ──
+      // A report fetched for a known semester falls back to that semester
+      // rather than whichever one happens to be open.
       targetSemester = parsed is int && parsed >= 1
           ? parsed
-          : activeSemester;
+          : expectedSemester ?? activeSemester;
       targetTerm = null;
       targetCollegeType = 'degree';
+    }
+
+    if (expectedSemester != null && targetSemester != expectedSemester) {
+      throw FormatException(
+        'The portal sent a Semester $targetSemester report instead of '
+        'Semester $expectedSemester, so nothing was imported.',
+      );
+    }
+
+    // Same lectures as the last import into a semester that still holds data:
+    // nothing to write. Only the header's end date moves (see
+    // [reportFingerprint]), and the semester bounds follow it as an import
+    // would. The data check covers a reset, which leaves the old fingerprint
+    // behind.
+    final fingerprint = reportFingerprint(data);
+    final fingerprintKey = '$_fingerprintKeyPrefix$targetSemester';
+    if (skipIfUnchanged &&
+        prefs.getString(fingerprintKey) == fingerprint &&
+        (await SubjectDao().getSubjectsBySemester(targetSemester)).isNotEmpty) {
+      await PdfAttendanceImportService.updateSemesterBounds(data, targetSemester);
+      await prefs.setInt('semester', targetSemester);
+      debugPrint('[Import] Semester $targetSemester unchanged since the last import; skipped.');
+      return (
+        semester: targetSemester,
+        replaced: false,
+        term: targetTerm,
+        collegeType: targetCollegeType,
+        unchanged: true,
+      );
     }
 
     // Before anything is written, and specifically before the profile fields
@@ -267,28 +365,39 @@ class AttendanceReportSyncService {
     } else if (targetCollegeType == 'degree') {
       await prefs.setString('college_type', 'degree');
     }
-    await applyProfileFields(data, prefs);
+    if (updateProfile) await applyProfileFields(data, prefs);
 
     await PdfAttendanceImportService().replaceSemesterFromParsedPdf(
       data: data,
       semester: targetSemester,
     );
     // Record when attendance was last imported (any source), for the dashboard
-    // "Updated …" line.
+    // "Updated …" line, and what was imported, for the next unchanged check.
     await prefs.setInt(_lastUpdatedKey, DateTime.now().millisecondsSinceEpoch);
+    await prefs.setString(fingerprintKey, fingerprint);
     return (
       semester: targetSemester,
       replaced: replaced,
       term: targetTerm,
       collegeType: targetCollegeType,
+      unchanged: false,
     );
   }
 
   @visibleForTesting
-  Future<({int semester, bool replaced, String? term, String? collegeType})?> applyDataForTesting(
+  Future<ReportApplyOutcome?> applyDataForTesting(
     Map<String, dynamic> data, [
     ReportReplaceConfirm? confirmReplace,
-  ]) => _applyData(data, confirmReplace);
+    int? expectedSemester,
+    bool updateProfile = true,
+    bool skipIfUnchanged = false,
+  ]) => _applyData(
+    data,
+    confirmReplace,
+    expectedSemester: expectedSemester,
+    updateProfile: updateProfile,
+    skipIfUnchanged: skipIfUnchanged,
+  );
 
   /// Refreshes the student's name, programme and academic year from the report.
   ///

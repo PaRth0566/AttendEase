@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 const _portalBase = 'https://sdc-sppap1.svkm.ac.in:50001';
@@ -28,16 +29,18 @@ const _mobileUa =
 
 const _timeout = Duration(seconds: 45);
 
-// Web Dynpro control IDs + the two dependent combo keys, from the verified
-// capture. Checked against the rendered page before use.
-const _yearCombo = 'WD2B';
-const _comboA = 'WD34';
-const _comboB = 'WD3A';
+// Web Dynpro control IDs, from the verified captures. Checked against the
+// rendered page before use.
+const _yearCombo = 'WD2B'; // "Academic Year": keys are the start year, "2024" = 2024-25
+const _semesterCombo = 'WD34'; // "Trimester/Semester": lists only that year's semesters
+const _reportTypeCombo = 'WD3A'; // "Monthly/Detailed"
 const _dateFrom = 'WD47';
 const _dateTo = 'WD4C';
 const _downloadButton = 'WD52';
-const _comboAKey = '020';
-const _comboBKey = '02';
+// "Detail Report" in the report-type combo, used only if its label can't be
+// read off the page. The year and semester keys are never hardcoded: they
+// are read from the options the portal lists for this student.
+const _detailReportKey = '02';
 
 /// Every failure carries a machine-readable [code] so callers can tell a
 /// rejected password (`invalid_credentials`) from "SVKM changed the portal"
@@ -186,23 +189,105 @@ List<String> _formActions(String html) => [
 // IST wall-clock now (India has no DST, so a fixed +05:30 is exact).
 DateTime _istNow() => DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
 
+/// Today's calendar date in IST.
+DateTime istToday() {
+  final now = _istNow();
+  return DateTime(now.year, now.month, now.day);
+}
+
 /// Formats a date as the portal's `dd.mm.yyyy` date fields take it.
 String formatPortalDate(DateTime d) {
   String dd(int n) => n.toString().padLeft(2, '0');
   return '${dd(d.day)}.${dd(d.month)}.${d.year}';
 }
 
-/// The current term window: term start (1 Jul for a Jul–Dec term, 1 Jan for a
-/// Jan–Jun term) → today, in IST.
-({DateTime from, DateTime to}) currentTermWindow() {
-  final now = _istNow();
-  final from = now.month >= 7 ? DateTime(now.year, 7, 1) : DateTime(now.year, 1, 1);
-  return (from: from, to: DateTime(now.year, now.month, now.day));
+// ── SVKM's semester calendar ─────────────────────────────────────────────────
+// An academic year runs June → May: the odd semester June–October, the even
+// semester November–March, then the summer break. The portal files both under
+// the year they start in ("Acad .Year 2024-2025" has key 2024 and lists
+// Semester I and II).
+
+/// Start year of the academic year [date] falls in: June onwards belongs to
+/// the year starting that June, January–May to the one that started the June
+/// before.
+int academicYearStartFor(DateTime date) => date.month >= 6 ? date.year : date.year - 1;
+
+/// Whether [date] is in the odd-semester season (June–October). November–May
+/// is the even semester and the break after it.
+bool isOddSemesterSeason(DateTime date) => date.month >= 6 && date.month <= 10;
+
+/// The report window for [semester] in the academic year starting
+/// [academicYearStart]: 1 Jun – 31 Oct for an odd semester, 1 Nov – 31 Mar
+/// (of the next calendar year) for an even one. The end is capped at [today];
+/// null when the semester has not started yet.
+({DateTime from, DateTime to})? semesterWindow({
+  required int semester,
+  required int academicYearStart,
+  required DateTime today,
+}) {
+  final y = academicYearStart;
+  final from = semester.isOdd ? DateTime(y, 6, 1) : DateTime(y, 11, 1);
+  final end = semester.isOdd ? DateTime(y, 10, 31) : DateTime(y + 1, 3, 31);
+  if (today.isBefore(from)) return null;
+  return (from: from, to: today.isBefore(end) ? today : end);
 }
 
-({String from, String to}) _defaultWindow() {
-  final w = currentTermWindow();
-  return (from: formatPortalDate(w.from), to: formatPortalDate(w.to));
+/// One option of a Web Dynpro dropdown, as the page lists it.
+typedef PortalOption = ({String key, String label});
+
+/// Every dropdown option in a Web Dynpro response, in page order. Each listbox
+/// item is rendered as `<div … data-itemkey="016" … data-itemvalue1="Semester&#x20;I">`;
+/// all of the form's dropdowns come back in one response, so callers pick
+/// theirs out by label.
+@visibleForTesting
+List<PortalOption> parsePortalOptions(String html) {
+  final decoded = _decodeEntities(html);
+  final out = <PortalOption>[];
+  for (final m in RegExp(r'<div\b[^>]*\bdata-itemkey="[^"]*"[^>]*>', caseSensitive: false)
+      .allMatches(decoded)) {
+    final tag = m.group(0)!;
+    final key = RegExp(r'data-itemkey="([^"]*)"', caseSensitive: false).firstMatch(tag)!.group(1)!;
+    final label =
+        RegExp(r'data-itemvalue1="([^"]*)"', caseSensitive: false).firstMatch(tag)?.group(1);
+    if (label == null) continue;
+    out.add((key: key, label: label.trim()));
+  }
+  return out;
+}
+
+/// Academic-year options ("Acad .Year 2024-2025" → start year 2024), oldest
+/// first, deduplicated.
+@visibleForTesting
+List<({String key, int startYear})> parseYearOptions(String html) {
+  final byYear = <int, String>{};
+  for (final o in parsePortalOptions(html)) {
+    final m = RegExp(r'(\d{4})\s*-\s*\d{4}').firstMatch(o.label);
+    if (m == null) continue;
+    byYear.putIfAbsent(int.parse(m.group(1)!), () => o.key);
+  }
+  final years = byYear.keys.toList()..sort();
+  return [for (final y in years) (key: byYear[y]!, startYear: y)];
+}
+
+const _romanNumerals = {
+  'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6,
+  'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10, 'XI': 11, 'XII': 12,
+};
+
+/// Semester options ("Semester III" → 3), deduplicated, in page order.
+@visibleForTesting
+List<({String key, int semester})> parseSemesterOptions(String html) {
+  final seen = <int>{};
+  final out = <({String key, int semester})>[];
+  for (final o in parsePortalOptions(html)) {
+    final m = RegExp(r'^semester\s+([ivx]+|\d{1,2})$', caseSensitive: false).firstMatch(o.label);
+    if (m == null) continue;
+    final token = m.group(1)!.toUpperCase();
+    final n = int.tryParse(token) ?? _romanNumerals[token];
+    if (n == null || !seen.add(n)) continue;
+    out.add((key: o.key, semester: n));
+  }
+  return out;
 }
 
 Future<String> _getLoginPage(_Session s) async {
@@ -401,37 +486,116 @@ void _checkControls(String html, List<String> ids, String when) {
   }
 }
 
-Future<String> _requestPdfUrl(_Session s, _App app, String from, String to) async {
-  // Academic-year combo key: the AY starts in July, so a Jan–Jun term belongs
-  // to the year before it (e.g. a term starting Jan 2027 → AY key "2026").
-  final fromParts = from.split('.');
-  final fromMonth = int.parse(fromParts[1]);
-  final fromYear = int.parse(fromParts[2]);
-  final year = (fromMonth >= 7 ? fromYear : fromYear - 1).toString();
+/// A semester picked in the portal's own dropdowns.
+class _PickedSemester {
+  _PickedSemester(this.semester, this.semesterKey, this.academicYearStart);
+  final int semester;
+  final String semesterKey;
+  final int academicYearStart;
+}
 
+Future<String> _selectYear(_Session s, _App app, String yearKey) async {
+  final html = await _roundtrip(
+      s, app, _comboQueue(app.launchUrl, [(id: _yearCombo, key: yearKey, submit: true)]), 'year');
+  _checkControls(html, [_semesterCombo, _reportTypeCombo], 'after year select');
+  return html;
+}
+
+/// Picks the academic year and semester. With [wanted] null that is the
+/// current semester: today's academic year, and its odd semester in
+/// June–October or its even one otherwise. With a number it is that semester,
+/// found in whichever year lists it. Each year select is one roundtrip, the
+/// same as a person choosing from the dropdown.
+Future<_PickedSemester> _pickSemester(
+    _Session s, _App app, List<({String key, int startYear})> years, int? wanted, DateTime today) async {
+  if (wanted == null) {
+    final currentYear = academicYearStartFor(today);
+    // Normally today's academic year is listed. Early in June the portal may
+    // not have added it yet; then the latest listed year's last semester is the
+    // newest report there is.
+    final listed = years.where((y) => y.startYear == currentYear);
+    final year = listed.isNotEmpty ? listed.first : years.last;
+    final sems = parseSemesterOptions(await _selectYear(s, app, year.key));
+    debugPrint('[Portal] ${year.startYear} lists semesters '
+        '${sems.map((o) => '${o.semester}=${o.key}').join(', ')}');
+    if (sems.isEmpty) {
+      throw PortalException('portal_changed', 'No semesters listed for ${year.startYear}.');
+    }
+    final wantOdd = isOddSemesterSeason(today);
+    final bySeason = sems.where((o) => o.semester.isOdd == wantOdd);
+    final pick = listed.isNotEmpty && bySeason.isNotEmpty
+        ? bySeason.first
+        : sems.reduce((a, b) => b.semester > a.semester ? b : a);
+    return _PickedSemester(pick.semester, pick.key, year.startYear);
+  }
+
+  // Semesters I–II are usually in the first listed year, III–IV the second,
+  // and so on; try that year first, then the rest newest first (a repeated or
+  // skipped year shifts the pattern). Each year's semester labels decide it.
+  final guess = (wanted + 1) ~/ 2 - 1;
+  final order = [
+    if (guess >= 0 && guess < years.length) years[guess],
+    for (final y in years.reversed)
+      if (guess < 0 || guess >= years.length || y != years[guess]) y,
+  ];
+  for (final year in order) {
+    final sems = parseSemesterOptions(await _selectYear(s, app, year.key));
+    debugPrint('[Portal] ${year.startYear} lists semesters '
+        '${sems.map((o) => '${o.semester}=${o.key}').join(', ')}');
+    for (final o in sems) {
+      if (o.semester == wanted) return _PickedSemester(wanted, o.key, year.startYear);
+    }
+  }
+  throw PortalException(
+      'semester_unavailable', 'Semester $wanted is not listed on the portal for this student.');
+}
+
+/// Drives the attendance form to a PDF link. Returns the link with the
+/// semester and date window the portal was asked for.
+Future<({String url, int semester, DateTime from, DateTime to})> _requestPdfUrl(
+    _Session s, _App app, int? wanted, DateTime today) async {
   // Progressive render: launch → shell, render → year combo, pick year →
-  // course/section combos, pick "Detail Report" → date range. Guard each
-  // control at the step that first exposes it.
+  // semester + report-type combos, pick "Detail Report" → date range. Guard
+  // each control at the step that first exposes it.
   final render = await _sendEvents(s, app, _renderQueue(app.launchUrl));
   if (render.statusCode != 200) {
     throw PortalException('portal_changed', 'Initial render returned ${render.statusCode}.');
   }
   _checkControls(render.body, [_yearCombo], 'after render');
+  final years = parseYearOptions(render.body);
+  if (years.isEmpty) {
+    throw PortalException('portal_changed', 'No academic years listed after render.');
+  }
+  final detailKey = parsePortalOptions(render.body)
+          .where((o) => RegExp('detail', caseSensitive: false).hasMatch(o.label))
+          .map((o) => o.key)
+          .firstOrNull ??
+      _detailReportKey;
 
-  final afterYear = await _roundtrip(
-      s, app, _comboQueue(app.launchUrl, [(id: _yearCombo, key: year, submit: true)]), 'year');
-  _checkControls(afterYear, [_comboA, _comboB], 'after year select');
+  debugPrint('[Portal] years listed: ${years.map((y) => y.startYear).join(', ')}; '
+      'detail key $detailKey');
+  final picked = await _pickSemester(s, app, years, wanted, today);
+  final window = semesterWindow(
+      semester: picked.semester, academicYearStart: picked.academicYearStart, today: today);
+  debugPrint('[Portal] picked Semester ${picked.semester} (key ${picked.semesterKey}, '
+      'AY ${picked.academicYearStart}), window '
+      '${window == null ? 'not started' : '${formatPortalDate(window.from)} → ${formatPortalDate(window.to)}'}');
+  if (window == null) {
+    throw PortalException('not_started', 'Semester ${picked.semester} has not started yet.');
+  }
 
   final afterTerm = await _roundtrip(
       s,
       app,
       _comboQueue(app.launchUrl, [
-        (id: _comboA, key: _comboAKey, submit: false),
-        (id: _comboB, key: _comboBKey, submit: true),
+        (id: _semesterCombo, key: picked.semesterKey, submit: false),
+        (id: _reportTypeCombo, key: detailKey, submit: true),
       ]),
       'term');
   _checkControls(afterTerm, [_dateFrom, _dateTo, _downloadButton], 'after term select');
 
+  final from = formatPortalDate(window.from);
+  final to = formatPortalDate(window.to);
   final last = await _roundtrip(s, app, _dateDownloadQueue(app.launchUrl, from, to), 'download');
 
   final xml = _decodeEntities(last);
@@ -443,37 +607,153 @@ Future<String> _requestPdfUrl(_Session s, _App app, String from, String to) asyn
   if (link == null) {
     throw PortalException('no_pdf', 'Download produced no PDF link (empty window, or flow changed).');
   }
-  return Uri.parse(_wdBase).resolve(link).toString();
+  return (
+    url: Uri.parse(_wdBase).resolve(link).toString(),
+    semester: picked.semester,
+    from: window.from,
+    to: window.to,
+  );
+}
+
+/// An attendance report downloaded from the portal.
+class PortalReport {
+  const PortalReport({
+    required this.bytes,
+    required this.semester,
+    required this.from,
+    required this.to,
+  });
+
+  final Uint8List bytes;
+
+  /// The semester the portal's own dropdown named for this report.
+  final int semester;
+
+  /// The date window the report was requested for.
+  final DateTime from;
+  final DateTime to;
+}
+
+/// One semester's outcome in [PortalScraper.fetchSemesterReports]: the report,
+/// or why the portal didn't give one.
+typedef SemesterFetch = ({int semester, PortalReport? report, PortalException? error});
+
+/// One signed-in portal session: sign in once, then download as many
+/// semesters as needed. Each download still opens its own fresh attendance-app
+/// instance (exactly what a single fetch drives, so nothing new is asked of the
+/// portal); only the login and its redirect chain are shared.
+///
+/// Always [close] it when done.
+class PortalSession {
+  PortalSession._(this._client, this._s, this._home, this._today);
+
+  final http.Client _client;
+  final _Session _s;
+  final String _home;
+  final DateTime _today;
+  final Stopwatch _clock = Stopwatch()..start();
+  int _downloads = 0;
+
+  /// Signs in. Throws [PortalException] (`invalid_credentials` on a bad
+  /// password).
+  static Future<PortalSession> signIn(String username, String password) async {
+    final client = http.Client();
+    try {
+      final s = _Session(client, _CookieJar());
+      final clock = Stopwatch()..start();
+      final home = await _portalLogin(s, username, password);
+      debugPrint('[Portal] signed in in ${clock.elapsedMilliseconds} ms');
+      return PortalSession._(client, s, home, istToday());
+    } catch (_) {
+      client.close();
+      rethrow;
+    }
+  }
+
+  /// Downloads one semester's report: the current one when [semester] is null
+  /// (see [_pickSemester]), else that semester, found in whichever academic
+  /// year the portal lists it under. Dates follow [semesterWindow].
+  ///
+  /// Retried once for a transient glitch (partial render or a 500 roundtrip):
+  /// a fresh Web Dynpro instance after a short, slightly randomised pause, so
+  /// it reads like a person reopening the page. A rejected password is never
+  /// retried (lockout risk), nor is an answer the portal gave on purpose
+  /// (`semester_unavailable`, `not_started`).
+  Future<PortalReport> fetch({int? semester}) async {
+    // A short, slightly randomised gap between downloads on one session, like
+    // a person picking the next semester from the dropdown.
+    if (_downloads > 0) {
+      await Future<void>.delayed(Duration(milliseconds: 700 + Random().nextInt(800)));
+    }
+    _downloads++;
+    PortalReport report;
+    try {
+      report = await _navigateLaunchFetch(_s, _home, semester, _today);
+    } on PortalException catch (e) {
+      debugPrint('[Portal] attempt failed: $e');
+      if (const {'invalid_credentials', 'semester_unavailable', 'not_started'}.contains(e.code)) {
+        rethrow;
+      }
+      await Future<void>.delayed(Duration(milliseconds: 2000 + Random().nextInt(2500)));
+      report = await _navigateLaunchFetch(_s, _home, semester, _today);
+    }
+    debugPrint('[Portal] Semester ${report.semester} downloaded at ${_clock.elapsedMilliseconds} ms');
+    return report;
+  }
+
+  void close() => _client.close();
 }
 
 /// On-device SVKM portal attendance scraper. Mobile only — do not call on web.
 class PortalScraper {
   const PortalScraper();
 
-  /// Signs in and returns the attendance PDF bytes. Defaults to the current
-  /// term window; pass [window] (dd.mm.yyyy strings) to fetch a specific range,
-  /// e.g. a previous semester. Throws [PortalException] with a machine-readable
-  /// code on any failure.
-  Future<Uint8List> fetchAttendancePdf(String username, String password,
-      {({String from, String to})? window}) async {
-    final w = window ?? _defaultWindow();
-    final client = http.Client();
+  /// Signs in for several downloads on one login; see [PortalSession].
+  Future<PortalSession> signIn(String username, String password) =>
+      PortalSession.signIn(username, password);
+
+  /// Signs in and downloads one semester's attendance report — the current
+  /// one when [semester] is null. See [PortalSession.fetch].
+  ///
+  /// Throws [PortalException] with a machine-readable code on any failure,
+  /// including `semester_unavailable` (the portal does not list it) and
+  /// `not_started`.
+  Future<PortalReport> fetchSemesterReport(String username, String password,
+      {int? semester}) async {
+    final session = await PortalSession.signIn(username, password);
     try {
-      final s = _Session(client, _CookieJar());
-      final home = await _portalLogin(s, username, password);
-      try {
-        return await _navigateLaunchFetch(s, home, w);
-      } on PortalException catch (e) {
-        // Retry once, on the SAME login, for a transient glitch (partial render
-        // or a 500 roundtrip): open a fresh Web Dynpro instance after a short,
-        // slightly randomised pause so it reads like a person reopening the
-        // page. A rejected password is never retried (lockout risk).
-        if (e.code == 'invalid_credentials') rethrow;
-        await Future<void>.delayed(Duration(milliseconds: 2000 + Random().nextInt(2500)));
-        return await _navigateLaunchFetch(s, home, w);
-      }
+      return await session.fetch(semester: semester);
     } finally {
-      client.close();
+      session.close();
+    }
+  }
+
+  /// Downloads several semesters on ONE sign-in.
+  ///
+  /// A failure on one semester is recorded and the rest carry on; only a
+  /// rejected password (thrown from the sign-in) stops the whole run.
+  /// [onProgress] fires before each semester with its position in the list.
+  Future<List<SemesterFetch>> fetchSemesterReports(
+    String username,
+    String password,
+    List<int> semesters, {
+    void Function(int index, int semester)? onProgress,
+  }) async {
+    final session = await PortalSession.signIn(username, password);
+    try {
+      final out = <SemesterFetch>[];
+      for (var i = 0; i < semesters.length; i++) {
+        onProgress?.call(i, semesters[i]);
+        try {
+          final report = await session.fetch(semester: semesters[i]);
+          out.add((semester: semesters[i], report: report, error: null));
+        } on PortalException catch (e) {
+          out.add((semester: semesters[i], report: null, error: e));
+        }
+      }
+      return out;
+    } finally {
+      session.close();
     }
   }
 
@@ -488,26 +768,22 @@ class PortalScraper {
       client.close();
     }
   }
-
-  Future<Uint8List> _navigateLaunchFetch(
-      _Session s, String home, ({String from, String to}) window) async {
-    final navUrl = _findAttendanceNavUrl(home);
-    final navHtml = await _navigateToApp(s, home, navUrl);
-    final app = await _launchApp(s, navHtml);
-    final pdfUrl = await _requestPdfUrl(s, app, window.from, window.to);
-    final res = await s.request('GET', Uri.parse(pdfUrl),
-        headers: {'accept': 'application/pdf,text/html', 'referer': app.launchUrl});
-    final bytes = res.bodyBytes;
-    if (res.statusCode != 200 ||
-        bytes.length < 4 ||
-        String.fromCharCodes(bytes.sublist(0, 4)) != '%PDF') {
-      throw PortalException('no_pdf', 'PDF fetch returned status ${res.statusCode}.');
-    }
-    return bytes;
-  }
 }
 
-
-
-
+Future<PortalReport> _navigateLaunchFetch(
+    _Session s, String home, int? semester, DateTime today) async {
+  final navUrl = _findAttendanceNavUrl(home);
+  final navHtml = await _navigateToApp(s, home, navUrl);
+  final app = await _launchApp(s, navHtml);
+  final pdf = await _requestPdfUrl(s, app, semester, today);
+  final res = await s.request('GET', Uri.parse(pdf.url),
+      headers: {'accept': 'application/pdf,text/html', 'referer': app.launchUrl});
+  final bytes = res.bodyBytes;
+  if (res.statusCode != 200 ||
+      bytes.length < 4 ||
+      String.fromCharCodes(bytes.sublist(0, 4)) != '%PDF') {
+    throw PortalException('no_pdf', 'PDF fetch returned status ${res.statusCode}.');
+  }
+  return PortalReport(bytes: bytes, semester: pdf.semester, from: pdf.from, to: pdf.to);
+}
 

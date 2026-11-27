@@ -158,15 +158,16 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
 class AutoFetchAction extends StatelessWidget {
   const AutoFetchAction({super.key});
 
+  /// The space around the button. Public so the feature tour can trim it and
+  /// ring the circle itself.
+  static const EdgeInsets padding = EdgeInsets.symmetric(
+    vertical: AppDimens.space8,
+    horizontal: AppDimens.space4,
+  );
+
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: AppDimens.space8,
-        horizontal: AppDimens.space4,
-      ),
-      child: AutoFetchButton(),
-    );
+    return const Padding(padding: padding, child: AutoFetchButton());
   }
 }
 

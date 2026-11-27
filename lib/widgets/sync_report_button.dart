@@ -282,16 +282,23 @@ class SyncReportAction extends StatelessWidget {
 
   final VoidCallback? onSynced;
 
+  /// The space around the button — wider on the right on a wide screen, to
+  /// keep it off the edge. Public so the feature tour can trim it and ring the
+  /// circle itself.
+  static EdgeInsets paddingOf(BuildContext context) {
+    final bool wide = MediaQuery.sizeOf(context).width > 600;
+    return EdgeInsets.only(
+      right: wide ? AppDimens.space32 : AppDimens.space16,
+      left: AppDimens.space8,
+      top: AppDimens.space8,
+      bottom: AppDimens.space8,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool wide = MediaQuery.sizeOf(context).width > 600;
     return Padding(
-      padding: EdgeInsets.only(
-        right: wide ? AppDimens.space32 : AppDimens.space16,
-        left: AppDimens.space8,
-        top: AppDimens.space8,
-        bottom: AppDimens.space8,
-      ),
+      padding: paddingOf(context),
       child: SyncReportButton(onSynced: onSynced),
     );
   }

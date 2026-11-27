@@ -10,6 +10,7 @@ import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../router/app_router.dart';
 import '../../services/auth_service.dart';
+import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/review_service.dart';
 import '../../theme/app_breakpoints.dart';
@@ -242,6 +243,11 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       return;
     }
 
+    // Which semester SAP calls current, so the list can say so: the semester
+    // numbering follows the portal, which isn't always what students expect.
+    final int? portalCurrent = await const AutoRefreshService().currentSemester();
+    if (!mounted) return;
+
     final int? picked = await showAppModalSheet<int>(
       context: context,
       builder: (ctx) {
@@ -287,6 +293,12 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                       color: isCurrent ? theme.colorScheme.primary : null,
                     ),
                   ),
+                  subtitle: sem == portalCurrent
+                      ? Text(
+                          'Current semester, from SAP',
+                          style: theme.textTheme.bodySmall,
+                        )
+                      : null,
                   trailing: isCurrent
                       ? Icon(
                           Icons.check_rounded,
@@ -573,6 +585,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                         AppTour.step(
                           context,
                           key: AppTour.profReports,
+                          targetRadius: AppDimens.radiusMd,
+                          targetInsets: _tileGap,
                           title: 'Reports & Analytics',
                           description:
                               'Generate an attendance report for any date range '
@@ -588,6 +602,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                         AppTour.step(
                           context,
                           key: AppTour.profSync,
+                          targetRadius: AppDimens.radiusMd,
+                          targetInsets: _tileGap,
                           title: 'Sync a new report',
                           description:
                               'Import a fresh attendance PDF to update all your '
@@ -607,6 +623,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                         AppTour.step(
                           context,
                           key: AppTour.profAccount,
+                          targetRadius: AppDimens.radiusMd,
+                          targetInsets: _tileGap,
                           title: 'Account & SAP settings',
                           description:
                               'Change your SAP portal password, link a Google '
@@ -634,6 +652,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                         AppTour.step(
                           context,
                           key: AppTour.profTour,
+                          targetRadius: AppDimens.radiusMd,
+                          targetInsets: _tileGap,
+                          above: true,
                           title: 'Replay this tour anytime',
                           description:
                               'Tap here whenever you want to walk through the '
@@ -1157,6 +1178,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
+  /// The gap below each tile. Shared with the tour steps on tiles, which trim
+  /// it so their ring hugs the tile.
+  static const EdgeInsets _tileGap = EdgeInsets.only(bottom: AppDimens.space12);
+
   Widget _profileTile({
     required IconData icon,
     required String title,
@@ -1167,7 +1192,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final isDark = theme.brightness == Brightness.dark;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppDimens.space12),
+      padding: _tileGap,
       child: ContainerTransformAnchor(
         borderRadius: AppDimens.radiusMd,
         child: Pressable(

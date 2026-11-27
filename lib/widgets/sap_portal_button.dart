@@ -130,15 +130,16 @@ class SapPortalButton extends StatelessWidget {
 class SapPortalAction extends StatelessWidget {
   const SapPortalAction({super.key});
 
+  /// The space around the button. Public so the feature tour can trim it and
+  /// ring the circle itself.
+  static const EdgeInsets padding = EdgeInsets.only(
+    left: AppDimens.space8,
+    top: AppDimens.space8,
+    bottom: AppDimens.space8,
+  );
+
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(
-        left: AppDimens.space8,
-        top: AppDimens.space8,
-        bottom: AppDimens.space8,
-      ),
-      child: SapPortalButton(),
-    );
+    return const Padding(padding: padding, child: SapPortalButton());
   }
 }

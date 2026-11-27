@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../services/auto_refresh_service.dart';
 import '../../services/local_pdf_parser.dart';
@@ -34,21 +33,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   bool _obscure = true;
   bool _keepSignedIn = true;
 
-  // When the current semester started — the fetch runs from here to today. The
-  // student sets it here and can change it later in Settings.
-  late DateTime _termStart;
-
   static const Duration _parseTimeout = Duration(seconds: 25);
-
-  @override
-  void initState() {
-    super.initState();
-    _termStart = currentTermWindow().from;
-    // Prefer a term start already saved (e.g. changed in Settings).
-    AutoRefreshService().getTermStart().then((d) {
-      if (d != null && mounted) setState(() => _termStart = d);
-    });
-  }
 
   @override
   void dispose() {
@@ -78,21 +63,21 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       final id = _usernameController.text.trim();
       final pass = _passwordController.text;
 
-      final bytes = await const PortalScraper().fetchAttendancePdf(
-        id,
-        pass,
-        window: (
-          from: formatPortalDate(_termStart),
-          to: formatPortalDate(currentTermWindow().to),
-        ),
-      );
+      // The current semester and its dates come from the portal's own
+      // dropdowns and the semester calendar — nothing for the student to pick.
+      final report = await const PortalScraper().fetchSemesterReport(id, pass);
       final data =
-          await LocalPdfParser.extractAttendanceFromPdf(bytes).timeout(_parseTimeout);
+          await LocalPdfParser.extractAttendanceFromPdf(report.bytes).timeout(_parseTimeout);
+      // The portal named the semester; a header without one still lands right.
+      if (data['semesterNumber'] == null) {
+        data['semesterNumber'] = report.semester;
+        data['semester'] = 'Semester ${report.semester}';
+      }
 
-      // Remember the term start (every future fetch runs from it) and, unless
-      // the student opted out, keep the login on-device for auto-refresh.
-      // Either way nothing leaves the phone.
-      await AutoRefreshService().setTermStart(_termStart);
+      // Remember which semester is current (older ones can be fetched later
+      // from their empty dashboard) and, unless the student opted out, keep
+      // the login on-device for auto-refresh. Nothing leaves the phone.
+      await const AutoRefreshService().setCurrentSemester(report.semester);
       if (_keepSignedIn) await const PortalCredentialsStore().write(id, pass);
 
       if (!mounted) return;
@@ -112,31 +97,6 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _pickTermStart() async {
-    final latest = currentTermWindow().to;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _termStart,
-      firstDate: DateTime(latest.year - 4, 1, 1),
-      lastDate: latest,
-    );
-    if (picked != null) setState(() => _termStart = picked);
-  }
-
-  Widget _dateTile(ThemeData theme, String label, DateTime date, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: const Icon(Icons.event_outlined),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        ),
-        child: Text(DateFormat('dd MMM yyyy').format(date)),
-      ),
-    );
   }
 
   @override
@@ -257,19 +217,12 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
               'Stored only on this device, in its secure keystore.',
             ),
           ),
-          const SizedBox(height: AppDimens.space16),
+          const SizedBox(height: AppDimens.space8),
           Text(
-            'Semester start date',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: AppDimens.space4),
-          Text(
-            'When your current term began. AttendEase fetches from this date up '
-            'to today. You can change it later in Settings.',
+            'AttendEase fetches your current semester. Older semesters can be '
+            'fetched later from their dashboard.',
             style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: AppDimens.space12),
-          _dateTile(theme, 'Start date', _termStart, _pickTermStart),
           const SizedBox(height: AppDimens.space16),
           FilledButton.icon(
             onPressed: _busy ? null : _fetch,

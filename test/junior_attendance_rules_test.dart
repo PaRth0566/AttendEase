@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:showcaseview/showcaseview.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:attend_ease/database/db_helper.dart';
@@ -425,6 +426,12 @@ void main() {
   });
 
   group('Junior Dashboard UI - Overall Status Ring and Visuals', () {
+    // The dashboard's AppBar buttons are feature-tour steps, which need the
+    // tour registered; in the app RootScreen does that before any tab builds.
+    late ShowcaseView tour;
+    setUp(() => tour = ShowcaseView.register());
+    tearDown(() => tour.unregister());
+
     final juniorSubjects = [
       Subject(id: 1, name: 'Economics COM DIV G', semester: 11, requiredPercent: 70.0),
       Subject(id: 2, name: 'Mathematics & Statistics P COM DIV G', semester: 11, requiredPercent: 70.0),

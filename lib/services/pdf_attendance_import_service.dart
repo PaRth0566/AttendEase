@@ -103,7 +103,7 @@ class PdfAttendanceImportService {
     }
 
     if (updateSemesterBounds) {
-      await _updateSemesterBounds(data, semester);
+      await PdfAttendanceImportService.updateSemesterBounds(data, semester);
     }
 
     var recordsImported = 0;
@@ -267,7 +267,9 @@ class PdfAttendanceImportService {
     );
   }
 
-  Future<void> _updateSemesterBounds(
+  /// Stores the report's start/end dates as the semester's bounds. Public so
+  /// a skipped (unchanged) re-import can still move the end date forward.
+  static Future<void> updateSemesterBounds(
     Map<String, dynamic> data,
     int semester,
   ) async {
@@ -300,6 +302,10 @@ class PdfAttendanceImportService {
     final inferredTimetable = data['inferredTimetable'];
     if (inferredTimetable is! Map) return 0;
 
+    // One batch, committed as a single transaction: a week's timetable is a
+    // few dozen rows, and inserting them one by one paid a commit each.
+    final db = await DBHelper.instance.database;
+    final batch = db.batch();
     var inserted = 0;
     for (final dayEntry in inferredTimetable.entries) {
       final dayOfWeek = int.tryParse(dayEntry.key.toString());
@@ -311,16 +317,18 @@ class PdfAttendanceImportService {
         final subjectName = subjectsForDay[i].toString().trim();
         final subjectId = subjectNameToId[nameKey(subjectName)];
         if (subjectId == null) continue;
-        await _timetableDao.insertEntry(
+        batch.insert(
+          'timetable',
           TimetableEntry(
             dayOfWeek: dayOfWeek,
             subjectId: subjectId,
             lectureOrder: i + 1,
-          ),
+          ).toMap(),
         );
         inserted++;
       }
     }
+    if (inserted > 0) await batch.commit(noResult: true);
     return inserted;
   }
 

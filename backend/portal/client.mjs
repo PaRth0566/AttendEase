@@ -1,15 +1,17 @@
 // Replays the SVKM SAP portal flow that a student does by hand: log in with a
 // mobile User-Agent (the mobile login page has no captcha — verified from a
 // full HAR capture, 2026-10-07), open the ZSVKM_STUDENT_ATTENDANCE2 Web
-// Dynpro app, pick the term window, and download the attendance PDF bytes.
+// Dynpro app, pick the academic year and semester, and download the
+// attendance PDF bytes. Kept in step with lib/services/portal/portal_scraper.dart.
 //
 // The portal binds the session with cookies — a load-balancer stickiness
 // cookie and, after login, an SSO logon ticket — so every request must carry
 // them forward (see makeJar). On top of the cookies, each step's tokens travel
 // in the URLs and hidden form fields embedded in the previous response.
 // Nothing here may be hardcoded that a page could hand us fresh — only layout
-// constants that belong to the app itself (control IDs, dropdown keys) are
-// fixed, and those are checked against the page before use.
+// constants that belong to the app itself (control IDs) are fixed, and those
+// are checked against the page before use. Year and semester keys are read
+// from the dropdown options the portal lists for the student.
 //
 // Every failure throws PortalError with a machine-readable `code` so callers
 // can tell "student changed their password" (invalid_credentials) apart from
@@ -31,22 +33,20 @@ const MOBILE_UA =
 const REQUEST_TIMEOUT_MS = 45_000;
 
 // Web Dynpro control IDs inside ZSVKM_STUDENT_ATTENDANCE2, from the verified
-// capture: year combo, two dependent combos, from/to dates, download button.
-// These belong to the app's layout; if SVKM regenerates the app they can
-// shift, which is why each is checked against the rendered page before use.
+// captures. These belong to the app's layout; if SVKM regenerates the app they
+// can shift, which is why each is checked against the rendered page before use.
 const CONTROLS = {
-  yearCombo: 'WD2B',
-  comboA: 'WD34',
-  comboB: 'WD3A',
+  yearCombo: 'WD2B', // "Academic Year": keys are the start year, "2024" = 2024-25
+  semesterCombo: 'WD34', // "Trimester/Semester": only that year's semesters
+  reportTypeCombo: 'WD3A', // "Monthly/Detailed"
   dateFrom: 'WD47',
   dateTo: 'WD4C',
   downloadButton: 'WD52',
 };
 
-// The keys the two dependent combos held in the capture. They encode the
-// student's course/section selection as the app last stored it, so replaying
-// them reproduces the same report a manual download produces.
-const COMBO_KEYS = { comboA: '020', comboB: '02' };
+// "Detail Report" in the report-type combo, used only if its label can't be
+// read off the page.
+const DETAIL_REPORT_KEY = '02';
 
 export class PortalError extends Error {
   constructor(code, message, cause) {
@@ -90,24 +90,78 @@ function formActions(html) {
   return out;
 }
 
-// Today and the semester-start default in IST, dd.mm.yyyy as the app's
-// date fields take them. IST is fixed at +05:30 — no DST to worry about.
-function istNow() {
-  return new Date(Date.now() + 5.5 * 3600_000);
+// ── SVKM's semester calendar ─────────────────────────────────────────────────
+// An academic year runs June → May: the odd semester June–October, the even
+// semester November–March, then the break. The portal files both under the
+// year they start in ("Acad .Year 2024-2025" has key 2024: Semester I and II).
+// Dates here are plain { y, m, d } in IST — fixed +05:30, no DST.
+
+export function istToday() {
+  const now = new Date(Date.now() + 5.5 * 3600_000);
+  return { y: now.getUTCFullYear(), m: now.getUTCMonth() + 1, d: now.getUTCDate() };
 }
 
-export function defaultDateWindow(now = istNow()) {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth() + 1;
-  // Monsoon term runs July onwards; the spring term from January. Backing the
-  // window to the term start matters because a narrower PDF would drop
-  // lectures the app already holds when the semester is replaced from it.
-  const fromMonth = m >= 7 ? 7 : 1;
-  const dd = (d) => String(d).padStart(2, '0');
-  return {
-    from: `${dd(1)}.${dd(fromMonth)}.${y}`,
-    to: `${dd(now.getUTCDate())}.${dd(m)}.${y}`,
-  };
+export function formatPortalDate({ y, m, d }) {
+  const dd = (n) => String(n).padStart(2, '0');
+  return `${dd(d)}.${dd(m)}.${y}`;
+}
+
+const dateNum = ({ y, m, d }) => y * 10000 + m * 100 + d;
+
+export const academicYearStartFor = (date) => (date.m >= 6 ? date.y : date.y - 1);
+
+export const isOddSemesterSeason = (date) => date.m >= 6 && date.m <= 10;
+
+// Odd semester: 1 Jun – 31 Oct of the start year; even: 1 Nov – 31 Mar of the
+// next. The end is capped at today; null when the semester hasn't started.
+export function semesterWindow(semester, academicYearStart, today) {
+  const y = academicYearStart;
+  const odd = semester % 2 === 1;
+  const from = odd ? { y, m: 6, d: 1 } : { y, m: 11, d: 1 };
+  const end = odd ? { y, m: 10, d: 31 } : { y: y + 1, m: 3, d: 31 };
+  if (dateNum(today) < dateNum(from)) return null;
+  return { from, to: dateNum(today) < dateNum(end) ? today : end };
+}
+
+// Every dropdown option in a Web Dynpro response:
+// <div … data-itemkey="016" … data-itemvalue1="Semester&#x20;I">.
+export function parseOptions(html) {
+  const decoded = decodeEntities(html);
+  const out = [];
+  for (const [tag] of decoded.matchAll(/<div\b[^>]*\bdata-itemkey="[^"]*"[^>]*>/gi)) {
+    const key = /data-itemkey="([^"]*)"/i.exec(tag)[1];
+    const label = /data-itemvalue1="([^"]*)"/i.exec(tag)?.[1];
+    if (label != null) out.push({ key, label: label.trim() });
+  }
+  return out;
+}
+
+// "Acad .Year 2024-2025" → { key, startYear: 2024 }, oldest first.
+export function parseYearOptions(html) {
+  const byYear = new Map();
+  for (const o of parseOptions(html)) {
+    const m = /(\d{4})\s*-\s*\d{4}/.exec(o.label);
+    if (m && !byYear.has(+m[1])) byYear.set(+m[1], o.key);
+  }
+  return [...byYear.keys()].sort((a, b) => a - b).map((y) => ({ key: byYear.get(y), startYear: y }));
+}
+
+const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+
+// "Semester III" → { key, semester: 3 }, page order.
+export function parseSemesterOptions(html) {
+  const seen = new Set();
+  const out = [];
+  for (const o of parseOptions(html)) {
+    const m = /^semester\s+([ivx]+|\d{1,2})$/i.exec(o.label);
+    if (!m) continue;
+    const token = m[1].toUpperCase();
+    const n = /^\d+$/.test(token) ? +token : ROMAN[token];
+    if (!n || seen.has(n)) continue;
+    seen.add(n);
+    out.push({ key: o.key, semester: n });
+  }
+  return out;
 }
 
 // ── HTTP ──────────────────────────────────────────────────────────────────────
@@ -418,33 +472,86 @@ function checkControls(html, ids, when) {
   }
 }
 
-// Renders the form, fills the term window, presses download; the response hands
-// back a one-time ~wd_key link to the PDF.
-async function requestPdf(app, { from, to }) {
-  const year = to.split('.')[2];
+async function selectYear(app, yearKey) {
+  const html = await roundtrip(app, comboQueue(app.launchUrl, [
+    { id: CONTROLS.yearCombo, key: yearKey, submit: true },
+  ]), 'year');
+  checkControls(html, [CONTROLS.semesterCombo, CONTROLS.reportTypeCombo], 'after year select');
+  return html;
+}
 
+// Picks the academic year and semester. `wanted` null = the current semester:
+// today's academic year, odd semester in June–October, even otherwise. A
+// number = that semester, in whichever year lists it.
+async function pickSemester(app, years, wanted, today) {
+  if (wanted == null) {
+    const currentYear = academicYearStartFor(today);
+    // Early in June the portal may not list the new year yet; then the latest
+    // listed year's last semester is the newest report there is.
+    const listed = years.find((y) => y.startYear === currentYear);
+    const year = listed ?? years[years.length - 1];
+    const sems = parseSemesterOptions(await selectYear(app, year.key));
+    if (sems.length === 0) {
+      throw new PortalError('portal_changed', `No semesters listed for ${year.startYear}.`);
+    }
+    const wantOdd = isOddSemesterSeason(today);
+    const bySeason = sems.find((o) => (o.semester % 2 === 1) === wantOdd);
+    const pick = listed && bySeason
+      ? bySeason
+      : sems.reduce((a, b) => (b.semester > a.semester ? b : a));
+    return { semester: pick.semester, semesterKey: pick.key, academicYearStart: year.startYear };
+  }
+
+  // Semesters I–II are usually in the first listed year, III–IV the second, and
+  // so on; try that year first, then the rest newest first.
+  const guess = Math.floor((wanted + 1) / 2) - 1;
+  const first = years[guess];
+  const order = [...(first ? [first] : []), ...[...years].reverse().filter((y) => y !== first)];
+  for (const year of order) {
+    const sems = parseSemesterOptions(await selectYear(app, year.key));
+    const hit = sems.find((o) => o.semester === wanted);
+    if (hit) return { semester: wanted, semesterKey: hit.key, academicYearStart: year.startYear };
+  }
+  throw new PortalError('semester_unavailable',
+    `Semester ${wanted} is not listed on the portal for this student.`);
+}
+
+// Renders the form, picks year + semester + "Detail Report", fills the
+// semester's window, presses download; the response hands back a one-time
+// ~wd_key link to the PDF.
+async function requestPdf(app, wanted, today) {
   // The form renders progressively: launch → shell, render → year combo,
-  // pick year → course/section combos appear, pick "Detail Report" → the date
-  // range appears. So guard each control against the step that first exposes
-  // it, not all of them up front.
+  // pick year → semester + report-type combos appear, pick "Detail Report" →
+  // the date range appears. So guard each control against the step that first
+  // exposes it, not all of them up front.
   const render = await sendEvents(app, renderQueue(app.launchUrl));
   if (render.status !== 200) {
     throw new PortalError('portal_changed', `Initial render returned ${render.status}.`);
   }
-  checkControls(String(render.data ?? ''), [CONTROLS.yearCombo], 'after render');
+  const renderHtml = String(render.data ?? '');
+  checkControls(renderHtml, [CONTROLS.yearCombo], 'after render');
+  const years = parseYearOptions(renderHtml);
+  if (years.length === 0) {
+    throw new PortalError('portal_changed', 'No academic years listed after render.');
+  }
+  const detailKey = parseOptions(renderHtml).find((o) => /detail/i.test(o.label))?.key
+    ?? DETAIL_REPORT_KEY;
 
-  const afterYear = await roundtrip(app, comboQueue(app.launchUrl, [
-    { id: CONTROLS.yearCombo, key: year, submit: true },
-  ]), 'year');
-  checkControls(afterYear, [CONTROLS.comboA, CONTROLS.comboB], 'after year select');
+  const picked = await pickSemester(app, years, wanted, today);
+  const window = semesterWindow(picked.semester, picked.academicYearStart, today);
+  if (!window) {
+    throw new PortalError('not_started', `Semester ${picked.semester} has not started yet.`);
+  }
 
   const afterTerm = await roundtrip(app, comboQueue(app.launchUrl, [
-    { id: CONTROLS.comboA, key: COMBO_KEYS.comboA, submit: false },
-    { id: CONTROLS.comboB, key: COMBO_KEYS.comboB, submit: true },
+    { id: CONTROLS.semesterCombo, key: picked.semesterKey, submit: false },
+    { id: CONTROLS.reportTypeCombo, key: detailKey, submit: true },
   ]), 'term');
   checkControls(afterTerm, [CONTROLS.dateFrom, CONTROLS.dateTo, CONTROLS.downloadButton],
     'after term select');
 
+  const from = formatPortalDate(window.from);
+  const to = formatPortalDate(window.to);
   const last = await roundtrip(app, dateDownloadQueue(app.launchUrl, from, to, CONTROLS), 'download');
 
   // The link lives in the delta with HTML-entity-escaped slashes and &amp;
@@ -456,17 +563,21 @@ async function requestPdf(app, { from, to }) {
     throw new PortalError('no_pdf',
       'Download produced no PDF link (window with no lectures, or flow changed).');
   }
-  return new URL(link, WD_BASE).toString();
+  return {
+    pdfUrl: new URL(link, WD_BASE).toString(),
+    semester: picked.semester,
+    window: { from, to },
+  };
 }
 
 // One attempt from an authenticated session: open a fresh Web Dynpro app
 // instance, drive it, download the PDF. Kept separate so a transient glitch
 // can be retried on a new app instance without logging in again.
-async function navigateLaunchFetch(home, jar, window) {
+async function navigateLaunchFetch(home, jar, wanted, today) {
   const navUrl = findAttendanceNavUrl(home);
   const navHtml = await navigateToApp(home, navUrl, jar);
   const app = await launchApp(navHtml, jar);
-  const pdfUrl = await requestPdf(app, window);
+  const { pdfUrl, semester, window } = await requestPdf(app, wanted, today);
   const res = await request('get', pdfUrl, {
     jar,
     headers: { Accept: 'application/pdf,text/html', Referer: app.launchUrl },
@@ -476,23 +587,28 @@ async function navigateLaunchFetch(home, jar, window) {
   if (res.status !== 200 || bytes.subarray(0, 4).toString('latin1') !== '%PDF') {
     throw new PortalError('no_pdf', `PDF fetch returned status ${res.status}.`);
   }
-  return { bytes, window, pdfUrl };
+  return { bytes, semester, window, pdfUrl };
 }
 
-export async function fetchAttendancePdf(username, password, window = defaultDateWindow()) {
+// Downloads one semester's report: the current one when `semester` is null,
+// else that semester. Dates follow the semester calendar (semesterWindow).
+export async function fetchSemesterReport(username, password, { semester = null } = {}) {
+  const today = istToday();
   const jar = makeJar();
   const home = await portalLogin(username, password, jar);
   try {
-    return await navigateLaunchFetch(home, jar, window);
+    return await navigateLaunchFetch(home, jar, semester, today);
   } catch (err) {
     // Retry at most ONCE, and only on a transient portal glitch (a partial
     // render / a 500 on an event roundtrip). The retry reuses the SAME login —
     // no second sign-in — and just opens a fresh Web Dynpro app instance, after
     // a short, slightly randomised pause so it reads like a person reopening
     // the page rather than a script hammering. A rejected password is NEVER
-    // retried (that would risk locking the student's account).
-    if (!(err instanceof PortalError) || err.code === 'invalid_credentials') throw err;
+    // retried (that would risk locking the student's account), nor is an
+    // answer the portal gave on purpose.
+    const final = ['invalid_credentials', 'semester_unavailable', 'not_started'];
+    if (!(err instanceof PortalError) || final.includes(err.code)) throw err;
     await new Promise((r) => setTimeout(r, 2000 + Math.floor(Math.random() * 2500)));
-    return navigateLaunchFetch(home, jar, window);
+    return navigateLaunchFetch(home, jar, semester, today);
   }
 }

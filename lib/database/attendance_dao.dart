@@ -492,10 +492,16 @@ class AttendanceDao {
         [semester],
       );
 
+      // A semester has a few hundred teaching dates but only seven weekdays and
+      // a dozen subjects, so the plan per weekday and each subject's seed row
+      // are read once and reused instead of re-queried for every date.
+      final plannedByWeekday = <int, List<Map<String, Object?>>>{};
+      final seedIdBySubject = <int, int?>{};
+
       for (final dateRow in teachingDates) {
         final date = dateRow['date'] as String;
         final weekday = DateTime.parse(date).weekday;
-        final planned = await txn.rawQuery(
+        final planned = plannedByWeekday[weekday] ??= await txn.rawQuery(
           '''
           SELECT t.subject_id, COUNT(*) AS lecture_count
           FROM timetable t
@@ -543,15 +549,19 @@ class AttendanceDao {
           final missing = plannedCount - representedCount;
           if (missing <= 0) continue;
 
-          final seedRows = await txn.query(
-            'timetable',
-            columns: ['id'],
-            where: 'day_of_week = 0 AND subject_id = ?',
-            whereArgs: [subjectId],
-            limit: 1,
-          );
-          if (seedRows.isEmpty) continue;
-          final seedId = seedRows.first['id'] as int;
+          if (!seedIdBySubject.containsKey(subjectId)) {
+            final seedRows = await txn.query(
+              'timetable',
+              columns: ['id'],
+              where: 'day_of_week = 0 AND subject_id = ?',
+              whereArgs: [subjectId],
+              limit: 1,
+            );
+            seedIdBySubject[subjectId] =
+                seedRows.isEmpty ? null : seedRows.first['id'] as int;
+          }
+          final seedId = seedIdBySubject[subjectId];
+          if (seedId == null) continue;
           final existingRows = await txn.query(
             'attendance_records',
             columns: ['date'],

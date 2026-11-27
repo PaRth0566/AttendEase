@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../services/auto_refresh_service.dart';
 import '../../theme/app_breakpoints.dart';
@@ -33,7 +32,6 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   bool _obscure = true;
   bool _disclosed = false; // the user expanded the "what this means" note
   Map<String, dynamic> _status = {'enrolled': false};
-  DateTime? _termStart;
 
   @override
   void initState() {
@@ -51,11 +49,9 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   Future<void> _loadStatus() async {
     try {
       final status = await _service.status();
-      final termStart = await _service.getTermStart();
       if (!mounted) return;
       setState(() {
         _status = status;
-        _termStart = termStart;
         _loading = false;
       });
     } catch (_) {
@@ -143,23 +139,6 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Change the semester start date every fetch runs from. Persisted; the next
-  /// fetch (manual or on-open) uses it.
-  Future<void> _changeTermStart() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _termStart ?? now,
-      firstDate: DateTime(now.year - 4, 1, 1),
-      lastDate: now,
-    );
-    if (picked == null) return;
-    await _service.setTermStart(picked);
-    if (!mounted) return;
-    setState(() => _termStart = picked);
-    _showSnackBar('Semester start date updated. Tap "Fetch Now" to re-pull.');
   }
 
   /// Re-enter the SVKM password after changing it on the portal. Verified
@@ -297,7 +276,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
               'When you open AttendEase, the app signs in to the SVKM portal as '
               'you, downloads your attendance report and updates your numbers — '
               'all on your phone, with no manual download. It only refreshes '
-              'when your data has gone stale, so it stays light on the portal.',
+              'when your data has gone stale (and between 6 PM and 7 AM, when '
+              'the portal allows downloads), so it stays light on the portal.',
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: AppDimens.space12),
@@ -434,38 +414,12 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: AppDimens.space16),
-            InkWell(
-              onTap: _busy ? null : _changeTermStart,
-              borderRadius: AppDimens.brSm,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppDimens.space8),
-                child: Row(
-                  children: [
-                    Icon(Icons.event_outlined,
-                        size: 20, color: theme.colorScheme.primary),
-                    const SizedBox(width: AppDimens.space12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Semester start date',
-                              style: TextStyle(fontWeight: FontWeight.w600)),
-                          Text(
-                            _termStart != null
-                                ? DateFormat('dd MMM yyyy').format(_termStart!)
-                                : 'Auto (term start)',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.edit_outlined,
-                        size: 18,
-                        color: theme.iconTheme.color?.withValues(alpha: 0.6)),
-                  ],
-                ),
-              ),
+            const SizedBox(height: AppDimens.space8),
+            Text(
+              'Fetches your current semester. Semester dates follow the SVKM '
+              'calendar: odd semesters June–October, even semesters '
+              'November–March.',
+              style: theme.textTheme.bodySmall,
             ),
             const Divider(height: AppDimens.space24),
             Row(

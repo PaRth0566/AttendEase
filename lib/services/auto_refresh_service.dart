@@ -1,9 +1,9 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_refresh_bus.dart';
 import 'attendance_report_sync_service.dart';
+import 'cloud_sync_service.dart';
 import 'portal/portal_credentials_store.dart';
 import 'portal/portal_scraper.dart';
 
@@ -13,10 +13,14 @@ class AutoRefreshCheck {
     required this.imported,
     this.message,
     this.needsConfirmation = false,
+    this.unchanged = false,
   });
 
   final bool imported;
   final String? message;
+
+  /// The portal's report had no new lectures; nothing was written.
+  final bool unchanged;
 
   /// The fetched report describes a different student or course than the app
   /// holds. Nothing was imported; the user must decide.
@@ -62,14 +66,67 @@ class AutoRefreshService {
   // retrying it (a repeated bad login risks locking the SVKM account). Cleared
   // on a successful enroll or manual fetch.
   static const _rejectedKey = 'auto_refresh_creds_rejected';
-  // The semester start date the student set (ms since epoch). Every fetch runs
-  // from here to today; null falls back to the auto term start.
-  static const _termStartKey = 'portal_term_start';
+  // Legacy: the semester start date the student used to pick by hand. Fetch
+  // windows now follow the semester calendar; only cleared on disenroll.
+  static const _legacyTermStartKey = 'portal_term_start';
+  // The semester the portal last named as current. Anything below it is a past
+  // semester the dashboard can offer to fetch.
+  static const _currentSemesterKey = 'portal_current_semester';
+  // How old the last fetch must be before opening the app refreshes on its
+  // own. The portal serves reports one evening-to-morning window a day, so
+  // this amounts to "once per window".
+  static const _staleAfter = Duration(hours: 12);
+
+  // One portal run at a time across the whole app: app-open and a button tap
+  // racing would sign in twice.
+  static bool _running = false;
+
+  /// The silent refresh when the app opens or comes back to the foreground.
+  ///
+  /// Runs only when it can succeed and is worth it: setup finished, the SVKM
+  /// login saved and not rejected, inside the portal's 6 PM–7 AM window, and
+  /// the last fetch more than [_staleAfter] ago. It never asks anything — a
+  /// report that looks like a different student is left alone for a manual
+  /// fetch to raise. Returns true when new data was imported.
+  Future<bool> refreshIfStale() async {
+    if (_running || !isWithinFetchWindow()) return false;
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool('is_setup_complete') ?? false)) return false;
+    if (prefs.getBool(_rejectedKey) ?? false) return false;
+    final last = prefs.getInt(_lastFetchedKey) ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch - last < _staleAfter.inMilliseconds) return false;
+    if (!await _store.has()) return false;
+
+    _running = true;
+    try {
+      final check = await _scrapeAndImport();
+      debugPrint('[AutoRefresh] on open: ${check.message}');
+      if (check.imported) AppRefreshBus.instance.refreshAll();
+      return check.imported;
+    } catch (e) {
+      debugPrint('[AutoRefresh] on open failed: $e');
+      return false;
+    } finally {
+      _running = false;
+    }
+  }
 
   /// Manual, user-initiated fetch (dashboard button / Settings). Enforces the
   /// portal's time window and a cooldown, imports on success, and returns a
   /// [FetchResult] describing what happened for the UI to show.
   Future<FetchResult> manualFetch({ReportReplaceConfirm? confirmReplace}) async {
+    if (_running) {
+      return const FetchResult(FetchOutcome.cooldown, 'Already fetching from SAP — one moment.');
+    }
+    _running = true;
+    try {
+      return await _manualFetch(confirmReplace: confirmReplace);
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<FetchResult> _manualFetch({ReportReplaceConfirm? confirmReplace}) async {
     if (!await _store.has()) {
       return const FetchResult(FetchOutcome.notEnrolled,
           'Connect your SVKM account first: Profile → Account Settings → Auto-Refresh.');
@@ -101,6 +158,9 @@ class AutoRefreshService {
         return FetchResult(FetchOutcome.ownerMismatch,
             check.message ?? 'The report looks like a different student or course.');
       }
+      if (check.unchanged) {
+        return FetchResult(FetchOutcome.nothingNew, check.message ?? 'Already up to date.');
+      }
       return FetchResult(FetchOutcome.nothingNew, check.message ?? 'Nothing new to import.');
     } on PortalException catch (e) {
       if (e.code == 'invalid_credentials') {
@@ -113,6 +173,9 @@ class AutoRefreshService {
       }
       return const FetchResult(FetchOutcome.failed,
           'Could not reach the SVKM portal. Check your connection and try again.');
+    } on FormatException catch (e) {
+      // Already user-facing: a semester mismatch or a parser message.
+      return FetchResult(FetchOutcome.failed, e.message);
     } catch (_) {
       return const FetchResult(FetchOutcome.failed, 'Something went wrong. Please try again.');
     }
@@ -134,33 +197,251 @@ class AutoRefreshService {
     return h > 0 ? '${h}h ${m}m' : '${m}m';
   }
 
-  /// Reads stored creds → scrapes the portal (term start → today) → imports the
-  /// PDF the same way a manual upload does. Callers gate the time window and
-  /// cooldown first (see [manualFetch]).
+  /// Fetches past semesters' reports from the portal and imports each into its
+  /// own semester — the empty-dashboard "Fetch Semester N" and "Fetch all
+  /// missing semesters" buttons. All of them are downloaded on one sign-in.
+  ///
+  /// Same gates as [manualFetch] except the cooldown, and it doesn't reset the
+  /// cooldown either: a past semester is a one-off download, and pulling it
+  /// shouldn't block the next refresh of the current one. The profile header
+  /// (name, course, year) is left alone so an old report can't roll it back,
+  /// and the semester open on screen stays open.
+  ///
+  /// [onProgress] fires as each semester starts downloading.
+  Future<FetchResult> fetchPastSemesters(
+    List<int> semesters, {
+    ReportReplaceConfirm? confirmReplace,
+    void Function(int index, int semester)? onProgress,
+  }) async {
+    if (_running) {
+      return const FetchResult(FetchOutcome.cooldown, 'Already fetching from SAP — one moment.');
+    }
+    _running = true;
+    try {
+      return await _fetchPastSemesters(semesters,
+          confirmReplace: confirmReplace, onProgress: onProgress);
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<FetchResult> _fetchPastSemesters(
+    List<int> semesters, {
+    ReportReplaceConfirm? confirmReplace,
+    void Function(int index, int semester)? onProgress,
+  }) async {
+    if (semesters.isEmpty) {
+      return const FetchResult(FetchOutcome.nothingNew, 'No past semesters to fetch.');
+    }
+    final creds = await _store.read();
+    if (creds == null) {
+      return const FetchResult(FetchOutcome.notEnrolled,
+          'Connect your SVKM account first: Profile → Account Settings → Auto-Refresh.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_rejectedKey) ?? false) {
+      return const FetchResult(FetchOutcome.rejected,
+          'Your saved SVKM password was rejected. Update it in Settings → Auto-Refresh.');
+    }
+    if (!isWithinFetchWindow()) {
+      return const FetchResult(FetchOutcome.outsideWindow,
+          'The SVKM portal only allows attendance downloads between 6 PM and 7 AM. '
+          'Please try again this evening.');
+    }
+    final List<SemesterFetch> fetched;
+    try {
+      fetched = await const PortalScraper().fetchSemesterReports(
+        creds.username,
+        creds.password,
+        semesters,
+        onProgress: onProgress,
+      );
+    } on PortalException catch (e) {
+      // Only the sign-in throws here; per-semester failures come back below.
+      if (e.code == 'invalid_credentials') {
+        await prefs.setBool(_rejectedKey, true);
+        return const FetchResult(FetchOutcome.rejected,
+            'The SVKM portal rejected your saved password. Update it in Settings.');
+      }
+      return const FetchResult(FetchOutcome.failed,
+          'Could not reach the SVKM portal. Check your connection and try again.');
+    } catch (_) {
+      return const FetchResult(FetchOutcome.failed, 'Something went wrong. Please try again.');
+    }
+    await prefs.remove(_rejectedKey);
+
+    // Each import switches the active semester to the one it wrote; put the
+    // student back on the semester they were looking at.
+    final openSemester = prefs.getInt('semester');
+    final imported = <int>[];
+    final failures = <int, String>{};
+    var ownerMismatch = false;
+    for (final f in fetched) {
+      final report = f.report;
+      if (report == null) {
+        failures[f.semester] = _pastFetchError(f.error!, f.semester);
+        continue;
+      }
+      try {
+        final result = await const AttendanceReportSyncService().syncFromBytes(
+          report.bytes,
+          confirmReplace: confirmReplace,
+          expectedSemester: f.semester,
+          updateProfile: false,
+          backup: false,
+        );
+        if (result == null) {
+          ownerMismatch = true;
+          failures[f.semester] = 'looks like a different student or course';
+        } else {
+          imported.add(f.semester);
+        }
+      } on FormatException catch (e) {
+        failures[f.semester] = e.message;
+      } catch (_) {
+        failures[f.semester] = 'could not be imported';
+      }
+    }
+    if (openSemester != null) await prefs.setInt('semester', openSemester);
+    if (imported.isNotEmpty) {
+      AppRefreshBus.instance.refreshAll();
+      // One upload for the whole run instead of one per semester.
+      await CloudSyncService().backupDataToCloud();
+    }
+
+    return _pastFetchResult(semesters, imported, failures, ownerMismatch);
+  }
+
+  /// One past semester — see [fetchPastSemesters].
+  Future<FetchResult> fetchPastSemester(
+    int semester, {
+    ReportReplaceConfirm? confirmReplace,
+  }) =>
+      fetchPastSemesters([semester], confirmReplace: confirmReplace);
+
+  static String _pastFetchError(PortalException e, int semester) => switch (e.code) {
+        'semester_unavailable' => 'the SVKM portal doesn\'t list Semester $semester for your account',
+        'not_started' => 'Semester $semester hasn\'t started yet',
+        'no_pdf' => 'the portal had no attendance report for Semester $semester',
+        _ => 'could not reach the SVKM portal',
+      };
+
+  static FetchResult _pastFetchResult(
+    List<int> asked,
+    List<int> imported,
+    Map<int, String> failures,
+    bool ownerMismatch,
+  ) {
+    String sems(Iterable<int> s) => s.length == 1 ? 'Semester ${s.first}' : 'Semesters ${s.join(', ')}';
+    String sentence(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+    if (failures.isEmpty) {
+      return FetchResult(FetchOutcome.imported, '${sems(imported)} fetched from the SAP portal.');
+    }
+    if (asked.length == 1) {
+      final reason = failures.values.first;
+      if (ownerMismatch) {
+        return const FetchResult(FetchOutcome.ownerMismatch,
+            'That report looks like a different student or course, so nothing was imported.');
+      }
+      return FetchResult(
+        reason.contains('hasn\'t started') ? FetchOutcome.nothingNew : FetchOutcome.failed,
+        '${sentence(reason)}.',
+      );
+    }
+    final failed = failures.entries.map((e) => 'Semester ${e.key}: ${e.value}').join('; ');
+    if (imported.isEmpty) {
+      return FetchResult(FetchOutcome.failed, 'Nothing was imported. $failed.');
+    }
+    return FetchResult(FetchOutcome.imported, 'Fetched ${sems(imported)}. Not fetched: $failed.');
+  }
+
+  /// The semester the portal last reported as current, or null if no portal
+  /// fetch has recorded one yet.
+  Future<int?> currentSemester() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_currentSemesterKey);
+  }
+
+  Future<void> setCurrentSemester(int semester) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_currentSemesterKey, semester);
+  }
+
+  /// Reads stored creds → downloads the current semester's report → imports
+  /// the PDF the same way a manual upload does. Callers gate the time window
+  /// and cooldown first (see [manualFetch], [refreshIfStale]).
+  ///
+  /// A report with no new lectures is skipped rather than re-imported. When
+  /// the portal has moved on to a new semester since the last fetch, the one
+  /// before it is pulled once more on the same sign-in: refreshing stops at
+  /// the new semester, so without this the old one's last weeks would never
+  /// arrive.
   Future<AutoRefreshCheck> _scrapeAndImport({ReportReplaceConfirm? confirmReplace}) async {
     final creds = await _store.read();
     if (creds == null) {
       return const AutoRefreshCheck(imported: false, message: 'Not connected.');
     }
     final prefs = await SharedPreferences.getInstance();
-    final start = await getTermStart();
-    final window = (
-      from: formatPortalDate(start ?? currentTermWindow().from),
-      to: formatPortalDate(currentTermWindow().to),
-    );
-    Uint8List bytes;
+    final previous = prefs.getInt(_currentSemesterKey);
+    const sync = AttendanceReportSyncService();
+
+    final PortalSession session;
     try {
-      bytes = await const PortalScraper()
-          .fetchAttendancePdf(creds.username, creds.password, window: window);
+      session = await const PortalScraper().signIn(creds.username, creds.password);
     } on PortalException catch (e) {
       if (e.code == 'invalid_credentials') await prefs.setBool(_rejectedKey, true);
       rethrow;
     }
 
-    final result = await const AttendanceReportSyncService()
-        .syncFromBytes(bytes, confirmReplace: confirmReplace);
-    await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
-    await prefs.remove(_rejectedKey);
+    AttendanceReportSyncResult? result;
+    PortalReport report;
+    String? finalized;
+    var wrote = false;
+    try {
+      report = await session.fetch();
+      result = await sync.syncFromBytes(
+        report.bytes,
+        confirmReplace: confirmReplace,
+        expectedSemester: report.semester,
+        skipIfUnchanged: true,
+        backup: false,
+      );
+      await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
+      await prefs.remove(_rejectedKey);
+      if (result != null) {
+        await setCurrentSemester(report.semester);
+        wrote = !result.unchanged;
+      }
+
+      if (result != null && previous != null && previous < report.semester) {
+        // Best effort: the new semester is already in, so a hiccup here only
+        // costs the old semester's last weeks, which a past-semester fetch can
+        // still pick up.
+        try {
+          final old = await session.fetch(semester: previous);
+          final oldResult = await sync.syncFromBytes(
+            old.bytes,
+            expectedSemester: previous,
+            updateProfile: false,
+            skipIfUnchanged: true,
+            backup: false,
+          );
+          if (oldResult != null && !oldResult.unchanged) {
+            finalized = 'Semester $previous';
+            wrote = true;
+          }
+        } catch (e) {
+          debugPrint('[AutoRefresh] finalizing Semester $previous failed: $e');
+        }
+        // The old semester's import switched the open semester to it.
+        await prefs.setInt('semester', report.semester);
+      }
+    } finally {
+      session.close();
+    }
+
+    if (wrote) await CloudSyncService().backupDataToCloud();
 
     if (result == null) {
       return const AutoRefreshCheck(
@@ -170,9 +451,17 @@ class AutoRefreshService {
             'so nothing was imported.',
       );
     }
+    final also = finalized == null ? '' : ' $finalized was completed too.';
+    if (result.unchanged) {
+      return AutoRefreshCheck(
+        imported: finalized != null,
+        unchanged: finalized == null,
+        message: 'Already up to date — no new lectures on the portal.$also',
+      );
+    }
     return AutoRefreshCheck(
       imported: true,
-      message: 'Attendance updated from the SAP portal (${result.periodLabel}).',
+      message: 'Attendance updated from the SAP portal (${result.periodLabel}).$also',
     );
   }
 
@@ -216,20 +505,8 @@ class AutoRefreshService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_lastFetchedKey);
     await prefs.remove(_rejectedKey);
-    await prefs.remove(_termStartKey);
-  }
-
-  /// The semester start date used as each fetch window's start, or null to use
-  /// the auto term start.
-  Future<DateTime?> getTermStart() async {
-    final prefs = await SharedPreferences.getInstance();
-    final ms = prefs.getInt(_termStartKey);
-    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
-  }
-
-  Future<void> setTermStart(DateTime date) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_termStartKey, date.millisecondsSinceEpoch);
+    await prefs.remove(_legacyTermStartKey);
+    await prefs.remove(_currentSemesterKey);
   }
 
   /// Re-stores the password for the already-enrolled account (e.g. after the

@@ -62,7 +62,11 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''What date range does it fetch?''',
-      '''From your semester start date (which you set, and can change in settings) up to today.''',
+      '''Your current semester, from its start up to today. Dates follow the SVKM calendar: odd semesters run June–October, even semesters November–March. AttendEase picks the semester in the portal for you, so there are no dates to set.''',
+    ),
+    FaqItem(
+      '''Can I get my previous semesters' attendance?''',
+      '''Yes. Switch to that semester in Profile → Active Semester, then tap "Fetch Semester N from SAP" on its empty dashboard. It downloads that semester's full report from the portal (between 6 PM and 7 AM, like every fetch). If several past semesters are empty, "Fetch all missing semesters" downloads them all in one go, with a single sign-in.''',
     ),
     FaqItem(
       '''Does it stay logged in to SAP all the time?''',

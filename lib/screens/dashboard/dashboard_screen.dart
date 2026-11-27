@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,7 +10,9 @@ import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../models/subject.dart';
 import '../../services/attendance_report_sync_service.dart';
+import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/portal/portal_credentials_store.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
@@ -40,6 +43,9 @@ import '../../widgets/sync_report_button.dart';
 /// Flipped by the ring's `onEnd` — it and the bars start on the same frame with
 /// the same duration, so one owner covers both.
 bool _sweepsPlayed = false;
+
+/// See `DashboardScreenState._emptyKind`.
+enum _EmptySemesterKind { past, notStarted }
 
 class DashboardScreen extends StatefulWidget {
   final List<Subject>? overrideSubjects;
@@ -96,6 +102,23 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
 
   /// The "Updated …" line for the overall card, or null if never imported.
   String? _lastUpdatedLabel;
+
+  /// How an empty semester relates to the current one, for its empty state:
+  /// a past semester can be fetched from the portal, a later one hasn't
+  /// started. Null when neither applies or the current semester is unknown.
+  _EmptySemesterKind? _emptyKind;
+
+  /// Whether the portal login is saved, so a past semester can be fetched.
+  bool _portalConnected = false;
+
+  bool _fetchingPast = false;
+
+  /// Past semesters (below the current one) with no data yet — what "Fetch
+  /// all missing semesters" downloads, on one portal sign-in.
+  List<int> _missingPast = const [];
+
+  /// "Fetching Semester 2 (2 of 5)…" while a fetch runs.
+  String? _fetchProgress;
 
   @override
   void initState() {
@@ -181,6 +204,16 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         );
       }
 
+      _emptyKind = null;
+      if (_subjects.isEmpty &&
+          _collegeType != 'junior' &&
+          widget.overrideSubjects == null &&
+          !kIsWeb) {
+        _emptyKind = await _classifyEmptySemester();
+        _portalConnected = _emptyKind == _EmptySemesterKind.past &&
+            await const PortalCredentialsStore().has();
+      }
+
       _totalAttendedOverall = 0;
       _totalLecturesOverall = 0;
 
@@ -253,6 +286,128 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
   Future<void> _syncAndReload() async {
     await CloudSyncService().syncBidirectional();
     await _loadDashboardData();
+  }
+
+  /// Past or future, relative to the current semester. The portal's word for
+  /// "current" is preferred; without it, the highest semester holding data
+  /// stands in — good enough to call a lower one past, but not to call a
+  /// higher one unstarted (that student may simply not have imported it).
+  Future<_EmptySemesterKind?> _classifyEmptySemester() async {
+    _missingPast = const [];
+    final fromPortal = await const AutoRefreshService().currentSemester();
+    final withData = {
+      for (final s in await _subjectDao.getAllSubjects())
+        if (s.semester <= 10) s.semester,
+    };
+    final int? current = fromPortal ??
+        (withData.isEmpty ? null : withData.reduce((a, b) => a > b ? a : b));
+    if (current == null) return null;
+    if (_activeSemester < current) {
+      _missingPast = [
+        for (var s = 1; s < current; s++)
+          if (!withData.contains(s)) s,
+      ];
+      return _EmptySemesterKind.past;
+    }
+    if (_activeSemester > current && fromPortal != null) {
+      return _EmptySemesterKind.notStarted;
+    }
+    return null;
+  }
+
+  /// Downloads [semesters] on one portal sign-in. The import refreshes every
+  /// tab through AppRefreshBus, this one included, so no reload here.
+  Future<void> _fetchPastSemesters(List<int> semesters) async {
+    if (_fetchingPast) return;
+    setState(() {
+      _fetchingPast = true;
+      _fetchProgress = 'Signing in to SAP…';
+    });
+    final result = await const AutoRefreshService().fetchPastSemesters(
+      semesters,
+      onProgress: (i, semester) {
+        if (!mounted) return;
+        setState(() {
+          _fetchProgress = semesters.length == 1
+              ? 'Fetching Semester $semester…'
+              : 'Fetching Semester $semester (${i + 1} of ${semesters.length})…';
+        });
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _fetchingPast = false;
+      _fetchProgress = null;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          duration: Duration(seconds: result.isSuccess ? 3 : 6),
+        ),
+      );
+  }
+
+  Widget _emptySemesterState() {
+    final semesterLabel = _collegeType == 'junior' ? 'term' : 'semester';
+    final String message;
+    Widget? action;
+    switch (_emptyKind) {
+      case _EmptySemesterKind.past when _portalConnected:
+        message =
+            'Fetch Semester $_activeSemester from the SVKM portal, or upload '
+            'its PDF report.';
+        final others = _missingPast.length > 1;
+        action = _fetchingPast
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                  const SizedBox(height: AppDimens.space8),
+                  Text(_fetchProgress ?? 'Fetching…', textAlign: TextAlign.center),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _fetchPastSemesters([_activeSemester]),
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: Text('Fetch Semester $_activeSemester from SAP'),
+                  ),
+                  if (others) ...[
+                    const SizedBox(height: AppDimens.space8),
+                    OutlinedButton.icon(
+                      onPressed: () => _fetchPastSemesters(_missingPast),
+                      icon: const Icon(Icons.library_add_outlined),
+                      label: Text(
+                        'Fetch all ${_missingPast.length} missing semesters',
+                      ),
+                    ),
+                  ],
+                ],
+              );
+      case _EmptySemesterKind.past:
+        message =
+            'Upload this semester\'s PDF report, or connect your SVKM account '
+            'in Profile → Account Settings → Auto-Refresh to fetch it.';
+      case _EmptySemesterKind.notStarted:
+        message = 'Semester $_activeSemester hasn\'t started yet.';
+      case null:
+        message = 'Upload a PDF report or add subjects to get started.';
+    }
+    return EmptyState(
+      icon: Icons.inbox_outlined,
+      title: 'No records for this $semesterLabel',
+      message: message,
+      action: action,
+      compact: true,
+    );
   }
 
   Map<String, dynamic> _getPredictiveInsight(
@@ -340,6 +495,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
           AppTour.step(
             context,
             key: AppTour.dashFetch,
+            targetRadius: 20,
+            targetInsets: AutoFetchAction.padding,
             title: 'Fetch from SAP',
             description:
                 'Pull your latest attendance straight from the SVKM portal — '
@@ -349,6 +506,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
           AppTour.step(
             context,
             key: AppTour.dashPortal,
+            targetRadius: 20,
+            targetInsets: SapPortalAction.padding,
             title: 'Open the SAP portal',
             description:
                 'Opens the attendance portal in your browser, if you’d '
@@ -358,6 +517,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
           AppTour.step(
             context,
             key: AppTour.dashUpload,
+            targetRadius: 20,
+            targetInsets: SyncReportAction.paddingOf(context),
             title: 'Upload a report',
             description:
                 'Already have the attendance PDF? Import it here to update '
@@ -404,6 +565,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                     AppTour.step(
                       context,
                       key: AppTour.dashOverall,
+                      targetRadius: AppDimens.radiusMd, // the Card theme's corners
                       title: 'Your attendance at a glance',
                       description:
                           'Your overall percentage and how far you are from the '
@@ -589,15 +751,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                     if (_subjects.isEmpty)
                       SizedBox(
                         width: double.infinity,
-                        child: EmptyState(
-                          icon: Icons.inbox_outlined,
-                          title: _collegeType == 'junior'
-                              ? 'No records for this term'
-                              : 'No records for this semester',
-                          message:
-                              'Upload a PDF report or add subjects to get started.',
-                          compact: true,
-                        ),
+                        child: _emptySemesterState(),
                       )
                     else
                       for (int i = 0; i < _subjects.length; i++) ...[
