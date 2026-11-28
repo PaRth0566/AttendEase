@@ -753,6 +753,18 @@ void main() {
             image.assetName == 'assets/icon/app_icon2.png';
       }),
     );
+    final shareButton = find.byType(WebWhatsAppShareButton);
+    void expectShareBeside(WidgetTester tester, Finder title) {
+      final heading = tester.getRect(title);
+      final button = tester.getRect(shareButton);
+      expect(button.left, greaterThan(heading.left));
+      expect(button.center.dy, closeTo(heading.center.dy, 1));
+      expect(
+        find.descendant(of: shareButton, matching: find.text('Share')),
+        findsOneWidget,
+      );
+    }
+
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       for (final size in const [Size(1440, 1000), Size(768, 900), Size(320, 700)]) {
         final tag = '${mode.name}_${size.width.toInt()}';
@@ -770,7 +782,10 @@ void main() {
           await WebReportStore.instance.save(sampleReport());
           await pumpAt(tester, '/web/dashboard', size: size, mode: mode);
           expect(find.byType(WebDashboardPage), findsOneWidget);
-          expect(find.byType(WebWhatsAppShareButton), findsOneWidget);
+          expect(shareButton, findsOneWidget);
+          if (size.width == 320) {
+            expectShareBeside(tester, find.text('Attendance overview'));
+          }
           expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
 
@@ -787,7 +802,16 @@ void main() {
           router.go('/web/profile');
           await tester.pumpAndSettle();
           expect(find.byType(WebProfilePage), findsOneWidget);
-          expect(find.byType(WebWhatsAppShareButton), findsOneWidget);
+          expect(shareButton, findsOneWidget);
+          if (size.width == 320) {
+            expectShareBeside(
+              tester,
+              find.descendant(
+                of: find.byType(WebProfilePage),
+                matching: find.text('Profile'),
+              ),
+            );
+          }
           expect(tester.takeException(), isNull);
 
           router.go('/web/faq');

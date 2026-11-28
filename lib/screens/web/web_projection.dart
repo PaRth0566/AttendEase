@@ -1,23 +1,18 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
+import 'web_history_chart.dart';
 import 'web_ui.dart';
 
-// ── Model ───────────────────────────────────────────────────────────────────
+export 'web_history_chart.dart' show ProjPoint;
 
-class ProjPoint {
-  final DateTime day;
-  final double pct;
-  const ProjPoint(this.day, this.pct);
-}
+// ── Model ───────────────────────────────────────────────────────────────────
 
 class ProjLine {
   final String label;
@@ -1036,67 +1031,12 @@ class WebProjectionLegend extends StatelessWidget {
   }
 }
 
-class WebProjectionChart extends StatefulWidget {
+class WebProjectionChart extends StatelessWidget {
   final Projection projection;
   const WebProjectionChart({super.key, required this.projection});
 
-  @override
-  State<WebProjectionChart> createState() => _ProjectionChartState();
-}
-
-class _Geometry {
-  final Rect plot;
-  final DateTime start;
-  final DateTime end;
-  final double lo;
-  final double hi;
-
-  _Geometry(this.plot, this.start, this.end, this.lo, this.hi);
-
-  double x(DateTime d) {
-    final span = end.difference(start).inMinutes;
-    if (span <= 0) return plot.left;
-    return plot.left + plot.width * d.difference(start).inMinutes / span;
-  }
-
-  double y(double pct) => plot.top + plot.height * (1 - (pct - lo) / (hi - lo));
-}
-
-typedef _HistoryRange = ({int first, int last});
-
-class _ProjectionChartState extends State<WebProjectionChart> {
-  DateTime? _hover;
-  DateTime? _rangeStart;
-  DateTime? _rangeEnd;
-  bool _draggingHistory = false;
-  Timer? _dismissTimer;
-
-  @override
-  void dispose() {
-    _dismissTimer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleDismiss() {
-    _dismissTimer?.cancel();
-    _dismissTimer = Timer(const Duration(milliseconds: 2800), () {
-      if (mounted && _hover != null) {
-        setState(() => _hover = null);
-      }
-    });
-  }
-
-  void _cancelDismiss() {
-    _dismissTimer?.cancel();
-  }
-
-  void _clearHover() {
-    _dismissTimer?.cancel();
-    if (_hover != null) setState(() => _hover = null);
-  }
-
-  _Geometry _geometry(Size size) {
-    final pr = widget.projection;
+  AttendanceChartGeometry _geometry(Size size) {
+    final pr = projection;
     final narrow = size.width < 560;
     final plot = Rect.fromLTRB(
       42,
@@ -1104,7 +1044,6 @@ class _ProjectionChartState extends State<WebProjectionChart> {
       size.width - (narrow ? 8 : 132),
       size.height - 26,
     );
-    // Include early days so selected endpoints always have a visible dot.
     final values = [
       for (final h in pr.history) h.pct,
       for (final l in pr.lines)
@@ -1113,385 +1052,106 @@ class _ProjectionChartState extends State<WebProjectionChart> {
     ];
     final minV = values.reduce(math.min);
     final lo = (((minV - 2) / 5).floor() * 5.0).clamp(0.0, 95.0);
-    return _Geometry(plot, pr.history.first.day, pr.end, lo, 100);
-  }
-
-  List<DateTime> _days() {
-    final pr = widget.projection;
-    return [
-      for (final h in pr.history) h.day,
-      for (final pt in pr.lines.first.points.skip(1)) pt.day,
-    ];
-  }
-
-  DateTime _nearestDay(double x, _Geometry g, Iterable<DateTime> dates) {
-    var best = dates.first;
-    var bestD = double.infinity;
-    for (final d in dates) {
-      final dx = (g.x(d) - x).abs();
-      if (dx < bestD) {
-        bestD = dx;
-        best = d;
-      }
-    }
-    return best;
-  }
-
-  void _updateHover(double x, _Geometry g) {
-    final best = _nearestDay(x, g, _days());
-    if (best != _hover) setState(() => _hover = best);
-  }
-
-  _HistoryRange? _historyRange(List<ProjPoint> history) {
-    if (_rangeStart == null || _rangeEnd == null) return null;
-    final a = history.indexWhere((point) => point.day == _rangeStart);
-    final b = history.indexWhere((point) => point.day == _rangeEnd);
-    if (a < 0 || b < 0 || a == b) return null;
-    return (first: math.min(a, b), last: math.max(a, b));
-  }
-
-  void _clearRange() => setState(() {
-    _rangeStart = null;
-    _rangeEnd = null;
-  });
-
-  void _tap(Offset local, _Geometry g, {required bool narrow}) {
-    final history = widget.projection.history;
-    final range = _historyRange(history);
-    if (!narrow) {
-      if (range != null) {
-        _clearRange();
-      } else {
-        _updateHover(local.dx, g);
-        _scheduleDismiss();
-      }
-      return;
-    }
-
-    if (!g.plot.inflate(6).contains(local)) {
-      _clearRange();
-      _clearHover();
-      return;
-    }
-    if (history.length < 2 || local.dx > g.x(history.last.day) + 4) {
-      _clearRange();
-      _updateHover(local.dx, g);
-      _scheduleDismiss();
-      return;
-    }
-
-    _cancelDismiss();
-    final day = _nearestDay(local.dx, g, history.map((point) => point.day));
-    setState(() {
-      _hover = null;
-      if (day == _rangeStart || day == _rangeEnd) {
-        _rangeStart = null;
-        _rangeEnd = null;
-      } else if (_rangeEnd == null &&
-          history.any((point) => point.day == _rangeStart)) {
-        _rangeEnd = day;
-      } else {
-        _rangeStart = day;
-        _rangeEnd = null;
-      }
-    });
-  }
-
-  void _startDrag(Offset local, _Geometry g) {
-    _cancelDismiss();
-    final history = widget.projection.history;
-    final lastX = g.x(history.last.day);
-    _draggingHistory =
-        history.length > 1 &&
-        g.plot.inflate(6).contains(local) &&
-        local.dx <= lastX + 2;
-    if (!_draggingHistory) {
-      if (_rangeStart != null) _clearRange();
-      _updateHover(local.dx, g);
-      return;
-    }
-    final start = _nearestDay(local.dx, g, history.map((point) => point.day));
-    setState(() {
-      _hover = null;
-      _rangeStart = start;
-      _rangeEnd = start;
-    });
-  }
-
-  void _updateDrag(double x, _Geometry g) {
-    if (!_draggingHistory) {
-      _updateHover(x, g);
-      return;
-    }
-    final end = _nearestDay(
-      x,
-      g,
-      widget.projection.history.map((point) => point.day),
-    );
-    if (end != _rangeEnd) setState(() => _rangeEnd = end);
-  }
-
-  void _endDrag() {
-    if (!_draggingHistory) {
-      _scheduleDismiss();
-    } else if (_rangeStart == _rangeEnd) {
-      _clearRange();
-    }
-    _draggingHistory = false;
+    return AttendanceChartGeometry(plot, pr.history.first.day, pr.end, lo, 100);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final pr = widget.projection;
+    final pr = projection;
     final colors = _projectionColors(p);
-    final narrow = webNarrow(context);
     return LayoutBuilder(
       builder: (context, c) {
         final size = Size(c.maxWidth, c.maxHeight);
         final g = _geometry(size);
-        final range = _historyRange(pr.history);
-        final anchor = range == null ? _rangeStart : null;
-        final hover = range == null ? _hover : null;
-        Positioned? tip;
-        if (range != null) {
-          final first = pr.history[range.first];
-          final last = pr.history[range.last];
-          tip = Positioned.fill(
-            child: CustomSingleChildLayout(
-              delegate: _HistoryRangeTipLayout(
-                plot: g.plot,
-                first: Offset(g.x(first.day), g.y(first.pct)),
-                last: Offset(g.x(last.day), g.y(last.pct)),
-              ),
-              child: IgnorePointer(
-                ignoring: narrow,
-                child: GestureDetector(
-                  onTap: _clearRange,
-                  child: _HistoryRangeTip(first: first, last: last),
-                ),
-              ),
-            ),
-          );
-        } else if (hover != null) {
-          final rows = <(Color, String, double)>[];
-          for (final h in pr.history) {
-            if (h.day == hover) rows.add((p.ink, 'So far', h.pct));
-          }
-          if (hover.isAfter(pr.from)) {
-            for (final (i, l) in pr.lines.indexed) {
-              for (final pt in l.points) {
-                if (pt.day == hover) rows.add((colors[i], l.short, pt.pct));
-              }
-            }
-          }
-          final w = math.min(size.width, 176.0);
-          tip = Positioned(
-            // Right of the crosshair, flipping left before it covers the end labels.
-            left:
-                (g.x(hover) + 12 + w <= g.plot.right
-                        ? g.x(hover) + 12
-                        : g.x(hover) - 12 - w)
-                    .clamp(0.0, size.width - w),
-            top: g.plot.top,
-            width: w,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _clearHover,
-              child: GlassTooltipSurface(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      DateFormat('EEE d MMM').format(hover) +
-                          (hover.isAfter(pr.from) ? ' · projected' : ''),
-                      style: sans(11.5, p.muted),
-                    ),
-                    const SizedBox(height: 4),
-                    for (final (color, label, v) in rows)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Row(
-                          children: [
-                            Container(width: 8, height: 2, color: color),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(label, style: sans(12, p.muted)),
-                            ),
-                            Text(
-                              '${v.toStringAsFixed(1)}%',
-                              style: sans(
-                                12.5,
-                                p.ink,
-                                weight: FontWeight.w600,
-                                tabular: true,
-                              ),
-                            ),
-                          ],
-                        ),
+        return WebHistoryChart(
+          history: pr.history,
+          geometry: g,
+          projectedDays: pr.lines.first.points
+              .skip(1)
+              .map((point) => point.day),
+          chart: (hover, selection) => _ProjectionPainter(
+            projection: pr,
+            geometry: g,
+            colors: colors,
+            palette: p,
+            hover: hover,
+            selection: selection,
+            endLabels: size.width >= 560,
+          ),
+          hoverTip: (hover, dismiss) {
+            final rows = <(Color, String, double)>[
+              for (final h in pr.history)
+                if (h.day == hover) (p.ink, 'So far', h.pct),
+              if (hover.isAfter(pr.from))
+                for (final (i, line) in pr.lines.indexed)
+                  for (final pt in line.points)
+                    if (pt.day == hover) (colors[i], line.short, pt.pct),
+            ];
+            final w = math.min(size.width, 176.0);
+            return Positioned(
+              left:
+                  (g.x(hover) + 12 + w <= g.plot.right
+                          ? g.x(hover) + 12
+                          : g.x(hover) - 12 - w)
+                      .clamp(0.0, size.width - w),
+              top: g.plot.top,
+              width: w,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: dismiss,
+                child: GlassTooltipSurface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        DateFormat('EEE d MMM').format(hover) +
+                            (hover.isAfter(pr.from) ? ' · projected' : ''),
+                        style: sans(11.5, p.muted),
                       ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-        return MouseRegion(
-          onHover: narrow
-              ? null
-              : (e) {
-                  if (_draggingHistory || range != null) return;
-                  _cancelDismiss();
-                  _updateHover(e.localPosition.dx, g);
-                },
-          onExit: (_) => _clearHover(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onTapUp: (d) => _tap(d.localPosition, g, narrow: narrow),
-            onHorizontalDragStart: (d) => _startDrag(d.localPosition, g),
-            onHorizontalDragUpdate: (d) => _updateDrag(d.localPosition.dx, g),
-            onHorizontalDragEnd: (_) => _endDrag(),
-            onHorizontalDragCancel: _endDrag,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _ProjectionPainter(
-                      projection: pr,
-                      geometry: g,
-                      colors: colors,
-                      palette: p,
-                      hover: hover,
-                      anchor: anchor,
-                      range: range,
-                      endLabels: size.width >= 560,
-                    ),
+                      const SizedBox(height: 4),
+                      for (final (color, label, v) in rows)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            children: [
+                              Container(width: 8, height: 2, color: color),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(label, style: sans(12, p.muted)),
+                              ),
+                              Text(
+                                '${v.toStringAsFixed(1)}%',
+                                style: sans(
+                                  12.5,
+                                  p.ink,
+                                  weight: FontWeight.w600,
+                                  tabular: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                Positioned.fill(child: GlassTooltipLayer(tip: tip)),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
   }
 }
 
-Color _rangeColor(WebPalette p, double change) {
-  if (change.abs() < 1e-9) return p.muted;
-  return change > 0 ? p.good : p.bad;
-}
-
-class _HistoryRangeTipLayout extends SingleChildLayoutDelegate {
-  const _HistoryRangeTipLayout({
-    required this.plot,
-    required this.first,
-    required this.last,
-  });
-
-  final Rect plot;
-  final Offset first;
-  final Offset last;
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(maxWidth: math.min(constraints.maxWidth, 176.0));
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    const gap = 10.0;
-    final maxX = math.max(0.0, size.width - childSize.width);
-    final maxY = math.max(plot.top, plot.bottom - childSize.height);
-    final center = ((first.dx + last.dx - childSize.width) / 2).clamp(
-      0.0,
-      maxX,
-    );
-    final after = last.dx + gap;
-    final before = first.dx - gap - childSize.width;
-    final xs = [
-      if (after <= maxX) after,
-      if (before >= 0) before,
-      center,
-      0.0,
-      maxX,
-    ];
-    final ys = [
-      plot.top,
-      maxY,
-      for (final point in [first, last]) ...[
-        (point.dy - gap - childSize.height).clamp(plot.top, maxY),
-        (point.dy + gap).clamp(plot.top, maxY),
-      ],
-    ];
-    for (final x in xs) {
-      for (final y in ys) {
-        final rect = (Offset(x, y) & childSize).inflate(8);
-        if (!rect.contains(first) && !rect.contains(last)) return Offset(x, y);
-      }
-    }
-    return Offset(center, plot.top);
-  }
-
-  @override
-  bool shouldRelayout(_HistoryRangeTipLayout oldDelegate) =>
-      oldDelegate.plot != plot ||
-      oldDelegate.first != first ||
-      oldDelegate.last != last;
-}
-
-class _HistoryRangeTip extends StatelessWidget {
-  const _HistoryRangeTip({required this.first, required this.last});
-
-  final ProjPoint first;
-  final ProjPoint last;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final change = last.pct - first.pct;
-    final magnitude = change.abs();
-    final amount = magnitude < 1e-9
-        ? 'No change'
-        : '${change > 0 ? '+' : '−'}${magnitude < .01 ? '<0.01' : NumberFormat('0.##').format(magnitude)}%';
-    final date = DateFormat(
-      first.day.year == last.day.year ? 'd MMM' : 'd MMM yyyy',
-    );
-    return GlassTooltipSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            amount,
-            style: sans(15, _rangeColor(p, change), weight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${date.format(first.day)} – ${date.format(last.day)}',
-            style: sans(11.5, p.muted),
-          ),
-          Text(
-            '${formatPercent(first.pct)} → ${formatPercent(last.pct)}',
-            style: sans(12, p.ink, tabular: true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ProjectionPainter extends CustomPainter {
   final Projection projection;
-  final _Geometry geometry;
+  final AttendanceChartGeometry geometry;
   final List<Color> colors;
   final WebPalette palette;
   final DateTime? hover;
-  final DateTime? anchor;
-  final _HistoryRange? range;
+  final HistorySelection selection;
   final bool endLabels;
 
   _ProjectionPainter({
@@ -1500,8 +1160,7 @@ class _ProjectionPainter extends CustomPainter {
     required this.colors,
     required this.palette,
     required this.hover,
-    required this.anchor,
-    required this.range,
+    required this.selection,
     required this.endLabels,
   });
 
@@ -1526,15 +1185,6 @@ class _ProjectionPainter extends CustomPainter {
         canvas.drawPath(m.extractPath(d, math.min(d + 5, m.length)), paint);
       }
     }
-  }
-
-  Path _path(List<ProjPoint> pts) {
-    final g = geometry;
-    final path = Path()..moveTo(g.x(pts.first.day), g.y(pts.first.pct));
-    for (final pt in pts.skip(1)) {
-      path.lineTo(g.x(pt.day), g.y(pt.pct));
-    }
-    return path;
   }
 
   @override
@@ -1627,44 +1277,15 @@ class _ProjectionPainter extends CustomPainter {
     canvas.clipRect(
       Rect.fromLTRB(plot.left, plot.top - 2, size.width, plot.bottom),
     );
-    final selected = range;
-    List<ProjPoint>? interval;
-    Color? intervalColor;
-    if (selected != null) {
-      interval = pr.history.sublist(selected.first, selected.last + 1);
-      final left = g.x(interval.first.day);
-      final right = g.x(interval.last.day);
-      final color = _rangeColor(p, interval.last.pct - interval.first.pct);
-      intervalColor = color;
-      canvas.drawPath(
-        _path(interval)
-          ..lineTo(right, plot.bottom)
-          ..lineTo(left, plot.bottom)
-          ..close(),
-        Paint()
-          ..shader =
-              LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  color.withValues(alpha: 0.32),
-                  color.withValues(alpha: 0.03),
-                ],
-              ).createShader(
-                Rect.fromLTRB(
-                  left,
-                  math.min(
-                    plot.bottom - 1,
-                    interval.map((pt) => g.y(pt.pct)).reduce(math.min),
-                  ),
-                  right,
-                  plot.bottom,
-                ),
-              ),
-      );
-    }
+    final highlight = HistoryRangeHighlight(
+      history: pr.history,
+      selection: selection,
+      geometry: g,
+      palette: p,
+    );
+    highlight.paintFill(canvas);
     canvas.drawPath(
-      _path(pr.history),
+      g.line(pr.history),
       Paint()
         ..color = p.ink
         ..style = PaintingStyle.stroke
@@ -1676,7 +1297,7 @@ class _ProjectionPainter extends CustomPainter {
       if (l.points.length < 2) continue;
       _dashed(
         canvas,
-        _path(l.points),
+        g.line(l.points),
         Paint()
           ..color = colors[i]
           ..style = PaintingStyle.stroke
@@ -1684,22 +1305,7 @@ class _ProjectionPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
-    if (interval != null && intervalColor != null) {
-      final guide = Paint()..color = intervalColor.withValues(alpha: .33);
-      for (final point in [interval.first, interval.last]) {
-        final x = g.x(point.day);
-        canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), guide);
-      }
-      canvas.drawPath(
-        _path(interval),
-        Paint()
-          ..color = intervalColor
-          ..style = PaintingStyle.stroke
-          ..strokeJoin = StrokeJoin.round
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 2.5,
-      );
-    }
+    highlight.paintStroke(canvas);
     canvas.restore();
 
     void dot(Offset o, Color c) {
@@ -1708,23 +1314,7 @@ class _ProjectionPainter extends CustomPainter {
     }
 
     dot(Offset(fx, g.y(pr.pct)), p.ink);
-    if (interval != null && intervalColor != null) {
-      for (final point in [interval.first, interval.last]) {
-        dot(Offset(g.x(point.day), g.y(point.pct)), intervalColor);
-      }
-    } else if (anchor != null) {
-      for (final point in pr.history) {
-        if (point.day != anchor) continue;
-        final x = g.x(point.day);
-        canvas.drawLine(
-          Offset(x, plot.top),
-          Offset(x, plot.bottom),
-          Paint()..color = p.accent.withValues(alpha: 0.35),
-        );
-        dot(Offset(x, g.y(point.pct)), p.accent);
-        break;
-      }
-    }
+    highlight.paintMarkers(canvas);
 
     // End labels; when they crowd, push apart and draw a short leader.
     if (endLabels && pr.left > 0) {
@@ -1788,8 +1378,7 @@ class _ProjectionPainter extends CustomPainter {
   bool shouldRepaint(_ProjectionPainter old) =>
       old.projection != projection ||
       old.hover != hover ||
-      old.anchor != anchor ||
-      old.range != range ||
+      old.selection != selection ||
       old.palette.dark != palette.dark ||
       old.geometry.plot != geometry.plot ||
       old.endLabels != endLabels;

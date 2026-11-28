@@ -231,38 +231,50 @@ class WebScreenHeading extends StatelessWidget {
     required this.title,
     required this.description,
     this.action,
+    this.actionBesideTitle = false,
   });
 
   final String title;
   final String description;
   final Widget? action;
+  final bool actionBesideTitle;
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final narrow = webNarrow(context);
+    final titleText = Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: display(
+          narrow ? 31 : 42,
+          p.ink,
+          weight: FontWeight.w700,
+          spacing: -1.1,
+          height: 1.1,
+        ),
+      ),
+    );
+    final trailing = action;
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            title,
-            style: display(
-              narrow ? 31 : 42,
-              p.ink,
-              weight: FontWeight.w700,
-              spacing: -1.1,
-              height: 1.1,
-            ),
-          ),
-        ),
+        if (trailing != null && actionBesideTitle)
+          Row(
+            children: [
+              Expanded(child: titleText),
+              const SizedBox(width: 12),
+              trailing,
+            ],
+          )
+        else
+          titleText,
         const SizedBox(height: 8),
         Text(description, style: sans(14, p.muted, height: 1.5)),
       ],
     );
-    final trailing = action;
-    if (trailing == null) return heading;
+    if (trailing == null || actionBesideTitle) return heading;
     return LayoutBuilder(
       builder: (context, bounds) {
         if (bounds.maxWidth < 480) {

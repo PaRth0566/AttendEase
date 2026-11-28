@@ -1,7 +1,9 @@
 // The web dashboard's "What stands out", "Term at a glance" and "Each subject
 // over time" sections.
 import 'package:attend_ease/models/subject.dart';
+import 'package:attend_ease/screens/web/web_history_chart.dart';
 import 'package:attend_ease/screens/web/web_insights.dart';
+import 'package:attend_ease/screens/web/web_palette.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -193,6 +195,71 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Monday 17 Aug'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    Future<Offset Function(int)> pumpSubjectChart(
+      WidgetTester tester,
+      Size size,
+    ) async {
+      final report = _report().copyWith(
+        lectures: const [
+          WebLecture(date: '2026-08-17', subjectId: 3, time: '', status: 'A'),
+          WebLecture(date: '2026-08-18', subjectId: 3, time: '', status: 'P'),
+          WebLecture(date: '2026-08-19', subjectId: 3, time: '', status: 'A'),
+        ],
+      );
+      await pump(
+        tester,
+        WebSubjectTrend(report: report, subjectId: 3, target: 75),
+        size: size,
+      );
+      final finder = find.byType(WebHistoryChart);
+      final chart = tester.widget<WebHistoryChart>(finder);
+      final origin = tester.getTopLeft(finder);
+      return (index) => origin + chart.geometry.point(chart.history[index]);
+    }
+
+    testWidgets('subject chart compares both directions on desktop', (
+      tester,
+    ) async {
+      final point = await pumpSubjectChart(tester, const Size(1100, 900));
+      await tester.tapAt(point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Running'), findsOneWidget);
+
+      await tester.dragFrom(point(0), point(1) - point(0));
+      await tester.pumpAndSettle();
+      final gain = tester.widget<Text>(find.text('+50%'));
+      expect(gain.style!.color, const WebPalette(Brightness.light).good);
+      expect(find.text('0% → 50%'), findsOneWidget);
+
+      await tester.dragFrom(point(2), point(1) - point(2));
+      await tester.pumpAndSettle();
+      final loss = tester.widget<Text>(find.text('−16.67%'));
+      expect(loss.style!.color, const WebPalette(Brightness.light).bad);
+      expect(find.text('18 Aug – 19 Aug'), findsOneWidget);
+      await tester.tapAt(point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('−16.67%'), findsNothing);
+    });
+
+    testWidgets('two phone taps compare and clear a subject range', (
+      tester,
+    ) async {
+      final point = await pumpSubjectChart(tester, const Size(320, 740));
+      expect(find.text('Tap two points to compare dates.'), findsOneWidget);
+      await tester.tapAt(point(2));
+      await tester.pumpAndSettle();
+      expect(find.text('−16.67%'), findsNothing);
+      await tester.tapAt(point(1));
+      await tester.pumpAndSettle();
+      expect(find.text('−16.67%'), findsOneWidget);
+      expect(find.text('50% → 33.3%'), findsOneWidget);
+
+      await tester.tapAt(point(2));
+      await tester.pumpAndSettle();
+      expect(find.text('−16.67%'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

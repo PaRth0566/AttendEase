@@ -6,7 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
-import 'web_projection.dart';
+import 'web_history_chart.dart';
+import 'web_projection.dart' show WebToneIcon, termEndFor;
 import 'web_ui.dart';
 
 // ── Shared ──────────────────────────────────────────────────────────────────
@@ -1065,25 +1066,39 @@ class WebSubjectTrend extends StatelessWidget {
         style: sans(13, p.muted),
       );
     }
-    return SizedBox(
-      height: 104,
-      child: _MiniTrend(
-        name: report.subjectName(subjectId),
-        points: points,
-        target: target,
-        from: first,
-        to: last,
-      ),
+    final narrow = webNarrow(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          narrow
+              ? 'Tap two points to compare dates.'
+              : 'Drag across the line to compare dates. Click to clear.',
+          style: sans(12, p.muted, height: 1.4),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: narrow ? 136 : 126,
+          child: _MiniTrend(
+            name: report.subjectName(subjectId),
+            points: points,
+            target: target,
+            from: first,
+            to: last,
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _MiniTrend extends StatefulWidget {
+class _MiniTrend extends StatelessWidget {
   final String name;
   final List<ProjPoint> points;
   final double target;
   final DateTime from;
   final DateTime to;
+
   const _MiniTrend({
     required this.name,
     required this.points,
@@ -1093,134 +1108,52 @@ class _MiniTrend extends StatefulWidget {
   });
 
   @override
-  State<_MiniTrend> createState() => _MiniTrendState();
-}
-
-class _MiniTrendState extends State<_MiniTrend> {
-  int? _hover;
-  Timer? _dismissTimer;
-
-  @override
-  void dispose() {
-    _dismissTimer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleDismiss() {
-    _dismissTimer?.cancel();
-    _dismissTimer = Timer(const Duration(milliseconds: 2800), () {
-      if (mounted && _hover != null) {
-        setState(() => _hover = null);
-      }
-    });
-  }
-
-  void _cancelDismiss() {
-    _dismissTimer?.cancel();
-  }
-
-  void _clearHover() {
-    _dismissTimer?.cancel();
-    if (_hover != null) setState(() => _hover = null);
-  }
-
-  static const _l = 28.0, _r = 6.0, _t = 8.0, _b = 18.0;
-
-  double _x(DateTime d, double w) {
-    final span = widget.to.difference(widget.from).inMinutes;
-    if (span <= 0) return _l;
-    return _l + (w - _l - _r) * d.difference(widget.from).inMinutes / span;
-  }
-
-  void _update(Offset o, double w) {
-    var best = 0;
-    var bestD = double.infinity;
-    for (var i = 0; i < widget.points.length; i++) {
-      final dx = (_x(widget.points[i].day, w) - o.dx).abs();
-      if (dx < bestD) {
-        bestD = dx;
-        best = i;
-      }
-    }
-    if (best != _hover) setState(() => _hover = best);
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final low = target < 40 || points.any((point) => point.pct < 40)
+        ? 0.0
+        : 40.0;
     return LayoutBuilder(
-      builder: (context, c) {
-        final w = c.maxWidth;
-        final h = _hover;
-        return MouseRegion(
-          onHover: (e) {
-            _cancelDismiss();
-            _update(e.localPosition, w);
-          },
-          onExit: (_) => _clearHover(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (e) {
-              final prev = _hover;
-              _update(e.localPosition, w);
-              if (_hover == prev) {
-                _clearHover();
-              } else {
-                _scheduleDismiss();
-              }
-            },
-            onPanDown: (e) {
-              _cancelDismiss();
-              _update(e.localPosition, w);
-            },
-            onPanUpdate: (e) {
-              _cancelDismiss();
-              _update(e.localPosition, w);
-            },
-            onPanEnd: (_) => _scheduleDismiss(),
-            onPanCancel: () => _scheduleDismiss(),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _MiniPainter(
-                      points: widget.points,
-                      target: widget.target,
-                      x: (d) => _x(d, w),
-                      palette: p,
-                      hover: h,
-                      from: widget.from,
-                      to: widget.to,
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: GlassTooltipLayer(
-                    tip: h == null ? null : Positioned(
-                      left: (_x(widget.points[h].day, w) + 10 + 190 <= w
-                              ? _x(widget.points[h].day, w) + 10
-                              : _x(widget.points[h].day, w) - 200)
-                          .clamp(0.0, math.max(0.0, w - 190)),
-                      top: -6,
-                      child: _Tip(
-                        title:
-                            '${widget.name} · ${DateFormat('d MMM').format(widget.points[h].day)}',
-                        rows: [
-                          (
-                            'Running',
-                            '${widget.points[h].pct.toStringAsFixed(1)}%',
-                          ),
-                          ('Target', formatPercent(widget.target)),
-                        ],
-                        onDismiss: _clearHover,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      builder: (context, bounds) {
+        final w = bounds.maxWidth;
+        final g = AttendanceChartGeometry(
+          Rect.fromLTRB(28, 8, w - 6, bounds.maxHeight - 18),
+          from,
+          to,
+          low,
+          100,
+        );
+        return WebHistoryChart(
+          history: points,
+          geometry: g,
+          chart: (hover, selection) => _MiniPainter(
+            points: points,
+            target: target,
+            geometry: g,
+            palette: p,
+            hover: hover,
+            selection: selection,
           ),
+          hoverTip: (day, dismiss) {
+            final point = points.firstWhere((point) => point.day == day);
+            final x = g.x(day);
+            const tipWidth = 190.0;
+            return Positioned(
+              left: (x + 10 + tipWidth <= w ? x + 10 : x - 10 - tipWidth).clamp(
+                0.0,
+                math.max(0.0, w - tipWidth),
+              ),
+              top: g.plot.top,
+              child: _Tip(
+                title: '$name · ${DateFormat('d MMM').format(day)}',
+                rows: [
+                  ('Running', '${point.pct.toStringAsFixed(1)}%'),
+                  ('Target', formatPercent(target)),
+                ],
+                onDismiss: dismiss,
+              ),
+            );
+          },
         );
       },
     );
@@ -1230,66 +1163,81 @@ class _MiniTrendState extends State<_MiniTrend> {
 class _MiniPainter extends CustomPainter {
   final List<ProjPoint> points;
   final double target;
-  final double Function(DateTime) x;
+  final AttendanceChartGeometry geometry;
   final WebPalette palette;
-  final int? hover;
-  final DateTime from;
-  final DateTime to;
+  final DateTime? hover;
+  final HistorySelection selection;
 
   _MiniPainter({
     required this.points,
     required this.target,
-    required this.x,
+    required this.geometry,
     required this.palette,
     required this.hover,
-    required this.from,
-    required this.to,
+    required this.selection,
   });
-
-  static const _lo = 40.0, _hi = 100.0;
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = palette;
-    const t = _MiniTrendState._t, b = _MiniTrendState._b;
-    const l = _MiniTrendState._l, r = _MiniTrendState._r;
-    final ih = size.height - t - b;
-    double y(double v) => t + ih * (1 - (v.clamp(_lo, _hi) - _lo) / (_hi - _lo));
-
+    final g = geometry;
+    final plot = g.plot;
     final rule = Paint()
       ..color = p.rule
       ..strokeWidth = 1;
-    for (final v in const [40.0, 70.0, 100.0]) {
-      canvas.drawLine(Offset(l, y(v)), Offset(size.width - r, y(v)), rule);
-      final tp = _label(v.toStringAsFixed(0), p.faint);
-      tp.paint(canvas, Offset(l - 5 - tp.width, y(v) - tp.height / 2));
+    final ticks = g.lo == 0
+        ? const [0.0, 25.0, 50.0, 75.0, 100.0]
+        : const [40.0, 70.0, 100.0];
+    for (final value in ticks) {
+      final y = g.y(value);
+      canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), rule);
+      final label = _label(value.toStringAsFixed(0), p.faint);
+      label.paint(
+        canvas,
+        Offset(plot.left - 5 - label.width, y - label.height / 2),
+      );
     }
-    // Month starts.
-    for (var m = DateTime(from.year, from.month + 1);
-        !m.isAfter(to);
-        m = DateTime(m.year, m.month + 1)) {
-      final tp = _label(DateFormat('MMM').format(m), p.faint);
-      tp.paint(canvas, Offset(x(m) - tp.width / 2, size.height - b + 5));
+
+    // Month starts share the term's time axis across subjects.
+    var lastRight = -double.infinity;
+    for (
+      var month = DateTime(g.start.year, g.start.month + 1);
+      !month.isAfter(g.end);
+      month = DateTime(month.year, month.month + 1)
+    ) {
+      final label = _label(DateFormat('MMM').format(month), p.faint);
+      final left = math.min(
+        g.x(month) - label.width / 2,
+        size.width - label.width,
+      );
+      if (left <= lastRight + 8) continue;
+      label.paint(canvas, Offset(left, plot.bottom + 5));
+      lastRight = left + label.width;
     }
+
+    final highlight = HistoryRangeHighlight(
+      history: points,
+      selection: selection,
+      geometry: g,
+      palette: p,
+    );
+    highlight.paintFill(canvas);
+
     // Target: short dashes, as on the main chart.
-    final ty = y(target);
+    final ty = g.y(target);
     final dash = Paint()
       ..color = p.bad
       ..strokeWidth = 1;
-    for (var dx = l; dx < size.width - r; dx += 7) {
+    for (var x = plot.left; x < plot.right; x += 7) {
       canvas.drawLine(
-        Offset(dx, ty),
-        Offset(math.min(dx + 3.5, size.width - r), ty),
+        Offset(x, ty),
+        Offset(math.min(x + 3.5, plot.right), ty),
         dash,
       );
     }
 
-    final path = Path()..moveTo(x(points.first.day), y(points.first.pct));
-    for (final pt in points.skip(1)) {
-      path.lineTo(x(pt.day), y(pt.pct));
-    }
     canvas.drawPath(
-      path,
+      g.line(points),
       Paint()
         ..color = p.series1
         ..style = PaintingStyle.stroke
@@ -1297,32 +1245,33 @@ class _MiniPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
+    highlight.paintStroke(canvas);
 
-    void dot(ProjPoint pt) {
-      final o = Offset(x(pt.day), y(pt.pct));
-      canvas.drawCircle(o, 5.5, Paint()..color = p.paper);
-      canvas.drawCircle(o, 3.5, Paint()..color = p.series1);
-    }
-
-    final h = hover;
-    if (h != null) {
+    final hovered = hover;
+    final point = hovered == null
+        ? points.last
+        : points.firstWhere((point) => point.day == hovered);
+    final offset = g.point(point);
+    if (hovered != null) {
       canvas.drawLine(
-        Offset(x(points[h].day), t),
-        Offset(x(points[h].day), size.height - b),
+        Offset(offset.dx, plot.top),
+        Offset(offset.dx, plot.bottom),
         Paint()
           ..color = p.faint
           ..strokeWidth = 1,
       );
-      dot(points[h]);
-    } else {
-      dot(points.last);
     }
+    canvas.drawCircle(offset, 5.5, Paint()..color = p.paper);
+    canvas.drawCircle(offset, 3.5, Paint()..color = p.series1);
+    highlight.paintMarkers(canvas);
   }
 
   @override
   bool shouldRepaint(_MiniPainter old) =>
       old.points != points ||
       old.hover != hover ||
+      old.selection != selection ||
       old.target != target ||
+      old.geometry.plot != geometry.plot ||
       old.palette.dark != palette.dark;
 }

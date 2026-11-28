@@ -39,7 +39,9 @@ const _whatsAppLogo =
     ' 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z"/></svg>';
 
 class WebWhatsAppShareButton extends StatelessWidget {
-  const WebWhatsAppShareButton({super.key});
+  const WebWhatsAppShareButton({super.key, this.compact = false});
+
+  final bool compact;
 
   Future<void> _share(BuildContext context) async {
     final platform = defaultTargetPlatform;
@@ -64,18 +66,25 @@ class WebWhatsAppShareButton extends StatelessWidget {
         foregroundColor: ink,
         overlayColor: ink,
         minimumSize: const Size(0, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 16,
+          vertical: 10,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         textStyle: sans(13.5, ink, weight: FontWeight.w700),
       ),
       icon: SvgPicture.string(
         _whatsAppLogo,
-        width: 19,
-        height: 19,
+        width: compact ? 17 : 19,
+        height: compact ? 17 : 19,
         colorFilter: const ColorFilter.mode(ink, BlendMode.srcIn),
         excludeFromSemantics: true,
       ),
-      label: const Text('Share on WhatsApp', textAlign: TextAlign.center),
+      label: Text(
+        compact ? 'Share' : 'Share on WhatsApp',
+        semanticsLabel: 'Share on WhatsApp',
+        textAlign: TextAlign.center,
+      ),
     );
   }
 }

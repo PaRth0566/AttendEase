@@ -34,11 +34,12 @@ class WebProfilePage extends StatelessWidget {
         return WebPageScaffold(
           maxWidth: 980,
           children: [
-            const WebScreenHeading(
+            WebScreenHeading(
               title: 'Profile',
               description:
                   'Manage your report, attendance targets, and browser data.',
-              action: WebWhatsAppShareButton(),
+              action: WebWhatsAppShareButton(compact: narrow),
+              actionBesideTitle: narrow,
             ),
             SizedBox(height: narrow ? 18 : 26),
             WebPanel(

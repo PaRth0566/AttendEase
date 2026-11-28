@@ -332,22 +332,19 @@ class _Headline extends StatelessWidget {
     };
     final title = Text(
       'Attendance overview',
-      style: display(21, p.ink, weight: FontWeight.w700),
+      style: display(narrow ? 18 : 21, p.ink, weight: FontWeight.w700),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (desktop)
-          Row(
-            children: [
-              Expanded(child: title),
-              const SizedBox(width: 12),
-              const WebWhatsAppShareButton(),
-            ],
-          )
-        else
-          title,
+        Row(
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: 12),
+            WebWhatsAppShareButton(compact: !desktop),
+          ],
+        ),
         if (meta.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(meta, style: sans(12.5, p.muted, height: 1.5)),
@@ -374,10 +371,6 @@ class _Headline extends StatelessWidget {
           style: sans(13, p.muted, height: 1.5)),
         if (!r.isJunior && r.subjects.isNotEmpty)
           Text('$onTrack of ${r.subjects.length} subjects on target', style: sans(13, p.muted, height: 1.5)),
-        if (!desktop) ...[
-          const SizedBox(height: 14),
-          const WebWhatsAppShareButton(),
-        ],
       ],
     );
   }
