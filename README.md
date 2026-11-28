@@ -1,31 +1,178 @@
-# AttendEase
+<div align="center">
+  <h1>AttendEase</h1>
+  <img src="assets/icon/app_icon2.png" alt="Attend Ease Logo" width="120" height="120" /><br /><br />
+<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" width="315" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app/web/home"><img src="https://img.shields.io/badge/Open_it_on-Web_App-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open it on Web App" width="298" height="40" hspace="8" vspace="4" /></a><br><br>
+<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.2-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.2" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Dart-3.10.7%2B-40C4FF?labelColor=333333&logo=dart&logoColor=40C4FF" alt="Dart 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
+</div>
 
-Can you miss Friday's lectures and still meet your attendance targets? AttendEase helps SVKM students work that out from their SAP attendance report, subject by subject. It supports Degree College and Junior College (FYJC and SYJC).
+---
+### 📖 Description
 
-[Open the web planner](https://attendease-cbc6f.web.app/web/home) · [Get the Android app](https://play.google.com/store/apps/details?id=com.parthm.attendease)
+<img src="assets/All%208%20screens/feature%20banner.png" alt="AttendEase feature banner" width="100%" />
 
-![Android dashboard, subject reports and attendance calendar](assets/All%208%20screens/all_screens.png)
+**AttendEase** helps SVKM students answer *can I skip this lecture and still meet my attendance targets?* Import a detailed SAP attendance PDF to see your overall and subject attendance, look back at individual lectures, and plan what to attend next. AttendEase supports Degree College and Junior College (FYJC and SYJC).
 
-## On the web
+The Android app tracks attendance and fetches reports directly from SAP. The browser planner works with a detailed SAP PDF and opens without an account.
 
-Open a detailed SAP attendance PDF to see your attendance and plan a day off. The lecture budget shows how many of the next 10 or 20 classes you need to attend, with a subject breakdown. Edit the detected timetable to account for schedule changes.
+> [!IMPORTANT]
+> Verify your attendance against official college records before acting on a projection. Forecasts use your report, attendance targets, and weekly timetable.
 
-SAP reports are read and saved in your browser without an account. For other formats, signed-in users can opt into server analysis, which returns subject totals. Replacing the report also replaces your local edits.
+---
 
-## On Android
+### 📸 Screenshots
 
-Mark lectures as you go, export a subject report, or fetch attendance directly from SAP. The app can refresh your current semester when you open it. From **Profile → Active Semester**, switch to an older semester to fetch its report, or fetch all missing past semesters together. Portal credentials stay on your phone.
+<div align="center">
+  <a href="assets/All%208%20screens/all_screens.png"><img src="assets/All%208%20screens/all_screens.png" alt="Dashboard, PDF sync, calendar, profile and reports screens" width="100%" /></a>
+  <p align="center">
+  <sub>
+    <i>Dashboard · Smart Bunk Calculator · 1-Tap PDF Sync · Detailed Subject Insights</i><br />
+    <i>Visual Monthly Calendar · Flexible Attendance Analytics · 1-Tap PDF Export &amp; Share · Profile &amp; Settings Hub</i>
+    <br /><br />
+    Tap the strip to open it full size.
+  </sub>
+</p>
+</div>
 
-## Run locally
+---
 
-Use Flutter with Dart 3.10.7 or a later 3.x release. On a fresh checkout, install the Firebase and FlutterFire CLIs and configure your own Firebase project for Android and Web. Enable Email/Password and Google sign-in and Cloud Firestore for account features.
+### ✨ Features
 
-```sh
+#### 📥 Getting your data in
+
+- **On-device PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
+- **Semester-based SAP fetch on Android** downloads the current semester’s report. Switch semesters under **Profile → Active Semester** to fetch a past report, or choose **Fetch all missing semesters** to retrieve them together.
+- **Optional Android auto-refresh** fetches the current semester when you open the app and SAP downloads are available. If you opt in, your portal login is stored in your phone’s encrypted keystore.
+- **Android re-import and manual setup** let you refresh an existing report, or add subjects and a timetable yourself. The app asks before replacing data when a report belongs to a different student or course.
+
+#### 📊 Making sense of it
+
+- **Degree and Junior College rules** handle configurable subject targets for Degree College and a fixed 75% overall target for FYJC and SYJC.
+- **Skip and recovery estimates** show how many classes you can miss, how many you need to attend, and which days can be taken off together. See [Attendance Calculation & Skip Logic](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md).
+- **Calendar and subject reports** show lecture-by-lecture history. On Android you can mark attendance, edit records, and export or share PDF reports.
+- **Interactive web landing page** previews the day-off planner, term-end graph, attendance grid, and lecture budget using a sample report.
+- **Web day-off planner and lecture budget** let you try missing specific classes, save the plan to Calendar, and see how many of the next 10 or 20 lectures you need to attend overall and by subject.
+- **Web projections and attendance grid** compare term-end scenarios and show how much of each day you attended. Edit the detected timetable or set the term end date to refine the forecast.
+
+#### 🔐 Platform & privacy
+
+- **Browser storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. **Open my dashboard** restores them. Replacing the report replaces its saved edits.
+- **Optional web analysis** is available to signed-in users for other PDF formats. The browser sends the PDF to the analysis service only after consent. This returns subject totals. The calendar and timetable-based insights use detailed SAP reports.
+- **Android account and Play features** include optional Firebase cloud backup, in-app updates for Google Play installs, and an interactive feature tour.
+
+#### 🎨 Look and feel
+
+- **Android** uses liquid glass navigation, swipeable tabs, and expanding page transitions.
+- **Web** uses a single light/dark toggle, responsive layouts, consistent AttendEase branding, and animated frosted glass tooltips for controls and charts.
+
+---
+
+### 🛠 Requirements
+
+- **Flutter SDK** with Dart `^3.10.7`, as declared in [pubspec.yaml](pubspec.yaml).
+- **Android SDK** for Android development or **Chrome** for the web preview.
+- **Firebase project** for generated Android and web configuration. Enable Email/Password and Google sign-in and Cloud Firestore to use account features.
+- **Node.js 22.13+** for the optional Gemini analysis backend.
+
+---
+
+### 🚀 Getting Started
+
+Clone the repository and install dependencies.
+
+```bash
+git clone https://github.com/PaRth0566/AttendEase.git
+cd AttendEase
 flutter pub get
-flutterfire configure
-flutter run -d chrome
 ```
 
-For Android, select your device with `flutter run -d <device-id>`. Run `flutter test` to check your changes.
+Generate your Firebase configuration for Android and Web. The generated `lib/firebase_options.dart` and `android/app/google-services.json` live outside version control.
 
-[Attendance calculations](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md) · [Optional analysis backend](backend/README.md) · [Release guide](RELEASING.md) · [MIT license](LICENSE)
+```bash
+dart pub global activate flutterfire_cli
+flutterfire configure --platforms=android,web
+```
+
+For Android Google sign-in, register the SHA-1 fingerprints for the builds you use in your Firebase project. For cloud backup, deploy [firestore.rules](firestore.rules) to that project.
+
+```bash
+flutter run -d chrome
+flutter run -d <android-device-id>
+```
+
+The local SAP PDF workflow runs without the analysis backend. See the [backend guide](backend/README.md) for the optional Gemini service and the [release guide](RELEASING.md) for Android and web builds.
+
+---
+
+### 🛠 Tech Stack
+
+<p align="left"><a href="https://flutter.dev/"><img src="https://img.shields.io/badge/Flutter-00CCFF?labelColor=333333&logo=Flutter&logoColor=00CCFF" alt="Flutter" height="30" hspace="4" vspace="3" /></a><a href="https://dart.dev/"><img src="https://img.shields.io/badge/Dart-40C4FF?labelColor=333333&logo=Dart&logoColor=40C4FF" alt="Dart" height="30" hspace="4" vspace="3" /></a><a href="https://ai.google.dev/"><img src="https://img.shields.io/badge/Google_AI_Studio-8E75FF?labelColor=333333&logo=GoogleGemini&logoColor=8E75FF" alt="Google AI Studio" height="30" hspace="4" vspace="3" /></a><a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Firebase-FFCA28?labelColor=333333&logo=Firebase&logoColor=FFCA28" alt="Firebase" height="30" hspace="4" vspace="3" /></a><br /><a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-339933?labelColor=333333&logo=nodedotjs&logoColor=339933" alt="Node.js" height="30" hspace="4" vspace="3" /></a><a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-007FFF?labelColor=333333&logo=SQLite&logoColor=007FFF" alt="SQLite" height="30" hspace="4" vspace="3" /></a><a href="https://render.com/"><img src="https://img.shields.io/badge/Render-7B2BF9?labelColor=333333&logo=render&logoColor=7B2BF9" alt="Render" height="30" hspace="4" vspace="3" /></a></p>
+
+**Key packages**
+
+| Package | Role |
+| :--- | :--- |
+| `syncfusion_flutter_pdf` | On-device PDF parsing |
+| `pdf` · `share_plus` | Report generation and sharing |
+| `sqflite` · `..._ffi_web` | App database |
+| `shared_preferences` | Browser report storage and app preferences |
+| `firebase_auth` · `google_sign_in` | Authentication |
+| `cloud_firestore` | Cloud backup and restore |
+| `go_router` | Routing with redirect guards |
+| `liquid_glass_widgets` | Glass nav surfaces (vendored) |
+| `in_app_update` · `in_app_review` | Play in-app updates and rating prompt |
+| `package_info_plus` · `http` | Version display, backend upload |
+| `file_picker` · `url_launcher` | Upload and external links |
+| `connectivity_plus` | Network reachability |
+
+**Backend**: Express 4, `firebase-admin` (ID-token verification), `express-rate-limit`, `multer` (in-memory), `file-type` (magic-byte PDF validation).
+
+> [!NOTE]
+> **Vendored dependency**: `third_party/liquid_glass_widgets/` is a patched copy of `liquid_glass_widgets` 0.18.4, wired in via `dependency_overrides`. Upstream squashes the nav pill *along* its direction of travel — the inverse of squash-and-stretch — which necked the pill to ~0.6× width on a full-width trip so it read as vanishing rather than sliding. The driving constants are literals with no parameter reaching them, so the fix required owning the source. Every edit is tagged `AttendEase patch` and pinned by tests. Read `third_party/liquid_glass_widgets/README.attendease.md` before upgrading.
+
+---
+
+### 📂 Folder Structure
+```text
+AttendEase/
+├── lib/
+│   ├── screens/     # Feature UI (auth, dashboard, calendar, reports…)
+│   ├── widgets/     # Glass buttons, overlays, nav icons
+│   ├── theme/       # Tokens: colors, dimens, motion
+│   ├── services/    # Auth, sync, PDF import/export, Play update
+│   ├── database/    # SQLite helper + DAOs
+│   ├── models/      # Subject, TimetableEntry
+│   ├── utils/       # Skip projections, attendance math
+│   └── router/      # GoRouter config + redirect guards
+├── docs/            # Calculation logic & academic rules documentation
+├── backend/         # Optional Gemini analysis and portal tooling
+├── web/             # Browser shell and legal pages
+├── test/            # Unit and widget tests
+├── third_party/     # Vendored liquid_glass_widgets
+├── firestore.rules  # Security rules
+└── assets/          # Icons, images, static files
+```
+---
+
+### 🧪 Tests
+
+Run the analyzer and test suite before opening a pull request.
+
+```bash
+flutter analyze
+flutter test
+```
+
+The suite covers PDF parsing and semester routing, Degree and Junior College attendance rules, lecture budgets and skip projections, report storage and restore, and responsive web layouts and tooltips.
+
+---
+
+### 🤝 Contributing
+
+Issues and pull requests are welcome. Please run `flutter analyze` and `flutter test` before opening a PR, and keep new colors, spacing, and motion routed through the tokens in `lib/theme/` rather than inlining literals.
+
+Found a bug? The app has a built-in bug reporter under **Profile → Report a Bug**.
+
+---
+### 📄 License
+
+Released under the <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" align="center" /></a>
