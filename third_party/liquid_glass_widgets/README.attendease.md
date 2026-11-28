@@ -9,6 +9,9 @@ Only `lib/`, `shaders/`, `pubspec.yaml`, `analysis_options.yaml` and the licence
 and changelog are vendored — the upstream `example/`, `scripts/` and
 `test_clip.dart` are not needed to build against it.
 
+The unreferenced internal `MultiShaderBuilder` and the generated
+`new_scene_sdf.txt` are omitted. The shader sources and SDF generator are kept.
+
 ## The patch
 
 The nav bar's selection pill deformed the wrong way while travelling.

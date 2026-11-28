@@ -1,0 +1,25 @@
+:root {
+  color-scheme: light;
+  --page: #f7f6f2;
+  --surface: #ffffff;
+  --sunken: #ecece7;
+  --line: #dadbd4;
+  --strong: #aaada5;
+  --ink: #20231f;
+  --muted: #545952;
+  --accent: #254ccd;
+  --danger: #ab352d;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --page: #15171b;
+  --surface: #202328;
+  --sunken: #2a2d34;
+  --line: #393d45;
+  --strong: #5b606b;
+  --ink: #f3f2ee;
+  --muted: #b6b9c1;
+  --accent: #a2b6ff;
+  --danger: #ffa198;
+}

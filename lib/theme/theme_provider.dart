@@ -27,7 +27,7 @@ class ThemeProvider extends ChangeNotifier {
   }
 
   /// Switch between system / light / dark and persist the choice.
-  void setThemeMode(ThemeMode mode) async {
+  Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
     notifyListeners();
 

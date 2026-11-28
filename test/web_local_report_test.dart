@@ -8,12 +8,18 @@ import 'package:attend_ease/models/subject.dart';
 import 'package:attend_ease/router/web_routes.dart';
 import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
+import 'package:attend_ease/screens/web/web_day_planner.dart';
+import 'package:attend_ease/screens/web/web_faq_page.dart';
 import 'package:attend_ease/screens/web/web_home_page.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
+import 'package:attend_ease/screens/web/web_terms_page.dart';
 import 'package:attend_ease/screens/web/web_timetable_page.dart';
+import 'package:attend_ease/screens/web/web_ui.dart'
+    show WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/theme/theme_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,12 +112,12 @@ Future<void> _loadFonts() async {
     inter.addFont(Future.value(ByteData.sublistView(bytes)));
   }
   await inter.load();
-  final poppinsLoader = FontLoader('Poppins');
+  final webFontLoader = FontLoader(kDisplay);
   for (final f in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-    final bytes = File('assets/fonts/Poppins-$f.ttf').readAsBytesSync();
-    poppinsLoader.addFont(Future.value(ByteData.sublistView(bytes)));
+    final bytes = File('assets/fonts/PlusJakartaSans-$f.ttf').readAsBytesSync();
+    webFontLoader.addFont(Future.value(ByteData.sublistView(bytes)));
   }
-  await poppinsLoader.load();
+  await webFontLoader.load();
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   final icons = File(
     '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
@@ -131,18 +137,86 @@ void main() {
     await WebReportStore.instance.clear();
   });
 
+  test('day planner replaces simulations on its date and keeps earlier ones', () {
+    const monday = '2026-11-30';
+    final report = sampleReport().copyWith(
+      customTimetable: const {
+        DateTime.monday: [TimetableSlot(1, '9:20:00 AM'), TimetableSlot(2, '10:20:00 AM')],
+      },
+      lectures: const [
+        WebLecture(date: '2026-11-23', subjectId: 1, time: '', status: 'P'),
+        WebLecture(date: '2026-11-24', subjectId: 1, time: '', status: 'P'),
+        WebLecture(date: '2026-11-25', subjectId: 1, time: '', status: 'A'),
+        WebLecture(date: '2026-11-26', subjectId: 2, time: '', status: 'NU'),
+        WebLecture(date: '2026-11-27', subjectId: 1, time: '', status: 'P', simulated: true),
+        WebLecture(date: monday, subjectId: 1, time: '9:20:00 AM', status: 'P', simulated: true),
+        WebLecture(date: '2026-12-01', subjectId: 1, time: '', status: 'P', simulated: true),
+      ],
+    );
+    final day = DateTime.parse(monday);
+    final first = report.expectedOn(day).first;
+    final plan = evaluateDayPlan(report, day, {first.key});
+    expect(plan.missed, 1);
+    expect(plan.overall.attended, 4);
+    expect(plan.overall.total, 6);
+    expect(plan.subjects.first.label, 'Data Structures');
+    expect(marginLectures(3, 5, 75), -3);
+    expect(evaluateDayPlan(report, day, {}).overall.attended, 5);
+    expect(report.stats[1], {'attended': 5, 'total': 6});
+  });
+
+  test('existing and newly selected light/dark modes survive reload', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('webAppearance', 'clay');
+    await prefs.setString('themeMode', 'dark');
+    final provider = ThemeProvider();
+    addTearDown(provider.dispose);
+    provider.initializeTheme(prefs.getString('themeMode'));
+    expect(provider.themeMode, ThemeMode.dark);
+    await provider.setThemeMode(ThemeMode.light);
+    final restored = ThemeProvider();
+    addTearDown(restored.dispose);
+    restored.initializeTheme(prefs.getString('themeMode'));
+    expect(restored.themeMode, ThemeMode.light);
+  });
+
   group('WebReportStore', () {
     test('persists to local storage and restores', () async {
-      await WebReportStore.instance.save(sampleReport());
+      final store = WebReportStore.instance;
+      final report = sampleReport();
+      expect(await store.save(report), isTrue);
+      final edited = report.lectures.firstWhere((l) => l.status == 'P');
+      await store.setLectureStatus(edited, 'A');
+      await store.setOverallTarget(80);
+      await store.setSubjectTarget(1, 72);
+      final monday = _nextWeekday(DateTime.monday);
+      final termEnd = monday.add(const Duration(days: 21));
+      await store.setTermEnd(termEnd);
+      await store.setTimetable(const {
+        DateTime.monday: [TimetableSlot(1, '9:00 AM'), TimetableSlot(2, '10:00 AM')],
+      });
+      final slots = store.report!.expectedOn(monday);
+      await store.simulate(slots.first, 'P');
+      final nextWeek = store.report!.expectedOn(termEnd);
+      await store.simulate(nextWeek.first, 'P');
+      expect(await store.saveDayPlan(monday, {slots.first.key}), isTrue);
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString('web_report_v1');
       expect(raw, isNotNull);
       expect(jsonDecode(raw!)['studentName'], 'AARAV MEHUL SHAH');
 
-      await WebReportStore.instance.load();
-      final r = WebReportStore.instance.report!;
+      await store.load();
+      final r = store.report!;
       expect(r.subjects, hasLength(5));
-      expect(r.lectures, hasLength(sampleReport().lectures.length));
+      expect(r.lectures, hasLength(report.lectures.length + 3));
+      expect(r.lectures.singleWhere((l) => l.key == edited.key).isEdited, isTrue);
+      expect(r.overallTarget, 80);
+      expect(r.subjects.first.requiredPercent, 72);
+      expect(r.termEndDay, termEnd);
+      expect(r.expectedOn(monday).map((l) => l.key), slots.map((l) => l.key));
+      expect(r.lectures.singleWhere((l) => l.key == slots[0].key).status, 'A');
+      expect(r.lectures.singleWhere((l) => l.key == slots[1].key).status, 'P');
+      expect(r.lectures.singleWhere((l) => l.key == nextWeek.first.key).status, 'P');
     });
 
     test('stats count only P and A, and follow calendar edits', () async {
@@ -254,7 +328,7 @@ void main() {
   group('WebReportImporter', () {
     /// An SVKM-style report: header block, then one row per lecture in the
     /// "<Sr> <Course> <Date> <Start> <End> <Status>" shape the parser anchors on.
-    Future<Uint8List> svkmPdf() async {
+    Future<Uint8List> svkmPdf({String period = 'Semester V'}) async {
       final doc = pw.Document();
       const rows = [
         ('Data Structures', 'Aug 3, 2026', '9:20:00 AM', 'P'),
@@ -268,7 +342,7 @@ void main() {
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text('Attendance Report HARDIK RATHOD Student Name'),
-              pw.Text('Academic Year & Academic Session 2026-2027, Semester V'),
+              pw.Text('Academic Year & Academic Session 2026-2027, $period'),
               pw.Text('Program Name Bachelor of Science (Computer Science)'),
               pw.Text('Attendance Report Duration : From 01.08.2026 to 06.08.2026'),
               for (final (i, r) in rows.indexed)
@@ -280,6 +354,17 @@ void main() {
       return doc.save();
     }
 
+    test('retains the year label from a Junior College report', () async {
+      final report = await WebReportImporter.parseLocally(
+        fileName: 'attendance.pdf',
+        bytes: await svkmPdf(period: 'FYJC'),
+        overallTarget: 75,
+        subjectTarget: 75,
+      );
+      expect(report.isJunior, isTrue);
+      expect(report.periodLabel, 'FYJC');
+    });
+
     test('parses an SVKM report entirely on device', () async {
       final report = await WebReportImporter.parseLocally(
         fileName: 'report.pdf',
@@ -290,6 +375,7 @@ void main() {
       expect(report.source, 'local');
       expect(report.studentName, 'HARDIK RATHOD');
       expect(report.semester, '5');
+      expect(report.periodLabel, 'Semester 5');
       expect(report.overallTarget, 80);
       expect(report.subjects.map((s) => s.name),
           ['Data Structures', 'Operating Systems']);
@@ -361,18 +447,33 @@ void main() {
       expect(find.byType(WebHomePage), findsOneWidget);
     });
 
+    testWidgets('sample timetable updates without creating a report', (tester) async {
+      await pumpAt(tester, '/web/home', size: const Size(320, 700));
+      expect(find.text('82.8%'), findsOneWidget);
+      final networks = find.text('Computer Networks');
+      await tester.ensureVisible(networks);
+      await tester.tap(networks);
+      await tester.pumpAndSettle();
+      expect(find.text('84.5%'), findsOneWidget);
+      expect(find.text('All three subjects meet their 75% target.'), findsOneWidget);
+      expect(WebReportStore.instance.hasReport, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a subject row opens its lectures inline', (tester) async {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard');
       expect(find.textContaining('LECTURES'), findsNothing);
-      // The ledger sits below "What stands out", past the fold at 1000px.
-      // Centre it, clear of the sticky header.
+      final row = find.descendant(
+        of: find.byKey(const ValueKey('web_subject_ledger')),
+        matching: find.text('Computer Networks'),
+      );
       await Scrollable.ensureVisible(
-        tester.element(find.text('Computer Networks').first),
+        tester.element(row),
         alignment: 0.5,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Computer Networks').first);
+      await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.textContaining('LECTURES'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -423,7 +524,9 @@ void main() {
     });
 
     testWidgets('phone: timetable save bar stays on screen', (tester) async {
-      await WebReportStore.instance.save(sampleReport());
+      await WebReportStore.instance.save(sampleReport().copyWith(
+        customTimetable: const {DateTime.monday: [TimetableSlot(1, '9:20:00 AM')]},
+      ));
       await pumpAt(tester, '/web/timetable', size: const Size(390, 844));
       await tester.tap(find.text('Edit timetable'));
       await tester.pumpAndSettle();
@@ -445,6 +548,47 @@ void main() {
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       expect(find.byType(WebProfilePage), findsOneWidget);
+    });
+
+    testWidgets('phone: day planner and projection controls fit at 320px', (tester) async {
+      await WebReportStore.instance.save(sampleReport().copyWith(
+        customTimetable: {
+          for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+            day: const [TimetableSlot(1, '9:20:00 AM'), TimetableSlot(2, '10:20:00 AM')],
+        },
+      ));
+      await pumpAt(tester, '/web/dashboard', size: const Size(320, 700));
+      final missAll = find.descendant(of: find.byType(WebDayPlanner), matching: find.text('Miss all'));
+      await Scrollable.ensureVisible(tester.element(missAll), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(missAll);
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 2 lectures missed'), findsOneWidget);
+      expect(WebReportStore.instance.report!.simulatedCount, 0);
+      final save = find.text('Save to Calendar');
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(WebReportStore.instance.report!.simulatedCount, 2);
+      final missNumber = find.text('Miss a number');
+      await Scrollable.ensureVisible(tester.element(missNumber), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(missNumber);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Open my dashboard loads the restored report', (tester) async {
+      final store = WebReportStore.instance;
+      await store.save(sampleReport());
+      await store.setOverallTarget(83);
+      await store.load();
+      await pumpAt(tester, '/web/home', size: const Size(390, 844));
+      await tester.tap(find.text('Open my dashboard'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+      expect(find.textContaining('83% overall target'), findsOneWidget);
     });
 
     testWidgets('phone: tapping a day opens it in a sheet', (tester) async {
@@ -512,21 +656,32 @@ void main() {
       expect(find.textContaining('Simulation on.'), findsNothing);
     });
 
+    final headerLogo = find.descendant(
+      of: find.byType(WebWordmark),
+      matching: find.byWidgetPredicate((widget) {
+        if (widget is! Image) return false;
+        final image = widget.image;
+        return image is AssetImage &&
+            image.assetName == 'assets/icon/app_icon2.png';
+      }),
+    );
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      for (final size in const [Size(1440, 1000), Size(390, 844)]) {
+      for (final size in const [Size(1440, 1000), Size(768, 900), Size(320, 700)]) {
         final tag = '${mode.name}_${size.width.toInt()}';
 
         testWidgets('home $tag', (tester) async {
 
           await pumpAt(tester, '/web/home', size: size, mode: mode);
           expect(find.byType(WebHomePage), findsOneWidget);
+          expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
         });
 
-        testWidgets('dashboard, calendar, profile $tag', (tester) async {
+        testWidgets('workspace and help pages $tag', (tester) async {
           await WebReportStore.instance.save(sampleReport());
           await pumpAt(tester, '/web/dashboard', size: size, mode: mode);
           expect(find.byType(WebDashboardPage), findsOneWidget);
+          expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
 
           router.go('/web/calendar');
@@ -542,6 +697,18 @@ void main() {
           router.go('/web/profile');
           await tester.pumpAndSettle();
           expect(find.byType(WebProfilePage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          router.go('/web/faq');
+          await tester.pumpAndSettle();
+          expect(find.byType(WebFaqPage), findsOneWidget);
+          expect(headerLogo, findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          router.go('/web/terms');
+          await tester.pumpAndSettle();
+          expect(find.byType(WebTermsPage), findsOneWidget);
+          expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
         });
       }

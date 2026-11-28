@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'pressable.dart';
+import 'app_tooltip.dart';
 
 /// The calendar's selected-day heading: the date, and — when the day is one that
 /// can be marked — the two pills that set every lecture on it Present or Absent.
@@ -121,7 +122,7 @@ class CalendarDayHeader extends StatelessWidget {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return Tooltip(
+    return AppTooltip(
       // The colour and the day below carry the meaning; this is the long form for
       // anyone who wants it, and the hint a screen reader reads out.
       message: tooltip,

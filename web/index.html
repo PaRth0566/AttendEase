@@ -17,6 +17,7 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+    <meta name="theme-color" content="#F7F6F2">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <!-- Without this a mobile browser assumes a ~980px layout viewport and scales
        the whole page down to fit, so the app never actually renders at mobile
@@ -32,14 +33,18 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="AttendEase">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
 
   <title>AttendEase</title>
   <link rel="manifest" href="manifest.json">
 
+  <link rel="stylesheet" href="appearance.css">
+  <script src="appearance.js"></script>
   <style>
     /* Flutter web routes text input through real <input>/<textarea> elements
        overlaid on the canvas. The browser styles those natively, which shows
@@ -81,46 +86,13 @@
       -moz-appearance: textfield !important;
     }
 
-    /* ── First-paint background and loading state ──────────────────────────
-       Warm paper / charcoal grey matching AttendEase design system.
-       Zero blue tones.
-    */
     :root {
-      --bg-color: #F6F4EE;
-      --ink-color: #1B1A17;
-      --muted-color: #68645A;
-      --track-color: #EDEAE2;
-      --thumb-color: #9C968A;
-      --border-color: #DDD8CD;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg-color: #12110F;
-        --ink-color: #EDE9E0;
-        --muted-color: #A7A297;
-        --track-color: #211F1B;
-        --thumb-color: #77736A;
-        --border-color: #2B2925;
-      }
-    }
-
-    html.dark {
-      --bg-color: #12110F;
-      --ink-color: #EDE9E0;
-      --muted-color: #A7A297;
-      --track-color: #211F1B;
-      --thumb-color: #77736A;
-      --border-color: #2B2925;
-    }
-
-    html.light {
-      --bg-color: #F6F4EE;
-      --ink-color: #1B1A17;
-      --muted-color: #68645A;
-      --track-color: #EDEAE2;
-      --thumb-color: #9C968A;
-      --border-color: #DDD8CD;
+      --bg-color: var(--page);
+      --ink-color: var(--ink);
+      --muted-color: var(--muted);
+      --track-color: var(--sunken);
+      --thumb-color: var(--accent);
+      --border-color: var(--line);
     }
 
     html, body {
@@ -224,19 +196,6 @@
       }
     }
   </style>
-  <script>
-    (function() {
-      try {
-        var m = localStorage.getItem('flutter.themeMode') || localStorage.getItem('themeMode');
-        if (m) m = m.replace(/"/g, '');
-        if (m === 'dark' || m === 'ThemeMode.dark') {
-          document.documentElement.classList.add('dark');
-        } else if (m === 'light' || m === 'ThemeMode.light') {
-          document.documentElement.classList.add('light');
-        }
-      } catch(e) {}
-    })();
-  </script>
 </head>
 <body>
   <div id="loading-container">

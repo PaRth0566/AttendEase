@@ -10,6 +10,7 @@ import '../../router/app_router.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/app_buttons.dart';
+import '../../widgets/app_tooltip.dart';
 
 class TimetableSetupScreen extends StatefulWidget {
   final bool isEditMode;
@@ -490,7 +491,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: IconButton(
+                                trailing: AppTooltipIconButton(
                                   icon: Icon(
                                     Icons.delete_outline_rounded,
                                     color: Colors.red.shade400,

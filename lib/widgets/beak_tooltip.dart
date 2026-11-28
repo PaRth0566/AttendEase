@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../theme/app_dimens.dart';
+import 'app_tooltip.dart';
 import 'beak_bubble.dart';
 
 /// A tap-triggered tooltip that shows a [BeakBubble] aimed at its child.
@@ -174,6 +176,14 @@ class _BeakTooltipState extends State<BeakTooltip> {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) {
+      return AppTooltip(
+        message: widget.message,
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: widget.showDuration,
+        child: widget.child,
+      );
+    }
     return Semantics(
       // What a stock Tooltip contributes to the accessibility tree; the bubble
       // itself is decorative once this is here.

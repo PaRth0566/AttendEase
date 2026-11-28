@@ -5,13 +5,12 @@ import 'package:intl/intl.dart';
 import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
-import '../../theme/theme_provider.dart';
 import 'web_app_shell.dart';
 import 'web_home_page.dart' show openExternal, kPlayUrl, kSapUrl;
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
-/// Report details, attendance targets, appearance and local-data controls,
+/// Report details, attendance targets and local-data controls,
 /// laid out as a settings document.
 class WebProfilePage extends StatelessWidget {
   const WebProfilePage({super.key});
@@ -19,7 +18,7 @@ class WebProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([WebReportStore.instance, themeProvider]),
+      listenable: WebReportStore.instance,
       builder: (context, _) {
         final r = WebReportStore.instance.report;
         if (r == null) return const SizedBox.shrink();
@@ -27,7 +26,7 @@ class WebProfilePage extends StatelessWidget {
         final narrow = AppBreakpoints.isWebMobile(context);
         final sub = [
           if (r.program.isNotEmpty) titleCase(r.program),
-          if (r.semester.isNotEmpty) 'Semester ${r.semester}',
+          if (r.periodLabel.isNotEmpty) r.periodLabel,
           if (r.academicYear.isNotEmpty) r.academicYear,
         ].join('  ·  ');
         return WebPageScaffold(
@@ -59,7 +58,6 @@ class WebProfilePage extends StatelessWidget {
                   : 'Every subject is measured against its own target.',
               child: _Targets(report: r),
             ),
-            _Block(title: 'Appearance', child: const _Appearance()),
             _Block(
               title: 'Your data',
               note: 'Kept in this browser only.',
@@ -131,29 +129,37 @@ class _Block extends StatelessWidget {
 class _Line extends StatelessWidget {
   final String label;
   final Widget value;
-  const _Line({required this.label, required this.value});
+  final bool isAction;
+  const _Line({required this.label, required this.value}) : isAction = false;
+  const _Line.action({required this.label, required this.value}) : isAction = true;
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final description = Text(label, style: sans(14, p.muted, height: 1.4));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 11),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: Text(label, style: sans(14, p.muted, height: 1.4)),
-              ),
-              const SizedBox(width: 16),
-              Flexible(
-                flex: 2,
-                child: Align(alignment: Alignment.centerRight, child: value),
-              ),
-            ],
-          ),
+          child: LayoutBuilder(builder: (context, constraints) {
+            if (isAction && constraints.maxWidth < 420) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [description, const SizedBox(height: 8), value],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(flex: 3, child: description),
+                const SizedBox(width: 16),
+                Flexible(
+                  flex: 2,
+                  child: Align(alignment: Alignment.centerRight, child: value),
+                ),
+              ],
+            );
+          }),
         ),
         const Hairline(),
       ],
@@ -260,23 +266,30 @@ class _TargetsState extends State<_Targets> {
         if (!r.isJunior) ...[
           for (final s in r.subjects) _SubjectTarget(subject: s),
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: webNarrow(context) ? WrapAlignment.start : WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
               Text('Set every subject to', style: sans(13.5, p.muted)),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 78,
-                child: WebPercentField(
-                  controller: _allCtrl,
-                  onSubmitted: (_) => _applyAll(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              WebButton.secondary(
-                label: 'Apply',
-                compact: true,
-                onPressed: _applyAll,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 78,
+                    child: WebPercentField(
+                      controller: _allCtrl,
+                      onSubmitted: (_) => _applyAll(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  WebButton.secondary(
+                    label: 'Apply',
+                    compact: true,
+                    onPressed: _applyAll,
+                  ),
+                ],
               ),
             ],
           ),
@@ -363,80 +376,6 @@ class _TargetInputState extends State<_TargetInput> {
   }
 }
 
-// ── Appearance ──────────────────────────────────────────────────────────────
-
-class _Appearance extends StatelessWidget {
-  const _Appearance();
-
-  void _set(ThemeMode mode) {
-    if (themeProvider.themeMode == mode) return;
-    themeProvider.setThemeMode(mode);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: themeProvider,
-      builder: (context, _) {
-        final p = WebPalette.of(context);
-        final currentMode = themeProvider.themeMode;
-        const modes = [
-          (ThemeMode.light, 'Light'),
-          (ThemeMode.dark, 'Dark'),
-          (ThemeMode.system, 'System'),
-        ];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final m in modes)
-              InkWell(
-                mouseCursor: SystemMouseCursors.click,
-                onTap: () => _set(m.$1),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: currentMode == m.$1
-                                    ? p.ink
-                                    : p.ruleStrong,
-                                width: currentMode == m.$1 ? 5 : 1.5,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            m.$2,
-                            style: sans(
-                              14,
-                              p.ink,
-                              weight: currentMode == m.$1
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Hairline(),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
 // ── Data ────────────────────────────────────────────────────────────────────
 
 class _DataActions extends StatelessWidget {
@@ -486,7 +425,7 @@ class _DataActions extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         const Hairline(),
-        _Line(
+        _Line.action(
           label: 'Add a newer report',
           value: WebButton.secondary(
             label: 'Choose PDF',
@@ -500,7 +439,7 @@ class _DataActions extends StatelessWidget {
           ),
         ),
         if (report.simulatedCount > 0)
-          _Line(
+          _Line.action(
             label:
                 '${report.simulatedCount} simulated lecture'
                 '${report.simulatedCount == 1 ? '' : 's'} from the calendar',
@@ -516,7 +455,7 @@ class _DataActions extends StatelessWidget {
             ),
           ),
         if (edits > 0)
-          _Line(
+          _Line.action(
             label:
                 '$edits lecture${edits == 1 ? '' : 's'} changed in the calendar',
             value: WebLink(
@@ -525,7 +464,7 @@ class _DataActions extends StatelessWidget {
               onTap: () => _revert(context),
             ),
           ),
-        _Line(
+        _Line.action(
           label: 'Remove the report from this browser',
           value: WebButton.danger(
             label: 'Delete',
@@ -549,7 +488,7 @@ class _Links extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Line(
+        _Line.action(
           label: 'The full app, for marking attendance daily',
           value: WebButton.secondary(
             label: 'Android app',
@@ -559,7 +498,7 @@ class _Links extends StatelessWidget {
             onPressed: () => openExternal(kPlayUrl),
           ),
         ),
-        _Line(
+        _Line.action(
           label: 'Download your latest report',
           value: WebButton.secondary(
             label: 'SAP portal',
@@ -569,7 +508,7 @@ class _Links extends StatelessWidget {
             onPressed: () => openExternal(kSapUrl),
           ),
         ),
-        _Line(
+        _Line.action(
           label: 'Usage terms, liability & privacy disclaimers',
           value: WebButton.secondary(
             label: 'Terms',
@@ -578,7 +517,7 @@ class _Links extends StatelessWidget {
             onPressed: () => context.go('/web/terms'),
           ),
         ),
-        _Line(
+        _Line.action(
           label: 'Questions about safety, data & how it works',
           value: WebButton.secondary(
             label: 'FAQ',

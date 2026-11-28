@@ -14,6 +14,12 @@ class WebDropBridge {
 /// Never true outside the browser.
 bool isAndroidBrowser() => false;
 
+void reopenWebPage([String? path]) {}
+
+void setWebDocumentMode(String mode) {}
+
+VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) => () {};
+
 /// No-op outside the browser. See `web_platform_web.dart`.
 class WebModalHistory {
   WebModalHistory(VoidCallback closeModal);

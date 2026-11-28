@@ -4,6 +4,7 @@ import '../services/auto_refresh_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
+import 'app_tooltip.dart';
 
 /// A circular "fetch attendance from SAP" button for the dashboard AppBar.
 ///
@@ -108,7 +109,7 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
     return Semantics(
       button: true,
       label: _fetching ? 'Fetching attendance from SAP' : 'Fetch attendance from SAP',
-      child: Tooltip(
+      child: AppTooltip(
         message: _fetching ? 'Fetching…' : 'Fetch from SAP',
         child: SizedBox.square(
           dimension: AutoFetchButton._size,

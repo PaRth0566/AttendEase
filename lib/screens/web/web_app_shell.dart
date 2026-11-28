@@ -22,7 +22,7 @@ const _dests = [
 ];
 
 const double _deskBarHeight = 65;
-const double _phoneBarHeight = 53;
+const double _phoneBarHeight = 57;
 
 /// Frame around the three post-upload screens.
 ///
@@ -142,9 +142,7 @@ Future<void> _uploadNew(BuildContext context) async {
   if (ok && context.mounted) showWebToast(context, 'Report replaced.');
 }
 
-double _gutter(BuildContext context) => AppBreakpoints.isWebMobile(context)
-    ? 20
-    : (AppBreakpoints.isWebDesktop(context) ? 48 : 32);
+double _gutter(BuildContext context) => AppBreakpoints.webGutter(context);
 
 // ── Wide ────────────────────────────────────────────────────────────────────
 
@@ -156,6 +154,7 @@ class _WideHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final desktop = AppBreakpoints.isWebDesktop(context);
     final name = ListenableBuilder(
       listenable: WebReportStore.instance,
       builder: (context, _) {
@@ -175,34 +174,42 @@ class _WideHeader extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: _gutter(context)),
         child: SizedBox(
           height: _deskBarHeight - 1,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: WebWordmark(onTap: () => context.go('/web/home'))),
-              const SizedBox(width: 48),
-              for (var i = 0; i < _dests.length; i++) ...[
-                if (i > 0) const SizedBox(width: 28),
-                _TextTab(
-                  label: _dests[i].label,
-                  selected: i == index,
-                  onTap: () => onSelect(i),
-                ),
-              ],
-              const SizedBox(width: 24),
-              Expanded(
-                child: Align(alignment: Alignment.centerRight, child: name),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: WebWordmark(onTap: () => context.go('/web/home'))),
+                  SizedBox(width: desktop ? 36 : 22),
+                  for (var i = 0; i < _dests.length; i++) ...[
+                    if (i > 0) SizedBox(width: desktop ? 24 : 15),
+                    _TextTab(
+                      label: _dests[i].label,
+                      selected: i == index,
+                      onTap: () => onSelect(i),
+                    ),
+                  ],
+                  if (desktop) ...[
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Align(alignment: Alignment.centerRight, child: name),
+                    ),
+                    const SizedBox(width: 14),
+                  ] else
+                    const Spacer(),
+                  Center(
+                    child: WebButton.secondary(
+                      label: 'New report',
+                      compact: true,
+                      onPressed: () => _uploadNew(context),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Center(child: WebThemeToggle()),
+                ],
               ),
-              const SizedBox(width: 18),
-              Center(
-                child: WebButton.secondary(
-                  label: 'New report',
-                  compact: true,
-                  onPressed: () => _uploadNew(context),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Center(child: WebThemeToggle()),
-            ],
+            ),
           ),
         ),
       ),
@@ -235,15 +242,14 @@ class _TextTabState extends State<_TextTab> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: InkWell(
         onTap: widget.onTap,
         child: Container(
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: sel ? p.ink : Colors.transparent,
+                color: sel ? p.accent : Colors.transparent,
                 width: 2,
               ),
             ),
@@ -252,7 +258,7 @@ class _TextTabState extends State<_TextTab> {
             widget.label,
             style: sans(
               14,
-              sel || _hover ? p.ink : p.muted,
+              sel ? p.accent : (_hover ? p.ink : p.muted),
               weight: sel ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
@@ -276,12 +282,18 @@ class _PhoneTopBar extends StatelessWidget {
         child: SizedBox(
           height: _phoneBarHeight - 1,
           child: Padding(
-            padding: const EdgeInsets.only(left: 20, right: 6),
+            padding: const EdgeInsets.only(left: 20, right: 12),
             child: Row(
               children: [
-                WebWordmark(size: 22, onTap: () => context.go('/web/home')),
-                const Spacer(),
-                IconButton(
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: WebWordmark(onTap: () => context.go('/web/home')),
+                  ),
+                ),
+                AppTooltipIconButton(
+                  glass: true,
+                  tooltip: 'New report',
                   onPressed: () => _uploadNew(context),
                   style: IconButton.styleFrom(foregroundColor: p.ink),
                   icon: const Icon(Icons.upload_file_outlined, size: 21),
@@ -332,7 +344,7 @@ class _PhoneTabBar extends StatelessWidget {
                               duration: const Duration(milliseconds: 180),
                               width: i == index ? 28 : 0,
                               height: 2,
-                              color: p.ink,
+                              color: p.accent,
                             ),
                           ),
                           Column(
@@ -343,17 +355,19 @@ class _PhoneTabBar extends StatelessWidget {
                                     ? _dests[i].activeIcon
                                     : _dests[i].icon,
                                 size: 22,
-                                color: i == index ? p.ink : p.muted,
+                                color: i == index ? p.accent : p.muted,
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                _dests[i].label,
-                                style: sans(
-                                  11.5,
-                                  i == index ? p.ink : p.muted,
-                                  weight: i == index
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
+                              ExcludeSemantics(
+                                child: Text(
+                                  _dests[i].label,
+                                  style: sans(
+                                    11.5,
+                                    i == index ? p.accent : p.muted,
+                                    weight: i == index
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -399,9 +413,9 @@ class WebPageScaffold extends StatelessWidget {
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       padding: EdgeInsets.fromLTRB(
         g,
-        inset.top + (narrow ? 24 : 52),
+        inset.top + (narrow ? 18 : 35),
         g,
-        inset.bottom + (narrow ? 32 : 56) + bottomExtra,
+        inset.bottom + (narrow ? 24 : 42) + bottomExtra,
       ),
       child: Center(
         child: ConstrainedBox(

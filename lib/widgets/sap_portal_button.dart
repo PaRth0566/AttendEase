@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
+import 'app_tooltip.dart';
 
 /// A circular "open the SAP portal" button for a screen's AppBar.
 ///
@@ -78,7 +79,7 @@ class SapPortalButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Open SAP Portal',
-      child: Tooltip(
+      child: AppTooltip(
         message: 'SAP Portal',
         child: SizedBox.square(
           dimension: _size,

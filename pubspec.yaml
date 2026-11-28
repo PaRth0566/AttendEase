@@ -138,19 +138,6 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
-    # Display face for the web build's headlines, big numerals, and wordmark.
-    # Clean, modern geometric sans (OFL; licence in assets/fonts/OFL-Poppins.txt).
-    - family: Poppins
-      fonts:
-        - asset: assets/fonts/Poppins-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Poppins-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Poppins-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Poppins-Bold.ttf
-          weight: 700
-
 flutter_launcher_icons:
   android: true
   ios: false

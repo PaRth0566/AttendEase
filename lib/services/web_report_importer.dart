@@ -220,6 +220,9 @@ class WebReportImporter {
   }
 
   static String _semesterLabel(Map<String, dynamic> data) {
+    if (data['collegeType'] == 'junior') {
+      return (data['term'] ?? '').toString().trim();
+    }
     final n = data['semesterNumber'];
     if (n is int && n >= 1) return '$n';
     final raw = (data['semester'] ?? '').toString();

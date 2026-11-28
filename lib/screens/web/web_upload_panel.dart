@@ -19,7 +19,7 @@ enum _Phase { idle, working, error }
 /// Lives on the home page and inside [showWebUploadDialog]; there is no
 /// separate upload screen. [onImported] fires after the report is saved.
 class WebUploadPanel extends StatefulWidget {
-  final VoidCallback onImported;
+  final FutureOr<void> Function({required bool reopen}) onImported;
 
   /// Drops the panel chrome when hosted inside a dialog.
   final bool embedded;
@@ -50,6 +50,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   _Phase _phase = _Phase.idle;
   bool _dragging = false;
   bool _hover = false;
+  bool _showSettings = false;
   String? _fileName;
   String? _error;
   int _step = 0;
@@ -74,6 +75,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           ? existing.subjects.first.requiredPercent.toStringAsFixed(0)
           : '70',
     );
+    if (!widget.embedded && existing != null) return;
     _drop.attach(
       onEnter: () {
         if (mounted) setState(() => _dragging = true);
@@ -133,18 +135,22 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         withData: true,
       );
       final file = result?.files.firstOrNull;
-      if (file == null) return;
+      if (!mounted || file == null) return;
       if (file.bytes == null) {
         _fail('Could not read that file. Please try again.');
         return;
       }
-      await _process(file.name, file.bytes!);
+      await _process(file.name, file.bytes!, fromPicker: true);
     } catch (_) {
       _fail('The file picker could not open. Please try again.');
     }
   }
 
-  Future<void> _process(String name, Uint8List bytes) async {
+  Future<void> _process(
+    String name,
+    Uint8List bytes, {
+    bool fromPicker = false,
+  }) async {
     if (_phase == _Phase.working) return;
     if (!name.toLowerCase().endsWith('.pdf')) {
       _fail('That isn\'t a PDF. Download the report as a PDF and try again.');
@@ -164,6 +170,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
     });
     // Let the progress state paint before the parse occupies the thread.
     await Future<void>.delayed(const Duration(milliseconds: 60));
+    if (!mounted) return;
 
     try {
       WebReport report;
@@ -200,11 +207,15 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           subjectTarget: _subject,
         );
       }
-      await WebReportStore.instance.save(report);
+      final savedInBrowser = await WebReportStore.instance.save(report);
       _stepTimer?.cancel();
       if (!mounted) return;
       setState(() => _phase = _Phase.idle);
-      widget.onImported();
+      // Android Chrome can leave the Flutter surface blank after a successful
+      // import from the system picker. Reopen only after the report is saved.
+      await widget.onImported(
+        reopen: fromPicker && savedInBrowser && isAndroidBrowser(),
+      );
     } on WebImportException catch (e) {
       _fail(e.message);
     } catch (e) {
@@ -226,6 +237,92 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    if (!widget.embedded) {
+      if (_phase == _Phase.idle && WebReportStore.instance.hasReport) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WebButton(
+              label: 'Open my dashboard',
+              trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
+              onPressed: () => context.go('/web/dashboard'),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Your report and saved changes are on this browser.',
+              style: sans(12, p.muted, height: 1.5),
+            ),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_phase == _Phase.working)
+            _progress(p)
+          else ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                WebButton(
+                  label: _dragging ? 'Drop your PDF' : 'Import attendance PDF',
+                  icon: Icons.file_upload_outlined,
+                  onPressed: _pick,
+                ),
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _showSettings = !_showSettings),
+                  child: Text(
+                    _showSettings ? 'Hide targets' : 'Set targets',
+                    style: sans(13, p.accent, weight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            if (_showSettings) ...[const SizedBox(height: 12), _targets(p)],
+          ],
+          if (_phase == _Phase.error && _error != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              liveRegion: true,
+              child: Text(_error!, style: sans(13, p.bad, height: 1.5)),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text(
+            'SAP PDFs stay in this browser.',
+            style: sans(12, p.muted, height: 1.5),
+          ),
+          WebLink(
+            label: 'Get your report from SAP',
+            external: true,
+            size: 13,
+            onTap: () => openExternal(kSapUrl),
+          ),
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(
+              text: 'By importing, you accept the ',
+              style: sans(12, p.muted),
+              children: [
+                TextSpan(
+                  text: 'Terms and Conditions',
+                  recognizer: _termsRec,
+                  mouseCursor: SystemMouseCursors.click,
+                  style: TextStyle(
+                    decoration: TextDecoration.underline,
+                    color: p.muted,
+                  ),
+                ),
+                const TextSpan(text: '.'),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,25 +338,24 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
             child: Text(_error!, style: sans(13.5, p.bad, height: 1.5)),
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         _targets(p),
         const SizedBox(height: 16),
         WebButton.secondary(
-          label: 'Get your report from the SAP portal',
+          label: 'Open SAP portal',
           leading: const SapPortalIcon(width: 26, height: 20),
           trailing: const Icon(Icons.arrow_outward_rounded, size: 15),
           onPressed: () => openExternal(kSapUrl),
         ),
         const SizedBox(height: 14),
         Text(
-          'Read on this device and saved only in this browser. No account, no '
-          'cloud copy.',
+          'SAP reports are read and saved in this browser.',
           style: sans(12.5, p.muted, height: 1.5),
         ),
         const SizedBox(height: 8),
         Text.rich(
           TextSpan(
-            text: 'While using our web, you accept our ',
+            text: 'By using AttendEase you accept the ',
             style: sans(12.0, p.muted, height: 1.45),
             children: [
               TextSpan(
@@ -278,7 +374,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         const SizedBox(height: 6),
         Text.rich(
           TextSpan(
-            text: 'Have questions? Read our ',
+            text: 'Need help? Read the ',
             style: sans(12.0, p.muted, height: 1.45),
             children: [
               TextSpan(
@@ -296,13 +392,13 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         ),
       ],
     );
-    if (widget.embedded) return body;
-    return WebPanel(padding: const EdgeInsets.all(22), child: body);
+    return body;
   }
 
   Widget _slot(WebPalette p) {
     final working = _phase == _Phase.working;
     final active = _dragging || (_hover && !working);
+    final narrow = webNarrow(context);
     return MouseRegion(
       cursor: working ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -311,17 +407,17 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         onTap: working ? null : _pick,
         child: RepaintBoundary(
           child: CustomPaint(
-            painter: _DashedBorder(
-              color: active ? p.ink : p.ruleStrong,
-              radius: 6,
+            foregroundPainter: _DashedBorder(
+              color: active ? p.accent : p.ruleStrong,
+              radius: 12,
             ),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              constraints: const BoxConstraints(minHeight: 230),
-              padding: const EdgeInsets.all(24),
+              constraints: BoxConstraints(minHeight: narrow ? 145 : 174),
+              padding: EdgeInsets.all(narrow ? 14 : 19),
               decoration: BoxDecoration(
-                color: _dragging ? p.sunken : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
+                color: active ? p.accentSoft : p.paper,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
@@ -340,38 +436,39 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Icon(Icons.description_outlined, size: 23, color: p.accent),
+        const SizedBox(height: 8),
         Text(
           _dragging
               ? 'Let go to read it.'
               // Phones have no drag and drop; don't ask for one.
               : (webNarrow(context)
-                    ? 'Add your report.'
+                    ? 'Add your attendance PDF'
                     : 'Drop your report here.'),
           style: display(
-            webNarrow(context) ? 22 : 26,
+            webNarrow(context) ? 20 : 24,
             p.ink,
             weight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 8),
         Text(
-          'The attendance PDF from the SAP portal. One file, read in a few '
-          'seconds.',
+          'Use the detailed attendance report from SAP.',
           style: sans(14, p.muted, height: 1.5),
         ),
-        const SizedBox(height: 22),
-        Row(
+        const SizedBox(height: 13),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            WebButton(label: 'Choose PDF', onPressed: _pick),
-            if (!webNarrow(context)) ...[
-              const SizedBox(width: 14),
-              Flexible(
-                child: Text(
-                  'or drag it anywhere on this page',
-                  style: sans(13, p.faint),
-                ),
-              ),
-            ],
+            WebButton(
+              label: 'Choose PDF',
+              icon: Icons.upload_outlined,
+              onPressed: _pick,
+            ),
+            if (!webNarrow(context))
+              Text('or drop it here', style: sans(13, p.muted)),
           ],
         ),
       ],
@@ -413,12 +510,14 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
                     ),
                   ),
                 ),
-                Text(
-                  _steps[i],
-                  style: sans(
-                    13.5,
-                    i <= _step ? p.ink : p.faint,
-                    weight: i == _step ? FontWeight.w600 : FontWeight.w400,
+                Flexible(
+                  child: Text(
+                    _steps[i],
+                    style: sans(
+                      13.5,
+                      i <= _step ? p.ink : p.faint,
+                      weight: i == _step ? FontWeight.w600 : FontWeight.w400,
+                    ),
                   ),
                 ),
               ],
@@ -524,7 +623,8 @@ class _DashedBorder extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedBorder old) => old.color != color;
+  bool shouldRepaint(_DashedBorder old) =>
+      old.color != color || old.radius != radius;
 }
 
 /// Opens the uploader in a dialog. Resolves true once a report was saved.
@@ -564,7 +664,14 @@ Future<bool> showWebUploadDialog(BuildContext context) async {
             const SizedBox(height: 20),
             WebUploadPanel(
               embedded: true,
-              onImported: () => Navigator.of(ctx).pop(true),
+              onImported: ({required reopen}) async {
+                final route = ModalRoute.of(ctx);
+                Navigator.of(ctx).pop(true);
+                if (reopen) {
+                  await route?.completed;
+                  reopenWebPage();
+                }
+              },
             ),
           ],
         ),

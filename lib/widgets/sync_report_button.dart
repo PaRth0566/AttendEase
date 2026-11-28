@@ -7,6 +7,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
 import 'report_replace_dialog.dart';
+import 'app_tooltip.dart';
 
 /// A circular "sync a new attendance report" button for a screen's AppBar.
 ///
@@ -201,7 +202,7 @@ class _SyncReportButtonState extends State<SyncReportButton> {
     return Semantics(
       button: true,
       label: label,
-      child: Tooltip(
+      child: AppTooltip(
         message: _syncing ? 'Syncing…' : 'Sync new report',
         child: SizedBox.square(
           dimension: SyncReportButton._size,

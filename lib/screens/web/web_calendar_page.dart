@@ -30,7 +30,7 @@ class WebCalendarPage extends StatelessWidget {
             ],
           );
         }
-        return _CalendarBody(report: r);
+        return _CalendarBody(key: ValueKey(r.uploadedAt), report: r);
       },
     );
   }
@@ -44,7 +44,7 @@ enum _View { month, register }
 
 class _CalendarBody extends StatefulWidget {
   final WebReport report;
-  const _CalendarBody({required this.report});
+  const _CalendarBody({super.key, required this.report});
 
   @override
   State<_CalendarBody> createState() => _CalendarBodyState();
@@ -154,15 +154,21 @@ class _CalendarBodyState extends State<_CalendarBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              DateFormat('MMMM ').format(_month),
-              style: display(narrow ? 30 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  text: DateFormat('MMMM ').format(_month),
+                  children: [
+                    TextSpan(
+                      text: DateFormat('yyyy').format(_month),
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ],
+                ),
+                style: display(narrow ? 27 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
+              ),
             ),
-            Text(
-              DateFormat('yyyy').format(_month),
-              style: display(narrow ? 30 : 40, p.faint, weight: FontWeight.w700, height: 1.1),
-            ),
-            const SizedBox(width: 20),
+            SizedBox(width: narrow ? 10 : 20),
             _Arrow(
               icon: Icons.chevron_left_rounded,
               tooltip: 'Previous month',
@@ -238,7 +244,7 @@ class _CalendarBodyState extends State<_CalendarBody> {
           'it might go. Changes stay in this browser.',
           style: sans(14, p.muted, height: 1.5),
         ),
-        const SizedBox(height: 28),
+        SizedBox(height: narrow ? 18 : 28),
         if (wide)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -290,7 +296,8 @@ class _Arrow extends StatelessWidget {
       ),
     );
     if (narrow) return button;
-    return Tooltip(
+    return AppTooltip(
+      glass: true,
       message: tooltip,
       child: button,
     );
@@ -358,7 +365,8 @@ class _MonthGrid extends StatelessWidget {
     final p = WebPalette.of(context);
     final narrow = AppBreakpoints.isWebMobile(context);
     final first = DateTime(month.year, month.month);
-    final start = first.subtract(Duration(days: first.weekday - 1));
+    // Use calendar dates rather than 24-hour increments across clock changes.
+    final firstCellDay = 2 - first.weekday;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final weeks = ((first.weekday - 1 + daysInMonth) / 7).ceil();
 
@@ -395,7 +403,9 @@ class _MonthGrid extends StatelessWidget {
                       Expanded(
                         child: Builder(
                           builder: (context) {
-                            final d = start.add(Duration(days: w * 7 + c));
+                            final d = DateTime(
+                              month.year, month.month, firstCellDay + w * 7 + c,
+                            );
                             return _Cell(
                               date: d,
                               inMonth: d.month == month.month,
@@ -908,25 +918,29 @@ class _LectureRow extends StatelessWidget {
     final p = WebPalette.of(context);
     final l = lecture;
     final cancelled = l.status == 'NC';
+    final narrow = webNarrow(context);
+    final time = Text(
+      l.time.isEmpty ? '—' : shortTime(l.time),
+      style: sans(12.5, p.muted, tabular: true),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 74,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                l.time.isEmpty ? '—' : shortTime(l.time),
-                style: sans(12.5, p.muted, tabular: true),
+          if (!narrow)
+            SizedBox(
+              width: 74,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: time,
               ),
             ),
-          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (narrow) ...[time, const SizedBox(height: 3)],
                 Text(
                   report.subjectName(l.subjectId),
                   style: sans(
@@ -939,7 +953,9 @@ class _LectureRow extends StatelessWidget {
                 ),
                 if (l.status == 'NU' || cancelled || l.isEdited) ...[
                   const SizedBox(height: 3),
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 3,
                     children: [
                       if (l.status == 'NU')
                         Text(
@@ -950,7 +966,7 @@ class _LectureRow extends StatelessWidget {
                         Text('Not conducted', style: sans(12, p.faint)),
                       if (l.isEdited) ...[
                         Text(
-                          'Edited (was ${statusWord(l.originalStatus!).toLowerCase()})  ',
+                          'Edited (was ${statusWord(l.originalStatus!).toLowerCase()})',
                           style: sans(12, p.muted),
                         ),
                         WebLink(
@@ -1009,8 +1025,8 @@ class _Toggle extends StatelessWidget {
           ),
         ),
       );
-      if (narrow) return button;
-      return Tooltip(
+      return AppTooltip(
+        glass: true,
         message: status == 'P' ? 'Mark present' : 'Mark absent',
         child: button,
       );
@@ -1167,7 +1183,8 @@ class _SimRow extends StatelessWidget {
         ),
       );
       if (narrow) return button;
-      return Tooltip(
+      return AppTooltip(
+        glass: true,
         message: active
             ? 'Unmark'
             : (status == 'P' ? 'Simulate present' : 'Simulate absent'),

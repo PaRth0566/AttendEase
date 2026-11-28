@@ -317,6 +317,8 @@ String _dateKey(DateTime d) =>
 /// [subjectStats] maps subjectId -> {'attended', 'total'}.
 /// [subjectRequired] maps subjectId -> required percent (e.g. 75.0).
 /// [subjectHistory] contains the persisted records for each subject.
+/// [weeklySchedule] supplies the current timetable when one is available.
+/// [includeFutureMarks] retires future calendar simulations already in the totals.
 WeekSkipPlan? computeWeekSkipPlan({
   required Map<int, Map<String, int>> subjectStats,
   required Map<int, double> subjectRequired,
@@ -324,8 +326,11 @@ WeekSkipPlan? computeWeekSkipPlan({
   required double overallRequired,
   required DateTime today,
   bool isJunior = false,
+  Map<int, List<int>>? weeklySchedule,
+  DateTime? lastDay,
+  bool includeFutureMarks = false,
 }) {
-  final schedule = _inferWeeklySchedule(subjectHistory, today: today);
+  final schedule = weeklySchedule ?? _inferWeeklySchedule(subjectHistory, today: today);
   if (schedule.isEmpty) return null;
 
   final todayDate = DateTime(today.year, today.month, today.day);
@@ -345,7 +350,7 @@ WeekSkipPlan? computeWeekSkipPlan({
     total[entry.key] = entry.value['total'] ?? 0;
   }
 
-  /// Per-subject count of today's lectures that are already settled, so they
+  /// Per-day counts of lectures that are already settled, so they
   /// aren't weighed a second time in the hypothetical.
   ///
   /// Only `P`/`A` (already inside [subjectStats], which counts exactly those two)
@@ -355,15 +360,19 @@ WeekSkipPlan? computeWeekSkipPlan({
   ///
   /// Counted rather than a per-subject flag: on a day with two lectures of the
   /// same subject, marking one must retire one slot, not both.
-  final settledToday = <int, int>{};
+  final settledByDate = <String, Map<int, int>>{};
   final todayKey = _dateKey(todayDate);
   for (final entry in subjectHistory.entries) {
     for (final record in entry.value) {
       final base = ((record['date'] as String?) ?? '').split('_').first;
-      if (base != todayKey) continue;
+      if (base != todayKey &&
+          (!includeFutureMarks || base.compareTo(todayKey) < 0)) {
+        continue;
+      }
       final status = record['status'] as String?;
       if (status != 'P' && status != 'A' && status != 'NC') continue;
-      settledToday[entry.key] = (settledToday[entry.key] ?? 0) + 1;
+      final settled = settledByDate.putIfAbsent(base, () => <int, int>{});
+      settled[entry.key] = (settled[entry.key] ?? 0) + 1;
     }
   }
 
@@ -410,14 +419,17 @@ WeekSkipPlan? computeWeekSkipPlan({
     // a declared-holiday Friday still shows as a class day. That errs
     // conservative (fewer skips offered than reality), which is the safe way
     // to be wrong.
-    var lectures = schedule[date.weekday] ?? const <int>[];
+    var lectures = lastDay != null && date.isAfter(lastDay)
+        ? const <int>[]
+        : schedule[date.weekday] ?? const <int>[];
 
-    // Today's already-settled lectures are accounted for already; re-adding
+    // Settled lectures are accounted for already; re-adding
     // them would double-count. Retires one slot per settled record so a
     // twice-a-day subject with one lecture marked keeps the other in play.
     var settledCount = 0;
-    if (date == todayDate && settledToday.isNotEmpty) {
-      final remaining = {...settledToday};
+    final settled = settledByDate[_dateKey(date)];
+    if (settled != null) {
+      final remaining = {...settled};
       final kept = <int>[];
       for (final sid in lectures) {
         final left = remaining[sid] ?? 0;

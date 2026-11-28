@@ -24,6 +24,7 @@ import '../../widgets/beak_tooltip.dart';
 import '../../widgets/calendar_day_header.dart';
 import '../../widgets/callout_box.dart';
 import '../root/tab_page_state.dart';
+import '../../widgets/app_tooltip.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -2179,7 +2180,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                 if (canDelete)
                                                   SizedBox(
                                                     width: 36,
-                                                    child: IconButton(
+                                                    child: AppTooltipIconButton(
                                                       icon: Icon(
                                                         Icons
                                                             .delete_outline_rounded,

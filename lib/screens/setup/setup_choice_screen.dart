@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'dart:ui';
 import '../../services/auth_service.dart';
 import '../../theme/container_transform.dart';
+import '../../widgets/app_tooltip.dart';
 
 class SetupChoiceScreen extends StatelessWidget {
   const SetupChoiceScreen({super.key});
@@ -19,7 +20,7 @@ class SetupChoiceScreen extends StatelessWidget {
         elevation: 0,
         automaticallyImplyLeading: false,
         actions: [
-          IconButton(
+          AppTooltipIconButton(
             icon: const Icon(Icons.logout_rounded),
             tooltip: 'Log Out',
             onPressed: () async {

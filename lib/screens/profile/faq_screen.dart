@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_dimens.dart';
 import 'faq_data.dart';
+import '../../widgets/app_tooltip.dart';
 
 class FaqScreen extends StatefulWidget {
   const FaqScreen({super.key});
@@ -97,7 +98,7 @@ class _FaqScreenState extends State<FaqScreen> {
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _query.isEmpty
               ? null
-              : IconButton(
+              : AppTooltipIconButton(
                   icon: const Icon(Icons.close_rounded),
                   tooltip: 'Clear',
                   onPressed: () {

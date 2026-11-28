@@ -284,23 +284,40 @@ class _TermsTopBar extends StatelessWidget {
             height: narrow ? 56 : 68,
             child: Row(
               children: [
-                WebWordmark(
-                  size: narrow ? 22 : 25,
-                  onTap: () =>
-                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: WebWordmark(
+                      onTap: () =>
+                          context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                    ),
+                  ),
                 ),
-                const Spacer(),
                 const WebThemeToggle(),
-                const SizedBox(width: 10),
-                WebButton.secondary(
-                  label: hasReport ? 'Dashboard' : 'Home',
-                  compact: true,
-                  icon: hasReport
-                      ? Icons.space_dashboard_outlined
-                      : Icons.home_outlined,
-                  onPressed: () =>
-                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
-                ),
+                if (narrow)
+                  AppTooltipIconButton(
+                    glass: true,
+                    tooltip: hasReport ? 'Dashboard' : 'Home',
+                    icon: Icon(
+                      hasReport
+                          ? Icons.space_dashboard_outlined
+                          : Icons.home_outlined,
+                    ),
+                    onPressed: () =>
+                        context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  )
+                else ...[
+                  const SizedBox(width: 10),
+                  WebButton.secondary(
+                    label: hasReport ? 'Dashboard' : 'Home',
+                    compact: true,
+                    icon: hasReport
+                        ? Icons.space_dashboard_outlined
+                        : Icons.home_outlined,
+                    onPressed: () =>
+                        context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  ),
+                ],
               ],
             ),
           ),

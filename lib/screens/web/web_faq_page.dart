@@ -17,6 +17,7 @@ class WebFaqPage extends StatefulWidget {
 
 class _WebFaqPageState extends State<WebFaqPage> {
   final Set<String> _open = <String>{};
+  final Set<String> _collapsedMatches = <String>{};
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -62,7 +63,6 @@ class _WebFaqPageState extends State<WebFaqPage> {
   Widget _body(BuildContext context, WebPalette p, bool narrow) {
     final hasReport = WebReportStore.instance.hasReport;
     final sections = _filtered;
-    // While searching, every shown item is expanded so answers are visible.
     final searching = _query.trim().isNotEmpty;
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(
@@ -132,11 +132,12 @@ class _WebFaqPageState extends State<WebFaqPage> {
                   for (final item in section.items)
                     _WebFaqItem(
                       item: item,
-                      open: searching || _open.contains(item.question),
+                      open: searching
+                          ? !_collapsedMatches.contains(item.question)
+                          : _open.contains(item.question),
                       onTap: () => setState(() {
-                        if (!_open.remove(item.question)) {
-                          _open.add(item.question);
-                        }
+                        final toggled = searching ? _collapsedMatches : _open;
+                        if (!toggled.add(item.question)) toggled.remove(item.question);
                       }),
                     ),
                 ],
@@ -170,7 +171,10 @@ class _WebFaqPageState extends State<WebFaqPage> {
   Widget _searchField(WebPalette p) {
     return TextField(
       controller: _searchController,
-      onChanged: (v) => setState(() => _query = v),
+      onChanged: (v) => setState(() {
+        _query = v;
+        _collapsedMatches.clear();
+      }),
       style: sans(14, p.ink),
       cursorColor: p.ink,
       decoration: InputDecoration(
@@ -180,8 +184,9 @@ class _WebFaqPageState extends State<WebFaqPage> {
         prefixIcon: Icon(Icons.search_rounded, size: 20, color: p.muted),
         suffixIcon: _query.isEmpty
             ? null
-            : IconButton(
+            : AppTooltipIconButton(
                 icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                glass: true,
                 tooltip: 'Clear',
                 onPressed: () {
                   _searchController.clear();
@@ -226,64 +231,49 @@ class _WebFaqItem extends StatelessWidget {
     final p = WebPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: p.sunken,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: p.rule),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.question,
-                        style: sans(
-                          15,
-                          p.ink,
-                          weight: FontWeight.w600,
-                          height: 1.4,
+      child: Material(
+        color: p.sunken,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: p.rule),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              button: true,
+              expanded: open,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.question,
+                          style: sans(15, p.ink, weight: FontWeight.w600, height: 1.4),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    AnimatedRotation(
-                      turns: open ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 160),
-                      child: Icon(
-                        Icons.expand_more_rounded,
-                        size: 20,
-                        color: p.muted,
+                      const SizedBox(width: 12),
+                      AnimatedRotation(
+                        turns: open ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 160),
+                        child: Icon(Icons.expand_more_rounded, size: 20, color: p.muted),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeInOut,
-                  alignment: Alignment.topCenter,
-                  child: open
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(
-                            item.answer,
-                            style: sans(13.5, p.muted, height: 1.6),
-                          ),
-                        )
-                      : const SizedBox(width: double.infinity),
-                ),
-              ],
+              ),
             ),
-          ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                child: Text(item.answer, style: sans(13.5, p.muted, height: 1.6)),
+              ),
+          ],
         ),
       ),
     );
@@ -306,23 +296,40 @@ class _FaqTopBar extends StatelessWidget {
             height: narrow ? 56 : 68,
             child: Row(
               children: [
-                WebWordmark(
-                  size: narrow ? 22 : 25,
-                  onTap: () =>
-                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: WebWordmark(
+                      onTap: () =>
+                          context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                    ),
+                  ),
                 ),
-                const Spacer(),
                 const WebThemeToggle(),
-                const SizedBox(width: 10),
-                WebButton.secondary(
-                  label: hasReport ? 'Dashboard' : 'Home',
-                  compact: true,
-                  icon: hasReport
-                      ? Icons.space_dashboard_outlined
-                      : Icons.home_outlined,
-                  onPressed: () =>
-                      context.go(hasReport ? '/web/dashboard' : '/web/home'),
-                ),
+                if (narrow)
+                  AppTooltipIconButton(
+                    glass: true,
+                    tooltip: hasReport ? 'Dashboard' : 'Home',
+                    icon: Icon(
+                      hasReport
+                          ? Icons.space_dashboard_outlined
+                          : Icons.home_outlined,
+                    ),
+                    onPressed: () =>
+                        context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  )
+                else ...[
+                  const SizedBox(width: 10),
+                  WebButton.secondary(
+                    label: hasReport ? 'Dashboard' : 'Home',
+                    compact: true,
+                    icon: hasReport
+                        ? Icons.space_dashboard_outlined
+                        : Icons.home_outlined,
+                    onPressed: () =>
+                        context.go(hasReport ? '/web/dashboard' : '/web/home'),
+                  ),
+                ],
               ],
             ),
           ),

@@ -289,6 +289,27 @@ void main() {
   });
 
   group('computeWeekSkipPlan', () {
+    test('an edited timetable uses future simulations once and ends with the term', () {
+      final plan = computeWeekSkipPlan(
+        subjectStats: {1: {'attended': 8, 'total': 9}},
+        subjectRequired: {1: 75},
+        subjectHistory: {
+          1: [
+            {'date': '2026-07-21', 'status': 'A'},
+          ],
+        },
+        overallRequired: 75,
+        today: DateTime(2026, 7, 20),
+        weeklySchedule: {DateTime.tuesday: [1, 1], DateTime.wednesday: [1]},
+        includeFutureMarks: true,
+        lastDay: DateTime(2026, 7, 21),
+      )!;
+
+      expect(plan.days[1].lectureCount, 1);
+      expect(plan.days[1].verdict, SkipVerdict.skippable);
+      expect(plan.days[2].verdict, SkipVerdict.noClasses);
+    });
+
     // A Monday-only subject. Two prior Mondays establish the weekday; note the
     // current Monday (07-20) is deliberately absent from history, so when a
     // test uses it as `today` the lecture is still unrecorded and on offer.

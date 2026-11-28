@@ -185,6 +185,13 @@ class WebReport {
 
   bool get isJunior => collegeType == 'junior';
 
+  String get periodLabel {
+    final value = semester.trim();
+    if (isJunior) return value;
+    final number = LocalPdfParser.semesterNumberFrom(value);
+    return number == null ? value : 'Semester $number';
+  }
+
   bool get hasDailyRecords => lectures.isNotEmpty;
 
   /// Junior college is held to a flat 75% overall, as on mobile.
@@ -217,6 +224,24 @@ class WebReport {
   /// scheme the parser uses for real rows.
   List<WebLecture> expectedOn(DateTime day) =>
       _expectedOn(day, weeklySlots);
+
+  /// The next [count] timetable slots after [from], up to the term end.
+  List<WebLecture> nextScheduled(DateTime from, int count) {
+    if (count <= 0) return const [];
+    final weekly = weeklySlots;
+    if (!weekly.entries.any((e) =>
+        e.key >= DateTime.monday && e.key <= DateTime.sunday && e.value.isNotEmpty)) {
+      return const [];
+    }
+    final end = termEndDay;
+    final slots = <WebLecture>[];
+    for (var d = DateTime(from.year, from.month, from.day + 1);
+        slots.length < count && (end == null || !d.isAfter(end));
+        d = DateTime(d.year, d.month, d.day + 1)) {
+      slots.addAll(_expectedOn(d, weekly).take(count - slots.length));
+    }
+    return slots;
+  }
 
   /// [expectedOn] for every day in `(from, to]`, building the week once.
   List<WebLecture> expectedBetween(DateTime from, DateTime to) {
@@ -449,10 +474,10 @@ class WebReportStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> save(WebReport report) async {
+  Future<bool> save(WebReport report) async {
     _report = report;
     notifyListeners();
-    await _persist();
+    return _persist();
   }
 
   Future<void> clear() async {
@@ -528,6 +553,28 @@ class WebReportStore extends ChangeNotifier {
       }
     }
     await save(r.copyWith(lectures: rest));
+  }
+
+  /// Saves a day-off plan in one write. Real lectures and other days' plans
+  /// are preserved.
+  Future<bool> saveDayPlan(DateTime day, Set<String> missedKeys) async {
+    final r = _report;
+    if (r == null || !r.canSimulate(day)) return false;
+    final slots = r.expectedOn(day);
+    if (slots.isEmpty) return false;
+    final date = slots.first.baseDate;
+    return save(r.copyWith(lectures: [
+      for (final lecture in r.lectures)
+        if (!lecture.simulated || lecture.baseDate != date) lecture,
+      for (final slot in slots)
+        WebLecture(
+          date: slot.date,
+          subjectId: slot.subjectId,
+          time: slot.time,
+          status: missedKeys.contains(slot.key) ? 'A' : 'P',
+          simulated: true,
+        ),
+    ]));
   }
 
   /// Saves the user's weekly timetable; null (or empty) goes back to the one
@@ -631,14 +678,15 @@ class WebReportStore extends ChangeNotifier {
     );
   }
 
-  Future<void> _persist() async {
+  Future<bool> _persist() async {
     final r = _report;
-    if (r == null) return;
+    if (r == null) return false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageKey, jsonEncode(r.toJson()));
+      return await prefs.setString(_storageKey, jsonEncode(r.toJson()));
     } catch (e) {
       debugPrint('Web report save failed: $e');
+      return false;
     }
   }
 }

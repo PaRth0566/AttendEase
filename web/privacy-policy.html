@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="theme-color" content="#F7F6F2">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AttendEase — Privacy Policy</title>
     <meta name="description" content="How AttendEase collects, stores, and protects your data. Attendance records stay on your device by default; cloud sync is opt-in.">
-    <meta name="theme-color" content="#0f1117">
 
     <!-- Favicon. Absolute paths: these pages are served through a rewrite
          (/privacy-policy), so relative hrefs would break at /privacy-policy.html. -->
@@ -13,87 +13,19 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
-    <style>
-        :root {
-            --bg: #0f1117;
-            --card: #1a1d27;
-            --text: #e4e6eb;
-            --muted: #9ca3af;
-            --accent: #38bdf8;
-            --border: #2d3142;
-        }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.7;
-            padding: 2rem 1rem;
-        }
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-        }
-        h1 {
-            font-size: 2rem;
-            margin-bottom: 0.25rem;
-            color: #fff;
-        }
-        .subtitle {
-            color: var(--muted);
-            margin-bottom: 2rem;
-            font-size: 0.95rem;
-        }
-        h2 {
-            font-size: 1.3rem;
-            color: var(--accent);
-            margin: 2rem 0 0.75rem;
-            padding-bottom: 0.4rem;
-            border-bottom: 1px solid var(--border);
-        }
-        h3 {
-            font-size: 1.05rem;
-            margin: 1.25rem 0 0.5rem;
-            color: #d1d5db;
-        }
-        p, li {
-            margin-bottom: 0.75rem;
-            color: var(--text);
-        }
-        ul {
-            padding-left: 1.5rem;
-        }
-        li { list-style: disc; }
-        a { color: var(--accent); text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .card {
-            background: var(--card);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin: 1rem 0;
-        }
-        .badge {
-            display: inline-block;
-            background: rgba(56, 189, 248, 0.15);
-            color: var(--accent);
-            padding: 0.2rem 0.6rem;
-            border-radius: 6px;
-            font-size: 0.85rem;
-            margin-bottom: 0.5rem;
-        }
-        footer {
-            margin-top: 3rem;
-            padding-top: 1.5rem;
-            border-top: 1px solid var(--border);
-            color: var(--muted);
-            font-size: 0.85rem;
-            text-align: center;
-        }
-    </style>
+    <link rel="stylesheet" href="/appearance.css">
+    <script src="/appearance.js"></script>
+    <link rel="stylesheet" href="/legal.css">
 </head>
 <body>
     <div class="container">
+        <header class="legal-nav">
+            <a href="/web/home">
+                <img src="/assets/assets/icon/app_icon2.png" width="28" height="28" alt="">
+                <span><strong>Attend</strong>Ease</span>
+            </a>
+            <button type="button" data-toggle-theme hidden></button>
+        </header>
         <h1>Privacy Policy</h1>
         <p class="subtitle">AttendEase — Last updated: August 26, 2026</p>
 

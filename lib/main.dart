@@ -10,11 +10,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
 import 'router/app_router.dart';
+import 'screens/web/web_palette.dart';
+import 'screens/web/web_platform.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
 import 'services/web_report_store.dart';
 import 'widgets/incoming_pdf_handler.dart';
+import 'widgets/app_tooltip.dart';
 import 'widgets/theme_crossfade.dart';
 
 void main() async {
@@ -147,10 +150,25 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 class _AttendEaseAppState extends State<AttendEaseApp>
     with WidgetsBindingObserver {
   bool _startupFlowRan = false;
+  VoidCallback? _stopWatchingDocumentTheme;
+
+  void _syncDocumentTheme() => setWebDocumentMode(themeProvider.themeMode.name);
 
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      themeProvider.addListener(_syncDocumentTheme);
+      _stopWatchingDocumentTheme = watchWebDocumentMode((name) {
+        final mode = switch (name) {
+          'dark' => ThemeMode.dark,
+          'light' => ThemeMode.light,
+          _ => ThemeMode.system,
+        };
+        if (themeProvider.themeMode != mode) themeProvider.setThemeMode(mode);
+      });
+      _syncDocumentTheme();
+    }
     // Listen for OS-level brightness changes so ThemeMode.system reacts live
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback(
@@ -171,6 +189,8 @@ class _AttendEaseAppState extends State<AttendEaseApp>
 
   @override
   void dispose() {
+    if (kIsWeb) themeProvider.removeListener(_syncDocumentTheme);
+    _stopWatchingDocumentTheme?.call();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -203,10 +223,42 @@ class _AttendEaseAppState extends State<AttendEaseApp>
           routerConfig: AppRouter.router,
           builder: (context, child) {
             final mq = MediaQuery.of(context);
-            final overlayTheme = AppTheme.withResponsiveOverlays(
+            var overlayTheme = AppTheme.withResponsiveOverlays(
               Theme.of(context),
               mq.size.width,
             );
+            if (kIsWeb) {
+              final palette = WebPalette(overlayTheme.brightness);
+              overlayTheme = overlayTheme.copyWith(
+                colorScheme: overlayTheme.colorScheme.copyWith(
+                  primary: palette.accent,
+                  onPrimary: palette.onAccent,
+                  secondary: palette.accent,
+                  onSecondary: palette.onAccent,
+                  primaryContainer: palette.accentSoft,
+                  onPrimaryContainer: palette.accent,
+                  secondaryContainer: palette.accentSoft,
+                  onSecondaryContainer: palette.accent,
+                  surface: palette.raised,
+                  onSurface: palette.ink,
+                  onSurfaceVariant: palette.muted,
+                  surfaceContainerHighest: palette.sunken,
+                  outline: palette.ruleStrong,
+                  outlineVariant: palette.rule,
+                  error: palette.bad,
+                ),
+                scaffoldBackgroundColor: palette.paper,
+                tooltipTheme: TooltipThemeData(
+                  decoration: glassTooltipDecoration(palette),
+                  textStyle: glassTooltipText(palette),
+                ),
+                dividerColor: palette.rule,
+                extensions: [
+                  ...overlayTheme.extensions.values,
+                  palette,
+                ],
+              );
+            }
             final scale = mq.textScaler.scale(1.0);
             // The app's layouts are dense — subject names, the profile hero and
             // the dashboard cards all pack text into fixed-width rows — so a

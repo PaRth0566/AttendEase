@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_overlays.dart';
+import '../../widgets/app_tooltip.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -198,7 +199,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         decoration: InputDecoration(
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
+                          suffixIcon: AppTooltipIconButton(
                             icon: Icon(
                               _obscurePassword
                                   ? Icons.visibility_off
@@ -222,7 +223,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         decoration: InputDecoration(
                           labelText: 'Confirm Password',
                           prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
+                          suffixIcon: AppTooltipIconButton(
                             icon: Icon(
                               _obscureConfirmPassword
                                   ? Icons.visibility_off

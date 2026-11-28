@@ -118,7 +118,7 @@ class _Takeaway extends StatelessWidget {
   }
 }
 
-/// The dark hover card the dashboard charts share.
+/// The hover card shared by the attendance grid and subject trends.
 class _Tip extends StatelessWidget {
   final String title;
   final List<(String, String)> rows;
@@ -140,64 +140,63 @@ class _Tip extends StatelessWidget {
         minWidth: 190,
         maxWidth: hasMissed ? 380 : 190,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: p.ink,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: IntrinsicWidth(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title, style: sans(11.5, p.onInk.withValues(alpha: 0.7))),
-            for (final (k, v) in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      k,
-                      style: sans(12, p.onInk.withValues(alpha: 0.8)),
-                    ),
-                    if (v.isNotEmpty) ...[
-                      const SizedBox(width: 16),
-                      Text(
-                        v,
-                        textAlign: TextAlign.right,
-                        style: sans(
-                          12.5,
-                          p.onInk,
-                          weight: FontWeight.w600,
-                          tabular: true,
+      child: GlassTooltipSurface(
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, style: sans(11.5, p.muted)),
+              for (final (k, v) in rows)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          k,
+                          style: sans(12, p.muted),
                         ),
                       ),
+                      if (v.isNotEmpty) ...[
+                        const SizedBox(width: 16),
+                        Text(
+                          v,
+                          textAlign: TextAlign.right,
+                          style: sans(
+                            12.5,
+                            p.ink,
+                            weight: FontWeight.w600,
+                            tabular: true,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-            if (hasMissed) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Missed',
-                  style: sans(12, p.onInk.withValues(alpha: 0.8)),
-                ),
-              ),
-              const SizedBox(height: 3),
-              for (int i = 0; i < missed!.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(top: 1.5),
-                  child: Text(
-                    i < missed!.length - 1 ? '${missed![i]},' : missed![i],
-                    style: sans(12.5, p.onInk, weight: FontWeight.w600),
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
+              if (hasMissed) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Missed',
+                    style: sans(12, p.muted),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                for (int i = 0; i < missed!.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: Text(
+                      i < missed!.length - 1 ? '${missed![i]},' : missed![i],
+                      style: sans(12.5, p.ink, weight: FontWeight.w600),
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -329,7 +328,7 @@ List<Standout> standoutsFor(WebReport r, double overallTarget) {
       final st = stats[s.id];
       if (st == null || st['total']! == 0) continue;
       final m = marginLectures(st['attended']!, st['total']!, s.requiredPercent);
-      if (m == null || m < 1) continue;
+      if (s.requiredPercent <= 0 || m == null || m < 1) continue;
       final mine = future.where((l) => l.subjectId == s.id).toList()
         ..sort((a, b) {
           final c = a.baseDate.compareTo(b.baseDate);
@@ -439,7 +438,8 @@ Color _ramp(WebPalette p, double v) {
 /// Every class day of term as one square, Mon–Sat rows, a column per week.
 class WebTermHeatmap extends StatefulWidget {
   final WebReport report;
-  const WebTermHeatmap({super.key, required this.report});
+  final bool compact;
+  const WebTermHeatmap({super.key, required this.report, this.compact = false});
 
   @override
   State<WebTermHeatmap> createState() => _WebTermHeatmapState();
@@ -529,8 +529,10 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Takeaway(tone: WebTone.neutral, phrase: phrase),
-        const SizedBox(height: 12),
+        if (!widget.compact) ...[
+          _Takeaway(tone: WebTone.neutral, phrase: phrase),
+          const SizedBox(height: 12),
+        ],
         Wrap(
           spacing: 18,
           runSpacing: 6,
@@ -574,7 +576,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
           builder: (context, c) {
             final cell = ((c.maxWidth - _left - (weeks - 1) * _gap) / weeks)
                 .floorToDouble()
-                .clamp(9.0, 40.0);
+                .clamp(9.0, widget.compact ? 27.0 : 40.0);
             final width = _left + weeks * (cell + _gap);
             final height = _top + 6 * (cell + _gap);
             DateTime? dayAt(Offset o) {
@@ -585,7 +587,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
             }
 
             final h = _hover;
-            Widget? tip;
+            Positioned? tip;
             if (h != null) {
               final d = days[h];
               final title = DateFormat('EEEE d MMM').format(h);
@@ -603,7 +605,10 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
               }
               final col = h.difference(start).inDays ~/ 7;
               final x = _left + col * (cell + _gap);
-              final tipWidth = (d != null && d.missed.isNotEmpty) ? 360.0 : 190.0;
+              final tipWidth = math.min(
+                c.maxWidth,
+                (d != null && d.missed.isNotEmpty) ? 360.0 : 190.0,
+              );
               final fitsRight = col < weeks - 4 &&
                   (x + cell + 8 + tipWidth <= width) &&
                   (x + cell + 8 + tipWidth <= c.maxWidth);
@@ -611,6 +616,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                 left: (fitsRight ? x + cell + 8 : x - tipWidth - 8)
                     .clamp(0.0, math.max(0.0, c.maxWidth - tipWidth)),
                 top: 0,
+                width: tipWidth,
                 child: _Tip(
                   title: title,
                   rows: rows,
@@ -670,7 +676,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                           hover: h,
                         ),
                       ),
-                      ?tip,
+                      Positioned.fill(child: GlassTooltipLayer(tip: tip)),
                     ],
                   ),
                 ),
@@ -998,26 +1004,29 @@ class _MiniTrendState extends State<_MiniTrend> {
                     ),
                   ),
                 ),
-                if (h != null)
-                  Positioned(
-                    left: (_x(widget.points[h].day, w) + 10 + 190 <= w
-                            ? _x(widget.points[h].day, w) + 10
-                            : _x(widget.points[h].day, w) - 200)
-                        .clamp(0.0, math.max(0.0, w - 190)),
-                    top: -6,
-                    child: _Tip(
-                      title:
-                          '${widget.name} · ${DateFormat('d MMM').format(widget.points[h].day)}',
-                      rows: [
-                        (
-                          'Running',
-                          '${widget.points[h].pct.toStringAsFixed(1)}%',
-                        ),
-                        ('Target', formatPercent(widget.target)),
-                      ],
-                      onDismiss: _clearHover,
+                Positioned.fill(
+                  child: GlassTooltipLayer(
+                    tip: h == null ? null : Positioned(
+                      left: (_x(widget.points[h].day, w) + 10 + 190 <= w
+                              ? _x(widget.points[h].day, w) + 10
+                              : _x(widget.points[h].day, w) - 200)
+                          .clamp(0.0, math.max(0.0, w - 190)),
+                      top: -6,
+                      child: _Tip(
+                        title:
+                            '${widget.name} · ${DateFormat('d MMM').format(widget.points[h].day)}',
+                        rows: [
+                          (
+                            'Running',
+                            '${widget.points[h].pct.toStringAsFixed(1)}%',
+                          ),
+                          ('Target', formatPercent(widget.target)),
+                        ],
+                        onDismiss: _clearHover,
+                      ),
                     ),
                   ),
+                ),
               ],
             ),
           ),

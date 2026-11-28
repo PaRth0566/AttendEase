@@ -437,7 +437,8 @@ class _WebProjectionState extends State<WebProjection> {
               ),
               const SizedBox(width: 8),
               if (estimated)
-                Tooltip(
+                AppTooltip(
+                  glass: true,
                   message:
                       'The report does not say when term ends, so this is '
                       '$kTermEstimateWeeks weeks after the last record. Set the '
@@ -469,10 +470,10 @@ class _WebProjectionState extends State<WebProjection> {
         children: [
           Text('Miss', style: sans(12.5, p.faint)),
           const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: SizedBox(
-              width: 360,
+          Flexible(
+            flex: 3,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   activeTrackColor: p.series1,
@@ -585,17 +586,6 @@ class _WebProjectionState extends State<WebProjection> {
                 '${formatPercent(target)}.',
           );
 
-    final colors = [p.series1, p.series2, p.series3];
-    final legend = Wrap(
-      spacing: 18,
-      runSpacing: 6,
-      children: [
-        _LegendKey(color: p.ink, label: 'So far'),
-        for (final (i, l) in pr.lines.indexed)
-          _LegendKey(color: colors[i], label: l.label, dashed: true),
-      ],
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -604,6 +594,11 @@ class _WebProjectionState extends State<WebProjection> {
         toolbar,
         const SizedBox(height: 12),
         custom,
+        const SizedBox(height: 6),
+        Text(
+          'What-if controls change this preview. Your term end date is saved.',
+          style: sans(12, p.muted, height: 1.4),
+        ),
         const SizedBox(height: 16),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -616,11 +611,11 @@ class _WebProjectionState extends State<WebProjection> {
           ],
         ),
         const SizedBox(height: 12),
-        legend,
+        WebProjectionLegend(projection: pr),
         const SizedBox(height: 12),
         SizedBox(
           height: 260,
-          child: _ProjectionChart(projection: pr, colors: colors),
+          child: WebProjectionChart(projection: pr),
         ),
       ],
     );
@@ -721,11 +716,12 @@ class _Labeled extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 8,
+      runSpacing: 5,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(label, style: sans(13, p.muted)),
-        const SizedBox(width: 8),
         child,
       ],
     );
@@ -1008,13 +1004,35 @@ class _KeyPainter extends CustomPainter {
 
 // ── Chart ───────────────────────────────────────────────────────────────────
 
-class _ProjectionChart extends StatefulWidget {
+List<Color> _projectionColors(WebPalette p) => [p.series1, p.series2, p.series3];
+
+class WebProjectionLegend extends StatelessWidget {
+  const WebProjectionLegend({super.key, required this.projection});
+
   final Projection projection;
-  final List<Color> colors;
-  const _ProjectionChart({required this.projection, required this.colors});
 
   @override
-  State<_ProjectionChart> createState() => _ProjectionChartState();
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final colors = _projectionColors(p);
+    return Wrap(
+      spacing: 18,
+      runSpacing: 6,
+      children: [
+        _LegendKey(color: p.ink, label: 'So far'),
+        for (final (i, line) in projection.lines.indexed)
+          _LegendKey(color: colors[i], label: line.label, dashed: true),
+      ],
+    );
+  }
+}
+
+class WebProjectionChart extends StatefulWidget {
+  final Projection projection;
+  const WebProjectionChart({super.key, required this.projection});
+
+  @override
+  State<WebProjectionChart> createState() => _ProjectionChartState();
 }
 
 class _Geometry {
@@ -1035,7 +1053,7 @@ class _Geometry {
   double y(double pct) => plot.top + plot.height * (1 - (pct - lo) / (hi - lo));
 }
 
-class _ProjectionChartState extends State<_ProjectionChart> {
+class _ProjectionChartState extends State<WebProjectionChart> {
   DateTime? _hover;
   Timer? _dismissTimer;
 
@@ -1113,12 +1131,13 @@ class _ProjectionChartState extends State<_ProjectionChart> {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final pr = widget.projection;
+    final colors = _projectionColors(p);
     return LayoutBuilder(
       builder: (context, c) {
         final size = Size(c.maxWidth, c.maxHeight);
         final g = _geometry(size);
         final hover = _hover;
-        Widget? tip;
+        Positioned? tip;
         if (hover != null) {
           final rows = <(Color, String, double)>[];
           for (final h in pr.history) {
@@ -1127,11 +1146,11 @@ class _ProjectionChartState extends State<_ProjectionChart> {
           if (hover.isAfter(pr.from)) {
             for (final (i, l) in pr.lines.indexed) {
               for (final pt in l.points) {
-                if (pt.day == hover) rows.add((widget.colors[i], l.short, pt.pct));
+                if (pt.day == hover) rows.add((colors[i], l.short, pt.pct));
               }
             }
           }
-          const w = 176.0;
+          final w = math.min(size.width, 176.0);
           tip = Positioned(
             // Right of the crosshair, flipping left before it covers the end labels.
             left: (g.x(hover) + 12 + w <= g.plot.right
@@ -1139,16 +1158,11 @@ class _ProjectionChartState extends State<_ProjectionChart> {
                     : g.x(hover) - 12 - w)
                 .clamp(0.0, size.width - w),
             top: g.plot.top,
+            width: w,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _clearHover,
-              child: Container(
-                width: w,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: p.ink,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+              child: GlassTooltipSurface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -1156,7 +1170,7 @@ class _ProjectionChartState extends State<_ProjectionChart> {
                     Text(
                       DateFormat('EEE d MMM').format(hover) +
                           (hover.isAfter(pr.from) ? ' · projected' : ''),
-                      style: sans(11.5, p.onInk.withValues(alpha: 0.7)),
+                      style: sans(11.5, p.muted),
                     ),
                     const SizedBox(height: 4),
                     for (final (color, label, v) in rows)
@@ -1169,14 +1183,14 @@ class _ProjectionChartState extends State<_ProjectionChart> {
                             Expanded(
                               child: Text(
                                 label,
-                                style: sans(12, p.onInk.withValues(alpha: 0.8)),
+                                style: sans(12, p.muted),
                               ),
                             ),
                             Text(
                               '${v.toStringAsFixed(1)}%',
                               style: sans(
                                 12.5,
-                                p.onInk,
+                                p.ink,
                                 weight: FontWeight.w600,
                                 tabular: true,
                               ),
@@ -1225,14 +1239,14 @@ class _ProjectionChartState extends State<_ProjectionChart> {
                     painter: _ProjectionPainter(
                       projection: pr,
                       geometry: g,
-                      colors: widget.colors,
+                      colors: colors,
                       palette: p,
                       hover: hover,
                       endLabels: size.width >= 560,
                     ),
                   ),
                 ),
-                ?tip,
+                Positioned.fill(child: GlassTooltipLayer(tip: tip)),
               ],
             ),
           ),

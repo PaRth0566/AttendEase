@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -7,7 +6,9 @@ import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/calculation_utils.dart';
 import 'web_app_shell.dart';
+import 'web_day_planner.dart';
 import 'web_insights.dart';
+import 'web_lecture_budget.dart';
 import 'web_projection.dart';
 import 'web_ui.dart';
 
@@ -74,6 +75,12 @@ class _DashboardBody extends StatelessWidget {
           overallRequired: target,
           today: DateTime.now(),
           isJunior: r.isJunior,
+          weeklySchedule: {
+            for (final entry in r.weeklySlots.entries)
+              entry.key: entry.value.map((slot) => slot.subjectId).toList(),
+          },
+          lastDay: r.termEndDay,
+          includeFutureMarks: true,
         );
       } catch (_) {
         week = null;
@@ -87,7 +94,17 @@ class _DashboardBody extends StatelessWidget {
     // Section rhythm: generous on wide screens, tight on a phone where every
     // empty line pushes the next answer below the fold.
     final narrow = AppBreakpoints.isWebMobile(context);
-    final sectionGap = SizedBox(height: narrow ? 36 : 64);
+    final sectionGap = SizedBox(height: narrow ? 28 : 44);
+
+    final overview = _Headline(
+      report: r,
+      percent: overall,
+      target: target,
+      tone: overallTone,
+      attended: attended,
+      total: total,
+      onTrack: onTrack,
+    );
 
     return WebPageScaffold(
       children: [
@@ -99,21 +116,24 @@ class _DashboardBody extends StatelessWidget {
           _SimulationBanner(count: r.simulatedCount),
           const SizedBox(height: 28),
         ],
-        _Headline(
-          report: r,
-          percent: overall,
-          target: target,
-          tone: overallTone,
-          attended: attended,
-          total: total,
-        ),
-        SizedBox(height: narrow ? 24 : 40),
-        _Figures(
-          attended: attended,
-          total: total,
-          onTrack: onTrack,
-          subjects: r.subjects.length,
-        ),
+        if (!r.hasDailyRecords) overview
+        else if (narrow) ...[
+          overview,
+          const SizedBox(height: 20),
+          WebLectureBudget(report: r),
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: overview),
+              const SizedBox(width: 36),
+              Expanded(child: WebLectureBudget(report: r)),
+            ],
+          ),
+        if (r.hasDailyRecords) ...[
+          sectionGap,
+          WebDayPlanner(report: r),
+        ],
         if (standouts.isNotEmpty) ...[
           SizedBox(height: narrow ? 20 : 28),
           WebStandouts(items: standouts),
@@ -121,6 +141,8 @@ class _DashboardBody extends StatelessWidget {
         ] else
           sectionGap,
         if (r.hasDailyRecords) ...[
+          _WeekSection(plan: week, report: r),
+          sectionGap,
           WebSection(
             title: "Where you'll finish",
             note:
@@ -128,8 +150,6 @@ class _DashboardBody extends StatelessWidget {
                 'term could go.',
             child: WebProjection(report: r, overallTarget: target),
           ),
-          sectionGap,
-          _WeekSection(plan: week, report: r),
           sectionGap,
         ],
         _SubjectLedger(report: r, stats: stats, toneOf: subjectTone),
@@ -234,8 +254,8 @@ class _SimulationBanner extends StatelessWidget {
                 TextSpan(
                   text:
                       '$count lecture${count == 1 ? '' : 's'} you marked ahead '
-                      'in the calendar ${count == 1 ? 'is' : 'are'} counted in '
-                      'every number below.',
+                      'in the calendar ${count == 1 ? 'is' : 'are'} included in '
+                      'your overview. Each plan uses the marks in its date range.',
                 ),
               ],
             ),
@@ -267,6 +287,8 @@ class _Headline extends StatelessWidget {
   final int attended;
   final int total;
 
+  final int onTrack;
+
   const _Headline({
     required this.report,
     required this.percent,
@@ -274,16 +296,18 @@ class _Headline extends StatelessWidget {
     required this.tone,
     required this.attended,
     required this.total,
+    required this.onTrack,
   });
 
   String _sentence() {
     if (total == 0) return 'No lectures recorded yet.';
+    if (target <= 0) return 'No minimum overall attendance set.';
     final m = marginLectures(attended, total, target);
-    final t = target.toStringAsFixed(0);
+    final t = formatPercent(target);
     if (m == null) return 'A 100% target can\'t be recovered after an absence.';
-    if (m > 0) return 'You can miss $m more lecture${m == 1 ? '' : 's'}.';
-    if (m == 0) return 'Exactly on the line. Don\'t miss the next one.';
-    return 'Attend the next ${-m} lecture${m == -1 ? '' : 's'} to get back to $t%.';
+    if (m > 0) return 'Room for $m more ${m == 1 ? 'absence' : 'absences'} overall.';
+    if (m == 0) return 'One more absence would take you below $t.';
+    return 'Attend the next ${-m} lecture${m == -1 ? '' : 's'} to reach $t.';
   }
 
   @override
@@ -295,149 +319,46 @@ class _Headline extends StatelessWidget {
       if (r.startDate.isNotEmpty && r.endDate.isNotEmpty)
         '${formatReportDate(r.startDate)} – ${formatReportDate(r.endDate)}',
       if (r.program.isNotEmpty) titleCase(r.program),
-      if (r.semester.isNotEmpty) 'Semester ${r.semester}',
+      if (r.periodLabel.isNotEmpty) r.periodLabel,
     ].join('  ·  ');
 
     final verdict = switch (tone) {
       WebTone.good => 'On track',
-      WebTone.warn => 'Close to the line',
+      WebTone.warn => 'Just below target',
       WebTone.bad => 'Below target',
       WebTone.neutral => 'No data yet',
     };
 
-    final number = Text(
-      total == 0 ? '—' : '${percent.toStringAsFixed(1)}%',
-      style: display(
-        narrow ? 56 : 76,
-        p.ink,
-        weight: FontWeight.w700,
-        height: 1.0,
-      ),
-    );
-    final side = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          _sentence(),
-          style: display(
-            narrow ? 20 : 24,
-            p.ink,
-            weight: FontWeight.w500,
-            height: 1.3,
-          ),
-        ),
-        const SizedBox(height: 12),
+        Text('Attendance overview', style: display(21, p.ink, weight: FontWeight.w700)),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(meta, style: sans(12.5, p.muted, height: 1.5)),
+        ],
+        const SizedBox(height: 16),
         Wrap(
           spacing: 16,
-          runSpacing: 6,
+          runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            Text(total == 0 ? '—' : '${percent.toStringAsFixed(1)}%',
+              style: display(narrow ? 52 : 64, p.ink, weight: FontWeight.w700, height: 1.1, spacing: -2)),
             WebTag(label: verdict, tone: tone),
-            Text(
-              r.isJunior
-                  ? 'Junior college requires 75% overall'
-                  : 'Overall target ${formatPercent(target)}',
-              style: sans(13, p.muted),
-            ),
           ],
         ),
-      ],
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (meta.isNotEmpty) Text(meta, style: sans(13, p.muted, height: 1.5)),
-        SizedBox(height: narrow ? 18 : 24),
-        if (narrow) ...[
-          number,
-          const SizedBox(height: 14),
-          side,
-        ] else
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              number,
-              const SizedBox(width: 36),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: side,
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-class _Figures extends StatelessWidget {
-  final int attended;
-  final int total;
-  final int onTrack;
-  final int subjects;
-
-  const _Figures({
-    required this.attended,
-    required this.total,
-    required this.onTrack,
-    required this.subjects,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final narrow = AppBreakpoints.isWebMobile(context);
-    final items = [
-      ('$attended', 'lectures attended'),
-      ('${total - attended}', 'missed'),
-      ('$total', 'held in total'),
-      ('$onTrack of $subjects', 'subjects on track'),
-    ];
-    Widget cell((String, String) f) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            f.$1,
-            style: display(narrow ? 28 : 34, p.ink, weight: FontWeight.w700, height: 1.1),
-          ),
+        const SizedBox(height: 8),
+        Text(_sentence(), style: sans(16, p.ink, weight: FontWeight.w600, height: 1.4)),
+        const SizedBox(height: 12),
+        if (total > 0) ...[
+          WebMeter(value: percent / 100, color: p.accent, target: target / 100),
           const SizedBox(height: 6),
-          Text(f.$2, style: sans(13, p.muted)),
         ],
-      ),
-    );
-
-    final rows = narrow
-        ? [
-            [items[0], items[1]],
-            [items[2], items[3]],
-          ]
-        : [items];
-    return Column(
-      children: [
-        const Hairline(strong: true),
-        for (final (ri, row) in rows.indexed) ...[
-          if (ri > 0) const Hairline(),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < row.length; i++) ...[
-                  if (i > 0) ...[
-                    const Hairline(vertical: true),
-                    SizedBox(width: narrow ? 16 : 24),
-                  ],
-                  Expanded(child: cell(row[i])),
-                ],
-              ],
-            ),
-          ),
-        ],
-        const Hairline(),
+        Text('$attended of $total lectures attended · ${formatPercent(target)} overall target',
+          style: sans(13, p.muted, height: 1.5)),
+        if (!r.isJunior && r.subjects.isNotEmpty)
+          Text('$onTrack of ${r.subjects.length} subjects on target', style: sans(13, p.muted, height: 1.5)),
       ],
     );
   }
@@ -477,16 +398,29 @@ class _WeekSection extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border.symmetric(horizontal: BorderSide(color: p.rule)),
             ),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < plan.days.length; i++) ...[
-                    if (i > 0) const Hairline(vertical: true),
-                    Expanded(child: _Day(day: plan.days[i], report: report)),
-                  ],
-                ],
-              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 540) {
+                  return WebGrid(
+                    columns: constraints.maxWidth < 300 ? 3 : 4,
+                    gap: 0,
+                    children: [
+                      for (final day in plan.days) _Day(day: day, report: report),
+                    ],
+                  );
+                }
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < plan.days.length; i++) ...[
+                        if (i > 0) const Hairline(vertical: true),
+                        Expanded(child: _Day(day: plan.days[i], report: report)),
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
           ),
           if (plan.days.any((d) => d.dependsOnFuture)) ...[
@@ -547,7 +481,7 @@ class _Day extends StatelessWidget {
     final col = Container(
       color: isToday ? p.sunken : null,
       padding: EdgeInsets.symmetric(
-        vertical: 16,
+        vertical: narrow ? 10 : 16,
         horizontal: narrow ? 4 : 14,
       ),
       child: Column(
@@ -576,16 +510,15 @@ class _Day extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             narrow ? short : word,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: narrow ? TextAlign.center : TextAlign.start,
             style: sans(narrow ? 11.5 : 13, color, weight: FontWeight.w600),
           ),
         ],
       ),
     );
 
-    if (narrow) return col;
-    return Tooltip(
+    return AppTooltip(
+      glass: true,
       message: tip,
       child: col,
     );
@@ -642,6 +575,7 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
     );
 
     return WebSection(
+      key: const ValueKey('web_subject_ledger'),
       title: 'Subjects',
       note: '${r.subjects.length} in this report. Open a row to see its lectures.',
       trailing: Row(
@@ -1028,7 +962,8 @@ class _SubjectDetail extends StatelessWidget {
                         size: 20,
                         simulated: l.simulated,
                       )
-                    : Tooltip(
+                    : AppTooltip(
+                        glass: true,
                         message:
                             '${l.day == null ? l.date : DateFormat('EEE d MMM').format(l.day!)}'
                             '  ${shortTime(l.time)}  ·  ${statusWord(l.status)}'

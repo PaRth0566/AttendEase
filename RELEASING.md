@@ -211,7 +211,7 @@ cannot use Play in-app updates, so the store listing is the correct destination.
 | In-app update never appears in dev | Build was not installed from Play (`flutter run`/sideload/emulator) | Expected — test on a Play-installed build (step 5) |
 | Review dialog never appears | Play quota, or not installed from Play, or gate not met | Normal — use the Rate tile to reach the listing directly |
 | New `play.app-update` R8 warning at release | Consumer ProGuard rules from the app-update lib | Add a scoped `-dontwarn`/`-keep`, never a wildcard (step 3) |
-| Web text renders blank | Inter font not bundled | See the appendix |
+| Web text renders blank | Required fonts missing from the bundle | See the appendix |
 
 ---
 
@@ -230,7 +230,8 @@ What holds it fixed, all of which must stay in place:
 
 - `assets/fonts/` — `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`,
   plus `OFL.txt` (Inter is OFL-licensed; keep the licence with the fonts).
-- The `fonts:` block in `pubspec.yaml` declaring family `Inter` at 400/600/700.
+- The `fonts:` block in `pubspec.yaml` bundles Inter for the shared app theme,
+  Plus Jakarta Sans for the web pages, and Roboto as Flutter's default fallback.
 - `AppTheme.fontFamily` applied to both `lightTheme` and `darkTheme`.
 - `AppTheme._f()` stamping the family onto **component** theme text styles.
   `ThemeData.fontFamily` only reaches `textTheme`, so a raw `TextStyle` in
@@ -241,7 +242,7 @@ To confirm a build is safe:
 
 ```bash
 flutter build web --release
-cat build/web/assets/FontManifest.json   # Inter must appear
+cat build/web/assets/FontManifest.json   # Check Inter, Plus Jakarta Sans, and Roboto
 ```
 
 The real test is loading the site with `fonts.gstatic.com` blocked, or with

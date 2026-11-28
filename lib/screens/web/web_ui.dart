@@ -6,79 +6,18 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
 import '../../theme/theme_provider.dart';
+import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
-import '../../widgets/theme_crossfade.dart';
+import '../../widgets/app_tooltip.dart';
+import 'web_palette.dart';
 import 'web_platform.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Design language: clean, modern student portal.
-//
-// Warm paper, ink, hairline rules and modern geometric display typography
-// (Poppins) paired with Inter for clean, legible body and tabular data.
-// Colour is reserved for attendance data (present / absent / not updated);
-// chrome stays ink-on-paper. Clean, deliberate, non-AI-slop.
-// ─────────────────────────────────────────────────────────────────────────────
+export 'web_palette.dart';
+export '../../widgets/app_tooltip.dart';
 
 const String kDisplay = 'Plus Jakarta Sans';
-const String kSans = 'Plus Jakarta Sans';
+const String kSans = 'Inter';
 const String kSerif = kDisplay;
-
-class WebPalette {
-  final bool dark;
-  const WebPalette._(this.dark);
-
-  static WebPalette of(BuildContext context) =>
-      WebPalette._(Theme.of(context).brightness == Brightness.dark);
-
-  Color get paper => dark ? const Color(0xFF12110F) : const Color(0xFFF6F4EE);
-  Color get raised => dark ? const Color(0xFF1A1916) : const Color(0xFFFCFBF8);
-  Color get sunken => dark ? const Color(0xFF211F1B) : const Color(0xFFEDEAE2);
-  Color get rule => dark ? const Color(0xFF2B2925) : const Color(0xFFDDD8CD);
-  Color get ruleStrong =>
-      dark ? const Color(0xFF45413A) : const Color(0xFFBCB5A7);
-
-  Color get ink => dark ? const Color(0xFFEDE9E0) : const Color(0xFF1B1A17);
-  Color get muted => dark ? const Color(0xFFA7A297) : const Color(0xFF68645A);
-  Color get faint => dark ? const Color(0xFF77736A) : const Color(0xFF9C968A);
-  Color get onInk => paper;
-
-  Color get good => dark ? const Color(0xFF7FCB98) : const Color(0xFF2B7748);
-  Color get bad => dark ? const Color(0xFFF2875C) : const Color(0xFFBF3F0B);
-  Color get warn => dark ? const Color(0xFFE3B65C) : const Color(0xFF9A5E05);
-  Color get link => ink;
-  Color get linkHover => dark ? Colors.white : const Color(0xFF000000);
-
-  // Chart series, in this order only: validated as a set for colour-blind
-  // separation on both surfaces. Identity, never status.
-  Color get series1 => dark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6);
-  Color get series2 => dark ? const Color(0xFFD95926) : const Color(0xFFEB6834);
-  Color get series3 => dark ? const Color(0xFF199E70) : const Color(0xFF1BAF7A);
-
-  Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
-  Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
-  Color get warnSoft => warn.withValues(alpha: dark ? 0.15 : 0.11);
-
-  Color tone(WebTone t) => switch (t) {
-    WebTone.good => good,
-    WebTone.warn => warn,
-    WebTone.bad => bad,
-    WebTone.neutral => muted,
-  };
-
-  Color toneSoft(WebTone t) => switch (t) {
-    WebTone.good => goodSoft,
-    WebTone.warn => warnSoft,
-    WebTone.bad => badSoft,
-    WebTone.neutral => sunken,
-  };
-
-  Color statusColor(String status) => switch (status) {
-    'P' => good,
-    'A' => bad,
-    'NU' => warn,
-    _ => faint,
-  };
-}
 
 // ── Type ────────────────────────────────────────────────────────────────────
 
@@ -145,7 +84,7 @@ TextStyle caps(Color color) =>
 // Attendance logic shared by the web screens
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum WebTone { good, warn, bad, neutral }
+
 
 /// On target is good; within 5 points below is a warning; further is bad.
 WebTone toneFor(double percent, double target, {bool hasData = true}) {
@@ -165,35 +104,37 @@ int? marginLectures(int attended, int total, double target) {
   final req = target / 100;
   if (req <= 0) return total;
   if (percentOf(attended, total) >= target - 1e-9) {
-    return math.max(0, (attended / req - total).floor());
+    return math.max(0, (attended / req - total + 1e-9).floor());
   }
   if (target >= 100) return null;
-  return -(((req * total) - attended) / (1 - req)).ceil();
+  return -((((req * total) - attended) / (1 - req)) - 1e-9).ceil();
 }
 
 /// One sentence for a subject or overall: what to do next.
 String insightFor(int attended, int total, double target) {
   if (total == 0) return 'No lectures recorded yet.';
+  if (target <= 0) return 'There is no minimum attendance target.';
   final m = marginLectures(attended, total, target);
-  final t = target.toStringAsFixed(0);
+  final t = formatPercent(target);
   if (m == null) return 'A 100% target cannot be recovered after an absence.';
   if (m > 0) {
-    return 'You can miss the next $m lecture${m == 1 ? '' : 's'} and stay above $t%.';
+    return 'You can miss the next $m lecture${m == 1 ? '' : 's'} and stay at or above $t.';
   }
   if (m == 0) {
-    return 'Right on the line. Attend the next lecture to stay at $t%.';
+    return 'Attend the next lecture to stay at or above $t.';
   }
   final n = -m;
-  return 'Attend the next $n lecture${n == 1 ? '' : 's'} to reach $t%.';
+  return 'Attend the next $n lecture${n == 1 ? '' : 's'} to reach $t.';
 }
 
-/// The terse form used in tables: "Can miss 4", "Attend 13", "On the line".
+/// The terse form used in tables: "Can miss 4", "Attend 13", "Attend next".
 String standingFor(int attended, int total, double target) {
   if (total == 0) return 'No lectures';
+  if (target <= 0) return 'No minimum';
   final m = marginLectures(attended, total, target);
   if (m == null) return 'Unrecoverable';
   if (m > 0) return 'Can miss $m';
-  if (m == 0) return 'On the line';
+  if (m == 0) return 'Attend next';
   return 'Attend ${-m}';
 }
 
@@ -256,9 +197,9 @@ String statusWord(String s) => switch (s) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Phone-width browser window. Mirrors `AppBreakpoints.isWebMobile`.
-bool webNarrow(BuildContext context) => MediaQuery.sizeOf(context).width < 768;
+bool webNarrow(BuildContext context) => AppBreakpoints.isWebMobile(context);
 
-/// Frosted paper: a translucent bar that blurs whatever scrolls beneath it.
+/// Opaque navigation surface; scrolling text stays clear of its controls.
 /// [edge] picks which side carries the hairline.
 class WebBlurBar extends StatelessWidget {
   final Widget child;
@@ -274,14 +215,9 @@ class WebBlurBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final rule = BorderSide(color: p.rule);
-    // On web (especially mobile browsers), BackdropFilter requires synchronous
-    // GPU framebuffer readbacks and multi-pass shader blurs on every scroll
-    // event, dropping scroll framerates from 60/120fps down to 10-15fps.
-    // Using a high-opacity (95%) paper background gives a pristine, frosted
-    // look with zero rendering penalty and silky-smooth 60/120fps scrolling.
     return Container(
       decoration: BoxDecoration(
-        color: p.paper.withValues(alpha: p.dark ? 0.94 : 0.96),
+        color: p.raised,
         border: edge == AxisDirection.down
             ? Border(bottom: rule)
             : Border(top: rule),
@@ -326,13 +262,13 @@ class WebSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final narrow = MediaQuery.sizeOf(context).width < 768;
+    final narrow = webNarrow(context);
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: display(narrow ? 22 : 26, p.ink, weight: FontWeight.w600),
+          style: display(narrow ? 23 : 28, p.ink, weight: FontWeight.w700, spacing: -0.7),
         ),
         if (note != null) ...[
           const SizedBox(height: 4),
@@ -343,8 +279,8 @@ class WebSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Hairline(strong: true),
-        const SizedBox(height: 18),
+        const Hairline(),
+        const SizedBox(height: 20),
         if (trailing == null)
           head
         else if (narrow) ...[
@@ -369,7 +305,7 @@ class WebSection extends StatelessWidget {
 
 enum _BtnKind { primary, secondary, danger }
 
-/// Ink-filled primary, ruled secondary, or vermilion danger.
+/// Accent-filled primary, ruled secondary, or vermilion danger.
 class WebButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -413,7 +349,7 @@ class WebButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final (Color bg, Color fg, Color? border) = switch (_kind) {
-      _BtnKind.primary => (p.ink, p.onInk, null),
+      _BtnKind.primary => (p.accent, p.onAccent, null),
       _BtnKind.secondary => (p.raised, p.ink, p.ruleStrong),
       _BtnKind.danger => (p.bad, p.dark ? p.paper : Colors.white, null),
     };
@@ -459,7 +395,7 @@ class WebButton extends StatelessWidget {
             Icon(icon, size: compact ? 16 : 18),
             const SizedBox(width: 9),
           ],
-          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+          Flexible(child: Text(label, textAlign: TextAlign.center)),
           if (trailing != null) ...[const SizedBox(width: 7), trailing!],
         ],
       ),
@@ -562,8 +498,9 @@ class _WebLinkState extends State<WebLink> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: InkWell(
         onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(3),
         child: Text.rich(
           TextSpan(
             text: widget.label,
@@ -753,80 +690,85 @@ class WebPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: p.raised,
-        border: Border.all(color: p.rule),
-        borderRadius: BorderRadius.circular(8),
+    return Material(
+      color: p.raised,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: p.rule),
+        borderRadius: BorderRadius.circular(16),
       ),
-      child: child,
+      child: Padding(padding: padding, child: child),
     );
   }
 }
 
-/// "AttendEase" set in Poppins with bold / regular weight contrast.
+/// The AttendEase icon and wordmark used in every web header.
 class WebWordmark extends StatelessWidget {
   final VoidCallback? onTap;
-  final double size;
-  const WebWordmark({super.key, this.onTap, this.size = 25});
+  const WebWordmark({super.key, this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final text = Text.rich(
-      TextSpan(
-        text: 'Attend',
-        style: display(size, p.ink, weight: FontWeight.w700, spacing: -0.4),
-        children: [
-          TextSpan(
-            text: 'Ease',
-            style: display(size, p.ink, weight: FontWeight.w400, spacing: -0.4),
+    final brand = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.asset(
+          'assets/icon/app_icon2.png',
+          width: 28,
+          height: 28,
+          excludeFromSemantics: true,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              text: 'Attend',
+              style: display(21, p.ink, weight: FontWeight.w700, spacing: -0.4),
+              children: const [
+                TextSpan(
+                  text: 'Ease',
+                  style: TextStyle(fontWeight: FontWeight.w400),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        ],
-      ),
+        ),
+      ],
     );
-    if (onTap == null) return text;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: onTap, child: text),
+    if (onTap == null) return brand;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: brand,
     );
   }
 }
 
-/// Light/dark switch that uses the app-wide crossfade.
+/// One action switches the effective brightness, including on the first visit
+/// when the page follows the browser's preference.
 class WebThemeToggle extends StatelessWidget {
   const WebThemeToggle({super.key});
 
-  static void toggle(BuildContext context) {
-    final next = themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark;
-    final controller = ThemeCrossfade.maybeOf(context);
-    if (controller != null) {
-      controller.crossfade(() => themeProvider.setThemeMode(next));
-    } else {
-      themeProvider.setThemeMode(next);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final dark = themeProvider.isDarkMode;
-    final btn = IconButton(
-      onPressed: () => toggle(context),
+    return AppTooltipIconButton(
+      glass: true,
+      tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
+      onPressed: () =>
+          themeProvider.setThemeMode(p.dark ? ThemeMode.light : ThemeMode.dark),
       style: IconButton.styleFrom(
+        minimumSize: const Size.square(44),
         foregroundColor: p.ink,
         hoverColor: p.sunken,
+        focusColor: p.accentSoft,
       ),
       icon: Icon(
-        dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-        size: 19,
+        p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+        size: 20,
       ),
-    );
-    if (webNarrow(context)) return btn;
-    return Tooltip(
-      message: dark ? 'Light mode' : 'Dark mode',
-      child: btn,
     );
   }
 }

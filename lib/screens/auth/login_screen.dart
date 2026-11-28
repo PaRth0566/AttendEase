@@ -16,6 +16,7 @@ import '../../theme/container_transform.dart';
 import '../../utils/db_utils.dart';
 import '../../widgets/terms_notice.dart';
 import 'package:go_router/go_router.dart';
+import '../../widgets/app_tooltip.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
 /// spinner to the button the user actually pressed, and to disable the other
@@ -514,7 +515,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: InputDecoration(
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
+                          suffixIcon: AppTooltipIconButton(
                             icon: Icon(
                               _obscurePassword
                                   ? Icons.visibility_off

@@ -59,6 +59,33 @@ class WebDropBridge {
 bool isAndroidBrowser() =>
     web.window.navigator.userAgent.toLowerCase().contains('android');
 
+void reopenWebPage([String? path]) {
+  if (path == null) {
+    web.window.location.reload();
+  } else {
+    web.window.location.assign(path);
+  }
+}
+
+/// Keep the HTML background and browser chrome aligned with Flutter.
+void setWebDocumentMode(String mode) {
+  web.window.dispatchEvent(
+    web.CustomEvent('attendease-mode', web.CustomEventInit(detail: mode.toJS)),
+  );
+}
+
+/// A static page or another tab can change the same saved preference.
+VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) {
+  final listener = ((web.CustomEvent event) {
+    final mode = event.detail;
+    if (mode != null && mode.isA<JSString>()) {
+      onChanged((mode as JSString).toDart);
+    }
+  }).toJS;
+  web.window.addEventListener('attendease-external-mode', listener);
+  return () => web.window.removeEventListener('attendease-external-mode', listener);
+}
+
 /// Synchronizes a Flutter modal/bottom-sheet with the browser history stack.
 ///
 /// On mobile browsers, the system back button or edge swipe triggers the

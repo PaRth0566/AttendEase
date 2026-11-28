@@ -31,7 +31,7 @@ class WebTimetablePage extends StatelessWidget {
             ],
           );
         }
-        return _TimetableBody(report: r);
+        return _TimetableBody(key: ValueKey(r.uploadedAt), report: r);
       },
     );
   }
@@ -46,7 +46,7 @@ class _DayColumn {
 
 class _TimetableBody extends StatefulWidget {
   final WebReport report;
-  const _TimetableBody({required this.report});
+  const _TimetableBody({super.key, required this.report});
 
   // A Monday, so weekday n falls on this date + (n - 1) days.
   static final _monday = DateTime(2024, 1, 1);
@@ -154,9 +154,16 @@ class _TimetableBodyState extends State<_TimetableBody> {
           style: sans(14, p.muted, height: 1.5),
         ),
         const SizedBox(height: 28),
-        if (_editing)
-          _Editor(report: report, draft: _draft)
-        else if (cols.isEmpty)
+        if (_editing) ...[
+          _Editor(report: report, draft: _draft),
+          if (narrow && report.hasCustomTimetable) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: WebButton.secondary(label: 'Reset to detected timetable', onPressed: _reset),
+            ),
+          ],
+        ] else if (cols.isEmpty)
           const WebEmptyState(
             title: 'No timetable yet',
             message:
@@ -201,7 +208,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
                           onPressed: () => setState(() => _editing = false),
                         ),
                         const Spacer(),
-                        if (report.hasCustomTimetable)
+                        if (!narrow && report.hasCustomTimetable)
                           WebLink(
                             label: 'Reset to detected',
                             size: 13.5,
@@ -515,7 +522,8 @@ class _EditorState extends State<_Editor> {
             timeBtn,
             const SizedBox(width: 12),
             Expanded(child: subject),
-            IconButton(
+            AppTooltipIconButton(
+              glass: true,
               tooltip: 'Remove lecture',
               onPressed: () => setState(() => _draft[wd]!.removeAt(i)),
               icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
