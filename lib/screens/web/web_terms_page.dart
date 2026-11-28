@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
-import 'web_home_page.dart' show openExternal, kPlayUrl, kSapUrl;
+import 'web_links.dart';
 import 'web_ui.dart';
 
 /// Terms and Conditions page for AttendEase Web.

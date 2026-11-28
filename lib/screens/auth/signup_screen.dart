@@ -1,8 +1,10 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
+import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
@@ -92,7 +94,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 ),
                 onPressed: () {
                   context.pop(); // Close dialog
-                  context.go('/setup');
+                  context.go(kIsWeb ? WebRoutes.start : '/setup');
                 },
                 child: const Text('I Understand'),
               ),

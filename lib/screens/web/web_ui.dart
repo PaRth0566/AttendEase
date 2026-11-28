@@ -84,8 +84,6 @@ TextStyle caps(Color color) =>
 // Attendance logic shared by the web screens
 // ─────────────────────────────────────────────────────────────────────────────
 
-
-
 /// On target is good; within 5 points below is a warning; further is bad.
 WebTone toneFor(double percent, double target, {bool hasData = true}) {
   if (!hasData) return WebTone.neutral;
@@ -227,6 +225,65 @@ class WebBlurBar extends StatelessWidget {
   }
 }
 
+class WebScreenHeading extends StatelessWidget {
+  const WebScreenHeading({
+    super.key,
+    required this.title,
+    required this.description,
+    this.action,
+  });
+
+  final String title;
+  final String description;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: display(
+              narrow ? 31 : 42,
+              p.ink,
+              weight: FontWeight.w700,
+              spacing: -1.1,
+              height: 1.1,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(description, style: sans(14, p.muted, height: 1.5)),
+      ],
+    );
+    final trailing = action;
+    if (trailing == null) return heading;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (bounds.maxWidth < 480) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [heading, const SizedBox(height: 14), trailing],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: heading),
+            const SizedBox(width: 24),
+            trailing,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class Hairline extends StatelessWidget {
   final bool vertical;
   final bool strong;
@@ -268,7 +325,12 @@ class WebSection extends StatelessWidget {
       children: [
         Text(
           title,
-          style: display(narrow ? 23 : 28, p.ink, weight: FontWeight.w700, spacing: -0.7),
+          style: display(
+            narrow ? 23 : 28,
+            p.ink,
+            weight: FontWeight.w700,
+            spacing: -0.7,
+          ),
         ),
         if (note != null) ...[
           const SizedBox(height: 4),

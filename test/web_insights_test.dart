@@ -101,8 +101,12 @@ void main() {
   });
 
   group('sections render', () {
-    Future<void> pump(WidgetTester tester, Widget child) async {
-      tester.view.physicalSize = const Size(1100, 900);
+    Future<void> pump(
+      WidgetTester tester,
+      Widget child, {
+      Size size = const Size(1100, 900),
+    }) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -131,6 +135,64 @@ void main() {
         find.textContaining('class days', findRichText: true),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Term at a glance tooltips move to the active row', (tester) async {
+      await pump(tester, WebTermHeatmap(report: _report()));
+      final topLeft = tester.getTopLeft(find.byKey(const ValueKey('term-attendance-grid')));
+      await tester.tapAt(topLeft + const Offset(50, 36));
+      await tester.pumpAndSettle();
+      final monday = find.text('Monday 17 Aug');
+      expect(monday, findsOneWidget);
+      final firstY = tester.getTopLeft(monday).dy;
+
+      await tester.tapAt(topLeft + const Offset(50, 203));
+      await tester.pumpAndSettle();
+      final friday = find.text('Friday 21 Aug');
+      expect(friday, findsOneWidget);
+      expect(tester.getTopLeft(friday).dy, greaterThan(firstY + 75));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phone day details stay below the grid and group repeats', (tester) async {
+      final report = _report();
+      await pump(
+        tester,
+        WebTermHeatmap(report: report.copyWith(lectures: [
+          ...report.lectures,
+          const WebLecture(
+            date: '2026-08-21',
+            subjectId: 2,
+            time: '12:00 PM',
+            status: 'A',
+          ),
+        ])),
+        size: const Size(390, 780),
+      );
+      final grid = find.byKey(const ValueKey('term-attendance-grid'));
+      final before = tester.getRect(grid);
+      await tester.tapAt(before.topLeft + const Offset(50, 203));
+      await tester.pumpAndSettle();
+
+      final friday = find.text('Friday 21 Aug');
+      expect(friday, findsOneWidget);
+      expect(tester.getTopLeft(friday).dy, greaterThan(before.bottom));
+      expect(tester.getRect(grid), before);
+      expect(find.text('Attended 1 of 4 lectures'), findsOneWidget);
+      expect(find.textContaining('Networks ×2', findRichText: true), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(friday, findsOneWidget);
+
+      await tester.tapAt(before.topLeft + const Offset(50, 36));
+      await tester.pumpAndSettle();
+      expect(friday, findsNothing);
+      expect(find.text('Monday 17 Aug'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Monday 17 Aug'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

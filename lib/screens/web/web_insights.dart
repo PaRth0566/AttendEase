@@ -447,6 +447,8 @@ class WebTermHeatmap extends StatefulWidget {
 
 class _WebTermHeatmapState extends State<WebTermHeatmap> {
   DateTime? _hover;
+  DateTime? _selectedDay;
+  final _dayDetailsKey = GlobalKey();
   Timer? _dismissTimer;
 
   @override
@@ -473,6 +475,33 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
     if (_hover != null) setState(() => _hover = null);
   }
 
+  void _selectDay(DateTime? day) {
+    final next = day == _selectedDay ? null : day;
+    if (next == _selectedDay) return;
+    setState(() => _selectedDay = next);
+    if (next == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedDay != next) return;
+      final details = _dayDetailsKey.currentContext;
+      final box = details?.findRenderObject();
+      if (details == null || box is! RenderBox || !box.hasSize) return;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      final visibleBottom =
+          MediaQuery.sizeOf(details).height -
+          MediaQuery.paddingOf(details).bottom;
+      if (bottom > visibleBottom) {
+        Scrollable.ensureVisible(
+          details,
+          alignment: 0.8,
+          duration: MediaQuery.disableAnimationsOf(details)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   static const _gap = 3.0;
   static const _left = 32.0;
   static const _top = 18.0;
@@ -480,6 +509,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
     final r = widget.report;
     final days = _daysOf(r);
     if (days.isEmpty) return const SizedBox.shrink();
@@ -488,9 +518,10 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
     final last = _lastMarked(r)!;
     final (end, _) = termEndFor(r);
     final upcoming = {
-      for (final l in end.isAfter(last)
-          ? r.expectedBetween(last, end)
-          : const <WebLecture>[])
+      for (final l
+          in end.isAfter(last)
+              ? r.expectedBetween(last, end)
+              : const <WebLecture>[])
         l.day!: true,
     };
     final weeks = end.difference(start).inDays ~/ 7 + 1;
@@ -577,69 +608,90 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
             final cell = ((c.maxWidth - _left - (weeks - 1) * _gap) / weeks)
                 .floorToDouble()
                 .clamp(9.0, widget.compact ? 27.0 : 40.0);
-            final width = _left + weeks * (cell + _gap);
+            final width = _left + weeks * (cell + _gap) - _gap;
             final height = _top + 6 * (cell + _gap);
+            final scrollable = narrow && width > c.maxWidth;
             DateTime? dayAt(Offset o) {
               final col = ((o.dx - _left) / (cell + _gap)).floor();
               final row = ((o.dy - _top) / (cell + _gap)).floor();
               if (col < 0 || col >= weeks || row < 0 || row > 5) return null;
-              return DateTime(start.year, start.month, start.day + col * 7 + row);
+              final day = DateTime(
+                start.year,
+                start.month,
+                start.day + col * 7 + row,
+              );
+              return day.isAfter(end) ? null : day;
             }
 
-            final h = _hover;
+            final h = narrow ? _selectedDay : _hover;
             Positioned? tip;
+            Widget? details;
             if (h != null) {
               final d = days[h];
               final title = DateFormat('EEEE d MMM').format(h);
-              final List<(String, String)> rows;
-              if (d != null && d.total > 0) {
-                rows = [
-                  ('Attended', '${d.attended} of ${d.total}'),
-                ];
-              } else if (d != null) {
-                rows = [('Nothing counted (cancelled or not updated)', '')];
-              } else if (upcoming[h] == true) {
-                rows = [('Upcoming', '')];
-              } else {
-                rows = [('No lectures', '')];
-              }
-              final col = h.difference(start).inDays ~/ 7;
-              final x = _left + col * (cell + _gap);
-              final tipWidth = math.min(
-                c.maxWidth,
-                (d != null && d.missed.isNotEmpty) ? 360.0 : 190.0,
-              );
-              final fitsRight = col < weeks - 4 &&
-                  (x + cell + 8 + tipWidth <= width) &&
-                  (x + cell + 8 + tipWidth <= c.maxWidth);
-              tip = Positioned(
-                left: (fitsRight ? x + cell + 8 : x - tipWidth - 8)
-                    .clamp(0.0, math.max(0.0, c.maxWidth - tipWidth)),
-                top: 0,
-                width: tipWidth,
-                child: _Tip(
-                  title: title,
-                  rows: rows,
-                  missed: d?.missed,
-                  onDismiss: _clearHover,
+              final status = switch (d) {
+                _Day(:final attended, :final total) when total > 0 => (
+                  'Attended',
+                  '$attended of $total',
                 ),
-              );
+                _Day() => ('Nothing counted (cancelled or not updated)', ''),
+                null when upcoming[h] == true => ('Upcoming', ''),
+                _ => ('No lectures', ''),
+              };
+              if (narrow) {
+                details = _HeatmapDayDetails(
+                  key: _dayDetailsKey,
+                  title: title,
+                  status: status,
+                  missed: d?.missed ?? const [],
+                  onDismiss: () => _selectDay(null),
+                );
+              } else {
+                final col =
+                    DateTime.utc(h.year, h.month, h.day)
+                        .difference(
+                          DateTime.utc(start.year, start.month, start.day),
+                        )
+                        .inDays ~/
+                    7;
+                final anchor = Rect.fromLTWH(
+                  _left + col * (cell + _gap),
+                  _top + (h.weekday - 1) * (cell + _gap),
+                  cell,
+                  cell,
+                );
+                tip = Positioned.fill(
+                  child: CustomSingleChildLayout(
+                    delegate: _HeatmapTipLayout(anchor),
+                    child: _Tip(
+                      title: title,
+                      rows: [status],
+                      missed: d?.missed,
+                      onDismiss: _clearHover,
+                    ),
+                  ),
+                );
+              }
             }
 
-            return SizedBox(
+            final grid = SizedBox(
               height: height,
               child: MouseRegion(
-                onHover: (e) {
-                  _cancelDismiss();
-                  final d = dayAt(e.localPosition);
-                  if (d != _hover) setState(() => _hover = d);
-                },
-                onExit: (_) => _clearHover(),
+                onHover: narrow
+                    ? null
+                    : (e) {
+                        _cancelDismiss();
+                        final d = dayAt(e.localPosition);
+                        if (d != _hover) setState(() => _hover = d);
+                      },
+                onExit: narrow ? null : (_) => _clearHover(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapDown: (e) {
+                  onTapUp: (e) {
                     final d = dayAt(e.localPosition);
-                    if (d == null || d == _hover) {
+                    if (narrow) {
+                      _selectDay(d);
+                    } else if (d == null) {
                       _clearHover();
                     } else {
                       _cancelDismiss();
@@ -647,22 +699,23 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                       _scheduleDismiss();
                     }
                   },
-                  onPanDown: (e) {
-                    _cancelDismiss();
-                    final d = dayAt(e.localPosition);
-                    if (d != null && d != _hover) setState(() => _hover = d);
-                  },
-                  onPanUpdate: (e) {
-                    _cancelDismiss();
-                    final d = dayAt(e.localPosition);
-                    if (d != null && d != _hover) setState(() => _hover = d);
-                  },
-                  onPanEnd: (_) => _scheduleDismiss(),
-                  onPanCancel: () => _scheduleDismiss(),
+                  onHorizontalDragUpdate: narrow
+                      ? null
+                      : (e) {
+                          _cancelDismiss();
+                          final d = dayAt(e.localPosition);
+                          if (d != null && d != _hover)
+                            setState(() => _hover = d);
+                        },
+                  onHorizontalDragEnd: narrow
+                      ? null
+                      : (_) => _scheduleDismiss(),
+                  onHorizontalDragCancel: narrow ? null : _scheduleDismiss,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
                       CustomPaint(
+                        key: const ValueKey('term-attendance-grid'),
                         size: Size(width, height),
                         painter: _HeatmapPainter(
                           start: start,
@@ -676,17 +729,155 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                           hover: h,
                         ),
                       ),
-                      Positioned.fill(child: GlassTooltipLayer(tip: tip)),
+                      if (!narrow)
+                        Positioned.fill(child: GlassTooltipLayer(tip: tip)),
                     ],
                   ),
                 ),
               ),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (scrollable)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(width: width, child: grid),
+                  )
+                else
+                  grid,
+                if (details != null) ...[const SizedBox(height: 10), details],
+              ],
             );
           },
         ),
       ],
     );
   }
+}
+
+class _HeatmapDayDetails extends StatelessWidget {
+  const _HeatmapDayDetails({
+    super.key,
+    required this.title,
+    required this.status,
+    required this.missed,
+    required this.onDismiss,
+  });
+
+  final String title;
+  final (String, String) status;
+  final List<String> missed;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final (label, count) = status;
+    final missedCounts = <String, int>{};
+    for (final subject in missed) {
+      missedCounts.update(subject, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return GlassTooltipSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: sans(13, p.ink, weight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        count.isEmpty ? label : '$label $count lectures',
+                        style: sans(12, p.muted, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              AppTooltipIconButton(
+                tooltip: 'Close day details',
+                glass: true,
+                onPressed: onDismiss,
+                icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+              ),
+            ],
+          ),
+          if (missedCounts.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Missed  ',
+                    style: TextStyle(color: p.bad, fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(
+                    text: missedCounts.entries
+                        .map((entry) {
+                          return entry.value == 1
+                              ? entry.key
+                              : '${entry.key} ×${entry.value}';
+                        })
+                        .join('  ·  '),
+                  ),
+                ],
+              ),
+              style: sans(12, p.ink, height: 1.45),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _HeatmapTipLayout extends SingleChildLayoutDelegate {
+  const _HeatmapTipLayout(this.anchor);
+
+  final Rect anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(maxWidth: math.min(constraints.maxWidth, 250.0));
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    const gap = 8.0;
+    final right = anchor.right + gap;
+    final left = anchor.left - gap - childSize.width;
+    final maxX = math.max(0.0, size.width - childSize.width);
+    final maxY = math.max(0.0, size.height - childSize.height);
+    final centeredY = anchor.center.dy - childSize.height / 2;
+    if (right <= maxX || left >= 0) {
+      return Offset(
+        right <= maxX ? right : left,
+        maxY == 0 ? centeredY : centeredY.clamp(0.0, maxY),
+      );
+    }
+    final below = anchor.bottom + gap;
+    final above = anchor.top - gap - childSize.height;
+    final top = below <= maxY ||
+            (above < 0 && size.height - anchor.bottom > anchor.top)
+        ? below
+        : above;
+    return Offset(
+      (anchor.center.dx - childSize.width / 2).clamp(0.0, maxX),
+      maxY == 0 ? top : top.clamp(0.0, maxY),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_HeatmapTipLayout oldDelegate) =>
+      oldDelegate.anchor != anchor;
 }
 
 class _Swatch extends StatelessWidget {

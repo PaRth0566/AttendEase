@@ -75,6 +75,7 @@ class AppRouter {
       router.go(kIsWeb ? _webStart : '/');
     },
     redirect: (context, state) async {
+      if (kIsWeb && state.matchedLocation == '/') return _webStart;
       if (state.matchedLocation == '/terms' ||
           state.matchedLocation == '/terms-and-conditions') {
         return WebRoutes.terms;
@@ -106,7 +107,7 @@ class AppRouter {
 
         // /app/* and /setup/* require login
         if (isAppRoute || isSetupRoute) {
-          return kIsWeb ? '/web/home' : '/login';
+          return kIsWeb ? _webStart : '/login';
         }
 
         // Fallback: send to login or the web start page
@@ -115,9 +116,10 @@ class AppRouter {
 
       // ── 2. LOGGED IN ──────────────────────────────────────────
 
-      // Force logged-in users away from Login/Signup pages
+      // The browser planner and the signed-in Android workspace have
+      // independent start pages.
       if (isLoggingIn) {
-        return '/app/dashboard';
+        return kIsWeb ? _webStart : '/app/dashboard';
       }
 
       // /app/* routes require setup completion (subjects must exist)

@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../services/web_report_importer.dart';
 import '../../services/web_report_store.dart';
-import 'web_home_page.dart' show kSapUrl, openExternal;
+import 'web_links.dart';
 import 'web_platform.dart';
 import 'web_ui.dart';
 
@@ -75,7 +75,6 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           ? existing.subjects.first.requiredPercent.toStringAsFixed(0)
           : '70',
     );
-    if (!widget.embedded && existing != null) return;
     _drop.attach(
       onEnter: () {
         if (mounted) setState(() => _dragging = true);
@@ -238,23 +237,6 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     if (!widget.embedded) {
-      if (_phase == _Phase.idle && WebReportStore.instance.hasReport) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            WebButton(
-              label: 'Open my dashboard',
-              trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
-              onPressed: () => context.go('/web/dashboard'),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Your report and saved changes are on this browser.',
-              style: sans(12, p.muted, height: 1.5),
-            ),
-          ],
-        );
-      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

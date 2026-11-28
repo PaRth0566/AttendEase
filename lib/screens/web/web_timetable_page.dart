@@ -48,9 +48,6 @@ class _TimetableBody extends StatefulWidget {
   final WebReport report;
   const _TimetableBody({super.key, required this.report});
 
-  // A Monday, so weekday n falls on this date + (n - 1) days.
-  static final _monday = DateTime(2024, 1, 1);
-
   @override
   State<_TimetableBody> createState() => _TimetableBodyState();
 }
@@ -77,9 +74,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
   List<_DayColumn> _columns() {
     final out = <_DayColumn>[];
     for (var wd = DateTime.monday; wd <= DateTime.sunday; wd++) {
-      final ls = report.expectedOn(
-        _TimetableBody._monday.add(Duration(days: wd - 1)),
-      );
+      final ls = report.expectedOn(_timetableDay(wd));
       if (ls.isNotEmpty) out.add(_DayColumn(wd, ls));
     }
     return out;
@@ -122,45 +117,34 @@ class _TimetableBodyState extends State<_TimetableBody> {
       maxWidth: _editing ? 760 : 1240,
       bottomExtra: _editing ? _barHeight : 0,
       children: [
-        Wrap(
-          spacing: 24,
-          runSpacing: 12,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            Text(
-              'Timetable',
-              style: display(narrow ? 30 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
-            ),
-            if (!_editing)
-              WebButton.secondary(
-                label: 'Edit timetable',
-                icon: Icons.edit_outlined,
-                compact: true,
-                onPressed: _startEditing,
-              ),
-          ],
+        WebScreenHeading(
+          title: _editing ? 'Edit timetable' : 'Timetable',
+          description: _editing
+              ? 'Add, move or remove lectures. Your plans and forecasts use this schedule.'
+              : 'Your weekly schedule for planning and attendance forecasts.',
+          action: _editing
+              ? null
+              : WebButton.secondary(
+                  label: 'Edit timetable',
+                  icon: Icons.edit_outlined,
+                  compact: true,
+                  onPressed: _startEditing,
+                ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          _editing
-              ? 'Add, move or remove lectures for each weekday. Planning, '
-                    'projections and simulated days all follow this week.'
-              : report.hasCustomTimetable
-              ? 'Your own week. Planning, projections and simulated days follow it.'
-              : 'Your usual week, worked out from the lectures in your report. '
-                    'Slots that moved partway through the term are already left out. '
-                    'Not right? Edit it.',
-          style: sans(14, p.muted, height: 1.5),
-        ),
-        const SizedBox(height: 28),
+        SizedBox(height: narrow ? 18 : 26),
         if (_editing) ...[
-          _Editor(report: report, draft: _draft),
+          WebPanel(
+            padding: EdgeInsets.all(narrow ? 14 : 20),
+            child: _Editor(report: report, draft: _draft),
+          ),
           if (narrow && report.hasCustomTimetable) ...[
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerLeft,
-              child: WebButton.secondary(label: 'Reset to detected timetable', onPressed: _reset),
+              child: WebButton.secondary(
+                label: 'Reset to detected timetable',
+                onPressed: _reset,
+              ),
             ),
           ],
         ] else if (cols.isEmpty)
@@ -169,13 +153,16 @@ class _TimetableBodyState extends State<_TimetableBody> {
             message:
                 'The planner needs a few weeks of lectures to learn your timetable.',
           )
-        else if (narrow)
-          _DayList(report: report, columns: cols)
-        else
-          _WeekGrid(report: report, columns: cols),
-        if (!_editing && cols.isNotEmpty) ...[
-          const SizedBox(height: 28),
+        else ...[
           _Summary(report: report, columns: cols),
+          const SizedBox(height: 16),
+          if (narrow)
+            _DayList(report: report, columns: cols)
+          else
+            WebPanel(
+              padding: const EdgeInsets.all(16),
+              child: _WeekGrid(report: report, columns: cols),
+            ),
         ],
       ],
     );
@@ -256,12 +243,12 @@ class _WeekGrid extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         decoration: c.weekday == today
             ? BoxDecoration(
-                border: Border(bottom: BorderSide(color: p.ink, width: 2)),
+                border: Border(bottom: BorderSide(color: p.accent, width: 2)),
               )
             : null,
         child: Text(
-          DateFormat('EEE').format(_TimetableBody._monday.add(Duration(days: c.weekday - 1))).toUpperCase(),
-          style: caps(c.weekday == today ? p.ink : p.faint),
+          DateFormat('EEE').format(_timetableDay(c.weekday)).toUpperCase(),
+          style: caps(c.weekday == today ? p.accent : p.muted),
         ),
       ),
     );
@@ -271,7 +258,10 @@ class _WeekGrid extends StatelessWidget {
       children: [
         Row(
           children: [
-            const SizedBox(width: _timeW),
+            SizedBox(
+              width: _timeW,
+              child: Text('TIME', style: caps(p.muted)),
+            ),
             for (final c in columns) head(c),
           ],
         ),
@@ -295,16 +285,23 @@ class _WeekGrid extends StatelessWidget {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-                      color: c.weekday == today ? p.sunken : null,
+                      color: c.weekday == today ? p.accentSoft : null,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final l in c.lectures.where((l) => l.minuteOfDay == m))
+                          for (final l in c.lectures.where(
+                            (l) => l.minuteOfDay == m,
+                          ))
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Text(
                                 report.subjectName(l.subjectId),
-                                style: sans(13.5, p.ink, weight: FontWeight.w500, height: 1.35),
+                                style: sans(
+                                  13.5,
+                                  p.ink,
+                                  weight: FontWeight.w500,
+                                  height: 1.35,
+                                ),
                               ),
                             ),
                         ],
@@ -323,66 +320,125 @@ class _WeekGrid extends StatelessWidget {
 
 // ── Day list (phone) ────────────────────────────────────────────────────────
 
-class _DayList extends StatelessWidget {
+class _DayList extends StatefulWidget {
   final WebReport report;
   final List<_DayColumn> columns;
   const _DayList({required this.report, required this.columns});
 
   @override
+  State<_DayList> createState() => _DayListState();
+}
+
+class _DayListState extends State<_DayList> {
+  int? _selected;
+
+  @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final today = DateTime.now().weekday;
+    final columns = widget.columns;
+    final selected = columns.any((day) => day.weekday == _selected)
+        ? _selected
+        : null;
+    final visibleDays = selected == null
+        ? columns
+        : columns.where((day) => day.weekday == selected);
+
+    Widget filterChip(int? weekday, String label) => ChoiceChip(
+      label: Text(label),
+      selected: selected == weekday,
+      showCheckmark: false,
+      labelStyle: sans(
+        13,
+        selected == weekday ? p.accent : p.muted,
+        weight: FontWeight.w600,
+      ),
+      backgroundColor: p.raised,
+      selectedColor: p.accentSoft,
+      side: BorderSide(color: selected == weekday ? p.accent : p.rule),
+      onSelected: (_) => setState(() => _selected = weekday),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final c in columns) ...[
-          Row(
-            children: [
-              Text(
-                DateFormat('EEEE').format(_TimetableBody._monday.add(Duration(days: c.weekday - 1))).toUpperCase(),
-                style: caps(c.weekday == today ? p.ink : p.muted),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            filterChip(null, 'All days'),
+            for (final day in columns)
+              filterChip(
+                day.weekday,
+                DateFormat('EEE').format(_timetableDay(day.weekday)),
               ),
-              if (c.weekday == today) ...[
-                const SizedBox(width: 10),
-                Text('TODAY', style: caps(p.faint)),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Hairline(strong: true),
-          for (final l in c.lectures) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 74,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        l.time.isEmpty ? '—' : shortTime(l.time),
-                        style: sans(12.5, p.muted, tabular: true),
-                      ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final c in visibleDays) ...[
+          WebPanel(
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      DateFormat('EEEE').format(_timetableDay(c.weekday)),
+                      style: display(18, p.ink, weight: FontWeight.w700),
                     ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      report.subjectName(l.subjectId),
-                      style: sans(14, p.ink, weight: FontWeight.w500, height: 1.35),
+                    if (c.weekday == today)
+                      Text(
+                        'Today',
+                        style: sans(12, p.accent, weight: FontWeight.w600),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                for (final l in c.lectures) ...[
+                  const Hairline(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 76,
+                          child: Text(
+                            l.time.isEmpty ? '—' : shortTime(l.time),
+                            style: sans(12.5, p.muted, tabular: true),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.report.subjectName(l.subjectId),
+                            style: sans(
+                              14,
+                              p.ink,
+                              weight: FontWeight.w500,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-            const Hairline(),
-          ],
-          const SizedBox(height: 24),
+          ),
+          const SizedBox(height: 10),
         ],
       ],
     );
   }
 }
+
+// The sample week begins on a Monday.
+DateTime _timetableDay(int weekday) => DateTime(2024, 1, weekday);
 
 // ── Summary ─────────────────────────────────────────────────────────────────
 
@@ -395,17 +451,26 @@ class _Summary extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final perWeek = columns.fold<int>(0, (n, c) => n + c.lectures.length);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Hairline(),
-        const SizedBox(height: 14),
-        Text(
-          '$perWeek lecture${perWeek == 1 ? '' : 's'} a week across '
-          '${columns.length} day${columns.length == 1 ? '' : 's'}.',
-          style: sans(13, p.ink, weight: FontWeight.w600),
-        ),
-      ],
+    return WebPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 16,
+        runSpacing: 6,
+        children: [
+          Text(
+            '$perWeek lecture${perWeek == 1 ? '' : 's'} across '
+            '${columns.length} day${columns.length == 1 ? '' : 's'} each week',
+            style: sans(13, p.ink, weight: FontWeight.w600),
+          ),
+          Text(
+            report.hasCustomTimetable
+                ? 'Custom timetable'
+                : 'Detected from report',
+            style: sans(13, p.muted),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -450,7 +515,7 @@ class _EditorState extends State<_Editor> {
       context: context,
       initialTime: _parseTime(slot.time) ?? const TimeOfDay(hour: 9, minute: 0),
     );
-    if (picked == null) return;
+    if (!mounted || picked == null) return;
     setState(
       () => _draft[wd]![i] = TimetableSlot(slot.subjectId, _formatTime(picked)),
     );
@@ -506,7 +571,11 @@ class _EditorState extends State<_Editor> {
             for (final s in r.subjects)
               DropdownMenuItem(
                 value: s.id,
-                child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  s.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: (id) {
@@ -538,9 +607,7 @@ class _EditorState extends State<_Editor> {
       children: [
         for (var wd = DateTime.monday; wd <= DateTime.sunday; wd++) ...[
           Text(
-            DateFormat('EEEE')
-                .format(_TimetableBody._monday.add(Duration(days: wd - 1)))
-                .toUpperCase(),
+            DateFormat('EEEE').format(_timetableDay(wd)).toUpperCase(),
             style: caps(p.muted),
           ),
           const SizedBox(height: 8),
