@@ -587,6 +587,10 @@ void main() {
     testWidgets('sample timetable updates without creating a report', (tester) async {
       await pumpAt(tester, '/web/home', size: const Size(320, 700));
       expect(find.text('82.8%'), findsOneWidget);
+      expect(
+        find.text('Computer Networks drops to 71.4%, below its 75% target.'),
+        findsOneWidget,
+      );
       final networks = find.text('Computer Networks');
       await tester.ensureVisible(networks);
       await tester.tap(networks);
@@ -896,11 +900,33 @@ void main() {
         final tag = '${mode.name}_${size.width.toInt()}';
 
         testWidgets('home $tag', (tester) async {
-
           await pumpAt(tester, '/web/home', size: size, mode: mode);
           expect(find.byType(WebHomePage), findsOneWidget);
-          expect(find.byType(WebWhatsAppShareButton), findsOneWidget);
+          expect(find.text('Plan your attendance'), findsOneWidget);
+          expect(find.text('Sample timetable'), findsOneWidget);
+          expect(shareButton, findsOneWidget);
+          expect(find.text('Share on WhatsApp'), findsOneWidget);
           expect(headerLogo, findsOneWidget);
+
+          final share = tester.getRect(shareButton);
+          final importButton = tester.getRect(find.text('Import attendance PDF'));
+          final dashboard = tester.getRect(find.text('Dashboard preview'));
+          expect(share.top, greaterThan(importButton.bottom));
+          expect(share.bottom, lessThan(dashboard.top));
+
+          final forecast = tester.getRect(
+            find.byKey(const ValueKey('home-forecast-preview')),
+          );
+          final grid = tester.getRect(
+            find.byKey(const ValueKey('home-attendance-grid-preview')),
+          );
+          if (size.width == 1440) {
+            expect(forecast.top, grid.top);
+            expect(forecast.bottom, grid.bottom);
+            expect(grid.left, greaterThan(forecast.right));
+          } else {
+            expect(grid.top, greaterThan(forecast.bottom));
+          }
           expect(tester.takeException(), isNull);
         });
 

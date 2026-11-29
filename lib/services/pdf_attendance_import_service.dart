@@ -7,6 +7,7 @@ import '../database/subject_dao.dart';
 import '../database/timetable_dao.dart';
 import '../models/subject.dart';
 import '../models/timetable_entry.dart';
+import 'local_pdf_parser.dart';
 
 class PdfAttendanceImportResult {
   final int semester;
@@ -46,8 +47,7 @@ class PdfAttendanceImportService {
   /// Public because `ReportOwnerCheck` compares a report's subject list against
   /// the stored one to decide whether they are the same curriculum, and it has to
   /// draw that line in exactly the same place this import does.
-  static String nameKey(String raw) =>
-      raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  static String nameKey(String raw) => LocalPdfParser.subjectNameKey(raw);
 
   Future<PdfAttendanceImportResult> replaceSemesterFromParsedPdf({
     required Map<String, dynamic> data,

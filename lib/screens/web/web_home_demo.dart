@@ -103,25 +103,37 @@ class _WebSamplePlannerState extends State<WebSamplePlanner> {
         .firstOrNull;
 
     return WebPanel(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Interactive sample · Monday',
-            style: sans(12, p.accent, weight: FontWeight.w700),
+          Semantics(
+            header: true,
+            child: Text(
+              'Sample timetable',
+              style: display(20, p.ink, weight: FontWeight.w700),
+            ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
-            'Plan a day off',
-            style: display(25, p.ink, weight: FontWeight.w700, spacing: -0.7),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Toggle the classes you’d miss to see what changes.',
+            'Select the lectures you’d miss.',
             style: sans(13, p.muted, height: 1.45),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+          Padding(
+            padding: const EdgeInsets.only(right: 2, bottom: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Monday',
+                    style: sans(12, p.muted, weight: FontWeight.w600),
+                  ),
+                ),
+                Text('Miss', style: sans(12, p.muted)),
+              ],
+            ),
+          ),
           for (final slot in _slots) ...[
             const Hairline(),
             _SampleLecture(
@@ -133,63 +145,55 @@ class _WebSamplePlannerState extends State<WebSamplePlanner> {
               }),
             ),
           ],
-          const SizedBox(height: 10),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: p.sunken,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Projected overall',
-                    style: sans(12, p.muted, weight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 3),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        formatPercent(overall),
-                        style: display(
-                          34,
-                          p.ink,
-                          spacing: -1.3,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                      WebTag(
-                        label: overall >= result.target
-                            ? 'Overall on target'
-                            : 'Below overall target',
-                        tone: toneFor(overall, result.target),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  WebMeter(value: overall / 100, color: p.accent, target: .75),
-                  const SizedBox(height: 8),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      atRisk == null
-                          ? 'All three subjects meet their 75% target.'
-                          : '${atRisk.label} falls to ${formatPercent(percentOf(atRisk.attended, atRisk.total))} with a 75% target.',
-                      style: sans(
-                        12.5,
-                        atRisk == null ? p.good : p.bad,
-                        height: 1.4,
-                        weight: FontWeight.w600,
+          const Hairline(),
+          const SizedBox(height: 13),
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Projected attendance',
+                            style: sans(13, p.ink, weight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${result.target.toStringAsFixed(0)}% overall target',
+                            style: sans(12, p.muted),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 10),
+                    Text(
+                      formatPercent(overall),
+                      style: sans(
+                        26,
+                        overall < result.target ? p.bad : p.ink,
+                        weight: FontWeight.w700,
+                        tabular: true,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  atRisk == null
+                      ? 'All three subjects meet their 75% target.'
+                      : '${atRisk.label} drops to ${formatPercent(percentOf(atRisk.attended, atRisk.total))}, below its 75% target.',
+                  style: sans(
+                    12.5,
+                    atRisk == null ? p.muted : p.bad,
+                    height: 1.4,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
@@ -219,22 +223,21 @@ class _SampleLecture extends StatelessWidget {
       checked: missed,
       onTap: onToggle,
       child: ExcludeSemantics(
-        child: Ink(
-          color: missed ? p.accentSoft : null,
-          child: InkWell(
-            onTap: onToggle,
+        child: InkWell(
+          onTap: onToggle,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  Icon(
-                    missed
-                        ? Icons.check_box_rounded
-                        : Icons.check_box_outline_blank_rounded,
-                    size: 20,
-                    color: missed ? p.accent : p.muted,
+                  SizedBox(
+                    width: 68,
+                    child: Text(
+                      time,
+                      style: sans(11.5, p.muted, tabular: true),
+                    ),
                   ),
-                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       subject,
@@ -246,8 +249,17 @@ class _SampleLecture extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(time, style: sans(11, p.muted, tabular: true)),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(
+                      missed
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: 18,
+                      color: missed ? p.accent : p.muted,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -280,7 +292,7 @@ class WebHomeInsights extends StatelessWidget {
         Semantics(
           header: true,
           child: Text(
-            'After you upload a report',
+            'Dashboard preview',
             style: display(
               narrow ? 27 : 34,
               p.ink,
@@ -292,14 +304,14 @@ class WebHomeInsights extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Your dashboard uses your SAP report to build these insights. '
-          'The examples below use sample data.',
+          'These charts use sample data.',
           style: sans(14, p.muted, height: 1.5),
         ),
         const SizedBox(height: 20),
         LayoutBuilder(
           builder: (context, bounds) {
             final forecast = _InsightPreview(
+              key: const ValueKey('home-forecast-preview'),
               title: 'Where you’ll finish',
               description: narrow
                   ? 'Compare term-end scenarios or tap two points on So far to see what changed between dates.'
@@ -317,6 +329,7 @@ class WebHomeInsights extends StatelessWidget {
               ),
             );
             final grid = _InsightPreview(
+              key: const ValueKey('home-attendance-grid-preview'),
               title: 'Attendance grid',
               description:
                   'See which days you attended. Tap a square for the lecture count.',
@@ -328,12 +341,12 @@ class WebHomeInsights extends StatelessWidget {
                 children: [forecast, const SizedBox(height: 14), grid],
               );
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            return Table(
+              defaultVerticalAlignment:
+                  TableCellVerticalAlignment.intrinsicHeight,
+              columnWidths: const {1: FixedColumnWidth(18)},
               children: [
-                Expanded(child: forecast),
-                const SizedBox(width: 18),
-                Expanded(child: grid),
+                TableRow(children: [forecast, const SizedBox.shrink(), grid]),
               ],
             );
           },
@@ -347,6 +360,7 @@ class WebHomeInsights extends StatelessWidget {
 
 class _InsightPreview extends StatelessWidget {
   const _InsightPreview({
+    super.key,
     required this.title,
     required this.description,
     required this.child,

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -7,6 +8,7 @@ import 'package:attend_ease/database/db_helper.dart';
 import 'package:attend_ease/database/subject_dao.dart';
 import 'package:attend_ease/services/attendance_report_sync_service.dart';
 import 'package:attend_ease/services/local_pdf_parser.dart';
+import 'package:attend_ease/services/web_report_importer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +25,59 @@ void main() {
       '${await getDatabasesPath()}/${DBHelper.databaseFileName}',
     );
   }
+
+  test('Android and web count the same lectures from the same PDF', () async {
+    SharedPreferences.setMockInitialValues({});
+    await initTestDb();
+    final doc = pw.Document();
+    const rows = [
+      '1 Data Structures Aug 3, 2026 9:20:00 AM 10:10:00 AM P',
+      '2 DATA STRUCTURES Aug 3, 2026 10:20:00 AM 11:10:00 AM A',
+      '3 DATA STRUCTURES Aug 3, 2026 9:20:00 AM 10:10:00 AM P',
+      '4 Data Structures Aug 4, 2026 9:20:00 AM 10:10:00 AM NU',
+      '5 Data Structures Aug 5, 2026 9:20:00 AM 10:10:00 AM NC',
+      '6 Operating Systems Aug 5, 2026 10:20:00 AM 11:10:00 AM P',
+    ];
+    doc.addPage(
+      pw.Page(
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text('Attendance Report TEST STUDENT Student Name'),
+            pw.Text('Academic Year & Academic Session 2026-2027, Semester V'),
+            pw.Text('Program Name Bachelor of Science (Computer Science)'),
+            pw.Text('Attendance Report Duration : From 03.08.2026 to 05.08.2026'),
+            for (final row in rows) pw.Text(row),
+          ],
+        ),
+      ),
+    );
+    final bytes = await doc.save();
+    final mobile = await const AttendanceReportSyncService().syncFromBytes(
+      bytes,
+      backup: false,
+    );
+    final web = await WebReportImporter.parseLocally(
+      bytes: bytes,
+      fileName: 'attendance.pdf',
+      overallTarget: 75,
+      subjectTarget: 70,
+    );
+
+    expect(mobile?.semester, 5);
+    final mobileSubjects = await SubjectDao().getSubjectsBySemester(5);
+    final mobileStats = await AttendanceDao().getAttendanceStats(5);
+    final webStats = web.stats;
+    const expected = {
+      'Data Structures': {'attended': 1, 'total': 2},
+      'Operating Systems': {'attended': 1, 'total': 1},
+    };
+    expect({
+      for (final s in mobileSubjects) s.name: mobileStats[s.id],
+    }, expected);
+    expect({for (final s in web.subjects) s.name: webStats[s.id]}, expected);
+    expect(web.lectures, hasLength(5));
+  });
 
   Map<String, dynamic> sampleFyjcReportData({String studentName = 'NEEL DOLIA'}) {
     return {

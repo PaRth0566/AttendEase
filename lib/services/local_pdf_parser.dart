@@ -19,6 +19,10 @@ class _SlotSighting {
 /// (which is unique to attendance rows), then look BACKWARDS in the
 /// text to find the Sr No. and Course Name.
 class LocalPdfParser {
+  /// Matches the same course across rows and repeated imports.
+  static String subjectNameKey(String name) =>
+      name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
   static Future<Map<String, dynamic>> extractAttendanceFromPdf(
     Uint8List bytes,
   ) async {
@@ -435,6 +439,7 @@ class LocalPdfParser {
       int lastEnd = 0;
       final seenKeys = <String>{};
       final dateCounts = <String, int>{};
+      final courseNames = <String, String>{};
       // Rows whose status matched but whose subject or date could not be
       // read, plus rows whose status never matched at all.
       skippedRows =
@@ -464,8 +469,8 @@ class LocalPdfParser {
 
         // The name is the tail after the row's Sr No. Resolved right-to-left so
         // a page-break banner before the row cannot be absorbed into it.
-        final courseName = _courseNameFrom(between);
-        if (courseName == null) {
+        final rawCourseName = _courseNameFrom(between);
+        if (rawCourseName == null) {
           skippedRows++;
           debugPrint(
             '[Parser] No course found in between text: "${between.length > 100 ? between.substring(between.length - 100) : between}"',
@@ -480,17 +485,19 @@ class LocalPdfParser {
           continue;
         }
 
-        // Deduplicate EXACT IDENTICAL rows (same subject, date, time)
-        // This prevents double-counting if the PDF parser weirdly repeats a line.
-        final key = '$courseName|$isoDate|$timeStr';
-        if (seenKeys.contains(key)) continue;
-        seenKeys.add(key);
+        // Use one subject identity before deduplicating or assigning date suffixes.
+        // Keep the first spelling for display.
+        final courseKey = subjectNameKey(rawCourseName);
+        final courseName = courseNames.putIfAbsent(
+          courseKey,
+          () => rawCourseName,
+        );
+        if (!seenKeys.add('$courseKey|$isoDate|$timeStr')) continue;
 
         // Track how many lectures for this subject on this date have been seen.
         // If > 1, append an index (e.g., "2025-11-05_2").
-        // This stops SQLite from overwriting the first lecture on the same day,
-        // while also excluding it from calendar views (because length > 10).
-        final dateCountKey = '$courseName|$isoDate';
+        // This stops SQLite from overwriting the first lecture on the same day.
+        final dateCountKey = '$courseKey|$isoDate';
         dateCounts[dateCountKey] = (dateCounts[dateCountKey] ?? 0) + 1;
         final count = dateCounts[dateCountKey]!;
         final finalDate = count > 1 ? '${isoDate}_$count' : isoDate;

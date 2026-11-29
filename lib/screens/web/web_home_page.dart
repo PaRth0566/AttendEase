@@ -87,13 +87,13 @@ class WebHomePage extends StatelessWidget {
                         final intro = _Intro(wide: wide);
                         return Padding(
                           padding: EdgeInsets.symmetric(
-                            vertical: wide ? 58 : 28,
+                            vertical: wide ? 52 : 26,
                           ),
                           child: wide
                               ? Row(
                                   children: [
                                     Expanded(flex: 10, child: intro),
-                                    const SizedBox(width: 48),
+                                    const SizedBox(width: 56),
                                     const Expanded(
                                       flex: 10,
                                       child: WebSamplePlanner(),
@@ -136,38 +136,25 @@ class _Intro extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Attendance planner for SVKM',
-          style: sans(13, p.muted, weight: FontWeight.w600),
-        ),
-        const SizedBox(height: 14),
         Semantics(
           header: true,
-          child: Text.rich(
-            TextSpan(
-              text: 'Can I miss\n',
-              children: [
-                TextSpan(
-                  text: 'this lecture?',
-                  style: TextStyle(color: p.accent),
-                ),
-              ],
-            ),
+          child: Text(
+            'Plan your attendance',
             style: display(
-              wide ? 66 : 44,
+              wide ? 48 : 36,
               p.ink,
               weight: FontWeight.w700,
-              spacing: wide ? -3.1 : -1.9,
-              height: 1.05,
+              spacing: wide ? -1.7 : -1.0,
+              height: 1.1,
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 408),
           child: Text(
-            'Use your SAP report to see which classes you can skip and which ones you need to attend to stay on target.',
-            style: sans(wide ? 17 : 15, p.muted, height: 1.5),
+            'Upload your SVKM SAP report to check your attendance and see which lectures you can afford to miss.',
+            style: sans(16, p.muted, height: 1.5),
           ),
         ),
         const SizedBox(height: 24),
