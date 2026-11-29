@@ -3,6 +3,7 @@
   const root = document.documentElement;
   const key = 'flutter.themeMode';
   let mode = 'system';
+  let switching = false;
 
   function savedMode() {
     try {
@@ -32,6 +33,51 @@
     window.dispatchEvent(new CustomEvent('attendease-external-mode', { detail: mode }));
   }
 
+  function select(value) {
+    render(value);
+    try { localStorage.setItem(key, JSON.stringify(mode)); } catch { /* Session only. */ }
+  }
+
+  async function toggle() {
+    if (switching) return;
+    const next = root.dataset.mode === 'dark' ? 'light' : 'dark';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate) {
+      select(next);
+      return;
+    }
+
+    switching = true;
+    const screen = document.createElement('div');
+    screen.className = 'theme-shutters';
+    screen.setAttribute('aria-hidden', 'true');
+    const shutters = [document.createElement('div'), document.createElement('div')];
+    screen.append(...shutters);
+    document.body.append(screen);
+
+    function slide(from, to, duration, easing) {
+      const frames = [{ transform: `scaleY(${from})` }, { transform: `scaleY(${to})` }];
+      const options = { duration, easing, fill: 'forwards' };
+      const dim = [from, to].map(progress => ({
+        backgroundColor: `rgba(11, 11, 13, ${0.24 * progress})`
+      }));
+      return Promise.all([
+        screen.animate(dim, options).finished,
+        ...shutters.map(shutter => shutter.animate(frames, options).finished)
+      ]);
+    }
+
+    try {
+      await slide(0, 1, 160, 'cubic-bezier(.55, .055, .675, .19)');
+      select(next);
+      await slide(1, 0, 240, 'cubic-bezier(.215, .61, .355, 1)');
+    } catch {
+      select(next);
+    } finally {
+      screen.remove();
+      switching = false;
+    }
+  }
+
   render(savedMode());
   system.addEventListener('change', () => render(mode));
   window.addEventListener('attendease-mode', (event) => render(event.detail));
@@ -45,9 +91,6 @@
     const button = document.querySelector('[data-toggle-theme]');
     if (!button) return;
     render(mode);
-    button.addEventListener('click', () => {
-      render(root.dataset.mode === 'dark' ? 'light' : 'dark');
-      try { localStorage.setItem(key, JSON.stringify(mode)); } catch { /* Session only. */ }
-    });
+    button.addEventListener('click', toggle);
   });
 })();

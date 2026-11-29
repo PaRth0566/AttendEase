@@ -9,6 +9,7 @@ import '../../theme/theme_provider.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/app_tooltip.dart';
+import '../../widgets/theme_crossfade.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
 
@@ -831,8 +832,15 @@ class WebThemeToggle extends StatelessWidget {
     return AppTooltipIconButton(
       glass: true,
       tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
-      onPressed: () =>
-          themeProvider.setThemeMode(p.dark ? ThemeMode.light : ThemeMode.dark),
+      onPressed: () {
+        final next = p.dark ? ThemeMode.light : ThemeMode.dark;
+        final transition = ThemeCrossfade.maybeOf(context);
+        if (transition == null) {
+          themeProvider.setThemeMode(next);
+        } else {
+          transition.crossfade(() => themeProvider.setThemeMode(next));
+        }
+      },
       style: IconButton.styleFrom(
         minimumSize: const Size.square(44),
         foregroundColor: p.ink,

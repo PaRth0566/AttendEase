@@ -23,3 +23,24 @@
   --accent: #a2b6ff;
   --danger: #ffa198;
 }
+
+.theme-shutters {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.theme-shutters > div {
+  position: absolute;
+  inset-inline: 0;
+  height: 50%;
+  background: #0b0b0d;
+  transform: scaleY(0);
+}
+.theme-shutters > div:first-child {
+  top: 0;
+  transform-origin: top;
+}
+.theme-shutters > div:last-child {
+  bottom: 0;
+  transform-origin: bottom;
+}

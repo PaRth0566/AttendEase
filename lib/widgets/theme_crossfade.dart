@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-/// Wraps the whole app so a theme change reads as one smooth crossfade instead
-/// of an abrupt flip.
+/// Reveals the new theme through a closing screen on the web, or through a
+/// snapshot crossfade in the installed app.
 ///
 /// ## Why a snapshot crossfade and not `AnimatedTheme`
 ///
@@ -48,6 +48,7 @@ class ThemeCrossfade extends StatefulWidget {
     required this.child,
     this.duration = const Duration(milliseconds: 300),
     this.curve = Curves.easeInOutCubic,
+    this.screenTransition = kIsWeb,
     super.key,
   });
 
@@ -60,6 +61,9 @@ class ThemeCrossfade extends StatefulWidget {
   /// Applied to the fade. Ease-in-out cubic so the dissolve accelerates smoothly
   /// off the old theme and decelerates onto the new one.
   final Curve curve;
+
+  /// Close over the live screen and reveal the new theme without a screenshot.
+  final bool screenTransition;
 
   /// The nearest controller above [context]. Throws if none is mounted.
   static ThemeCrossfadeController of(BuildContext context) {
@@ -104,10 +108,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   /// layer to photograph.
   final GlobalKey _boundaryKey = GlobalKey();
 
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: widget.duration,
-  );
+  late final AnimationController _controller;
 
   /// The outgoing frame, held only for the length of one fade. Null at rest.
   ui.Image? _snapshot;
@@ -116,6 +117,13 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
 
   /// Guards against a second toggle landing mid-fade.
   bool _capturing = false;
+  bool _screenTransitioning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: widget.duration);
+  }
 
   @override
   void dispose() {
@@ -131,6 +139,10 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
   }) async {
+    if (widget.screenTransition) {
+      await _closeAndOpen(applyThemeChange, onMidpoint);
+      return;
+    }
     if (kIsWeb) {
       applyThemeChange();
       onMidpoint?.call();
@@ -185,6 +197,47 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     _controller.reset();
   }
 
+  Future<void> _closeAndOpen(
+    VoidCallback applyThemeChange,
+    VoidCallback? onMidpoint,
+  ) async {
+    if (_screenTransitioning) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      applyThemeChange();
+      onMidpoint?.call();
+      return;
+    }
+    setState(() => _screenTransitioning = true);
+    try {
+      await _controller
+          .animateTo(
+            _ScreenShutters.closed,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeInCubic,
+          )
+          .orCancel;
+      applyThemeChange();
+      onMidpoint?.call();
+      // Give the new palette a painted frame before opening the shutters.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      await _controller
+          .animateTo(
+            1,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          )
+          .orCancel;
+    } on TickerCanceled {
+      // The screen was removed while the animation was running.
+    } finally {
+      if (mounted) {
+        setState(() => _screenTransitioning = false);
+        _controller.reset();
+      }
+    }
+  }
+
   Future<ui.Image?> _capture() async {
     final context = _boundaryKey.currentContext;
     final object = context?.findRenderObject();
@@ -211,7 +264,16 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        RepaintBoundary(key: _boundaryKey, child: widget.child),
+        if (widget.screenTransition)
+          widget.child
+        else
+          RepaintBoundary(key: _boundaryKey, child: widget.child),
+        if (_screenTransitioning)
+          Positioned.fill(
+            child: AbsorbPointer(
+              child: CustomPaint(painter: _ScreenShutters(_controller)),
+            ),
+          ),
         if (_snapshot != null)
           Positioned.fill(
             child: IgnorePointer(
@@ -245,6 +307,42 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       ],
     );
   }
+}
+
+class _ScreenShutters extends CustomPainter {
+  _ScreenShutters(this.animation) : super(repaint: animation);
+
+  static const closed = 0.4;
+  static const _black = Color(0xFF0B0B0D);
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = animation.value;
+    final amount = frame <= closed
+        ? frame / closed
+        : (1 - frame) / (1 - closed);
+    final paint = Paint()..color = _black;
+    final screen = Offset.zero & size;
+    if (amount >= 1) {
+      canvas.drawRect(screen, paint);
+      return;
+    }
+    canvas.drawRect(
+      screen,
+      Paint()..color = _black.withValues(alpha: 0.24 * amount),
+    );
+    final edge = size.height / 2 * amount;
+    canvas.drawRect(Rect.fromLTRB(0, 0, size.width, edge), paint);
+    canvas.drawRect(
+      Rect.fromLTRB(0, size.height - edge, size.width, size.height),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ScreenShutters oldDelegate) =>
+      oldDelegate.animation != animation;
 }
 
 class _HoleClipper extends CustomClipper<Path> {

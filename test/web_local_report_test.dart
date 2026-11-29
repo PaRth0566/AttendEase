@@ -13,15 +13,17 @@ import 'package:attend_ease/screens/web/web_faq_page.dart';
 import 'package:attend_ease/screens/web/web_home_page.dart';
 import 'package:attend_ease/screens/web/web_links.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
+import 'package:attend_ease/screens/web/web_pull_to_refresh.dart';
 import 'package:attend_ease/screens/web/web_share.dart';
 import 'package:attend_ease/screens/web/web_terms_page.dart';
 import 'package:attend_ease/screens/web/web_timetable_page.dart';
 import 'package:attend_ease/screens/web/web_ui.dart'
-    show WebWordmark, kDisplay, marginLectures;
+    show WebThemeToggle, WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/theme_provider.dart';
+import 'package:attend_ease/widgets/theme_crossfade.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,6 +162,45 @@ void main() {
       expect(message, contains('optional SAP auto-sync'));
     }
   });
+
+  for (final reduceMotion in [false, true]) {
+    testWidgets('web theme changes both ways (reduced motion: $reduceMotion)', (
+      tester,
+    ) async {
+      themeProvider.initializeTheme('light');
+      addTearDown(() => themeProvider.initializeTheme(null));
+      await tester.pumpWidget(
+        AnimatedBuilder(
+          animation: themeProvider,
+          builder: (context, _) => MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: themeProvider.themeMode,
+            themeAnimationDuration: Duration.zero,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+              child: ThemeCrossfade(screenTransition: true, child: child!),
+            ),
+            home: const Scaffold(body: Center(child: WebThemeToggle())),
+          ),
+        ),
+      );
+
+      for (final next in [ThemeMode.dark, ThemeMode.light]) {
+        final previous = themeProvider.themeMode;
+        await tester.tap(find.byType(WebThemeToggle));
+        await tester.pump();
+        if (!reduceMotion) {
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(themeProvider.themeMode, previous);
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(themeProvider.themeMode, next);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('day planner replaces simulations on its date and keeps earlier ones', () {
     const monday = '2026-11-30';
@@ -436,6 +477,7 @@ void main() {
       String location, {
       Size size = const Size(1440, 1000),
       ThemeMode mode = ThemeMode.light,
+      RefreshCallback? onRefresh,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -455,6 +497,8 @@ void main() {
           darkTheme: AppTheme.darkTheme,
           themeMode: mode,
           routerConfig: router,
+          builder: (context, child) =>
+              WebPullToRefresh(onRefresh: onRefresh, child: child!),
         ),
       );
       await tester.pumpAndSettle();
@@ -467,6 +511,42 @@ void main() {
       expect(find.byType(WebHomePage), findsOneWidget);
       await pumpAt(tester, '/web/upload');
       expect(find.byType(WebHomePage), findsOneWidget);
+    });
+
+    testWidgets('pulling down refreshes every phone web page', (tester) async {
+      var refreshes = 0;
+      const viewport = Size(390, 780);
+      await pumpAt(
+        tester,
+        '/web/home',
+        size: viewport,
+        onRefresh: () async { refreshes++; },
+      );
+      Future<void> pull() async {
+        await tester.dragFrom(const Offset(180, 170), const Offset(0, 500));
+        await tester.pumpAndSettle();
+      }
+
+      await pull();
+      expect(refreshes, 1);
+      await tester.dragFrom(const Offset(180, 620), const Offset(0, -460));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(180, 310), const Offset(0, 170));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+      await WebReportStore.instance.save(sampleReport());
+      final report = WebReportStore.instance.report;
+      for (final (index, route) in const [
+        '/web/dashboard', '/web/calendar', '/web/timetable', '/web/profile',
+        '/web/faq', '/web/terms',
+      ].indexed) {
+        router.go(route);
+        await tester.pumpAndSettle();
+        await pull();
+        expect(refreshes, index + 2, reason: route);
+        expect(router.routeInformationProvider.value.uri.path, route);
+        expect(WebReportStore.instance.report, same(report));
+      }
     });
 
     testWidgets('sample timetable updates without creating a report', (tester) async {
