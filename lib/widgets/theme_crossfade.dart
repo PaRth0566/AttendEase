@@ -243,9 +243,6 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     try {
       applyThemeChange();
       onMidpoint?.call();
-      // Keep the outgoing pixels over the screen until the new theme is painted.
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
       await _controller
           .animateTo(1, duration: const Duration(milliseconds: 560))
           .orCancel;
@@ -344,7 +341,7 @@ class _ThemeRevealClipper extends CustomClipper<Path> {
   _ThemeRevealClipper(this.origin, this.buttonRadius, this.animation)
     : super(reclip: animation);
 
-  static const _buttonPhase = 0.18;
+  static const _buttonPhase = 0.14;
   static const _spread = Cubic(0.44, 0, 0.2, 1);
   final Offset origin;
   final double buttonRadius;
@@ -362,7 +359,9 @@ class _ThemeRevealClipper extends CustomClipper<Path> {
     final value = animation.value;
     // Start within the control even when the far corner is very far away.
     final radius = value <= _buttonPhase
-        ? startRadius * Curves.easeOutCubic.transform(value / _buttonPhase)
+        ? 3 +
+              (startRadius - 3) *
+                  Curves.easeOutCubic.transform(value / _buttonPhase)
         : ui.lerpDouble(
             startRadius,
             endRadius,

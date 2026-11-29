@@ -44,7 +44,6 @@ class WebAppShell extends StatefulWidget {
 
 class _WebAppShellState extends State<WebAppShell> {
   bool _barVisible = true;
-  double _swipeTravel = 0;
 
   @override
   void initState() {
@@ -54,6 +53,15 @@ class _WebAppShellState extends State<WebAppShell> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => maybePromptAndroidApp(context),
     );
+  }
+
+  @override
+  void didUpdateWidget(WebAppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.navigationShell.currentIndex !=
+        widget.navigationShell.currentIndex) {
+      _barVisible = true;
+    }
   }
 
   @override
@@ -75,23 +83,6 @@ class _WebAppShellState extends State<WebAppShell> {
       i,
       initialLocation: i == widget.navigationShell.currentIndex,
     );
-  }
-
-  void _finishSwipe(DragEndDetails details) {
-    final travel = _swipeTravel;
-    _swipeTravel = 0;
-    final velocity = details.primaryVelocity ?? 0;
-    final deliberate =
-        travel.abs() >= 58 ||
-        (travel.abs() >= 24 &&
-            velocity.abs() >= 420 &&
-            velocity.sign == travel.sign);
-    if (!deliberate) return;
-    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
-    final next =
-        widget.navigationShell.currentIndex +
-        (travel < 0 ? direction : -direction);
-    if (next >= 0 && next < _dests.length) _go(next);
   }
 
   /// Phone only: hide the top bar while scrolling down, show it on the way
@@ -151,18 +142,149 @@ class _WebAppShellState extends State<WebAppShell> {
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
-        child: GestureDetector(
+        child: widget.navigationShell,
+      ),
+      bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
+    );
+  }
+}
+
+/// Keeps each branch mounted and moves adjacent pages along with the drag.
+class WebSwipeTabs extends StatefulWidget {
+  const WebSwipeTabs({
+    super.key,
+    required this.navigationShell,
+    required this.children,
+  });
+
+  final StatefulNavigationShell navigationShell;
+  final List<Widget> children;
+
+  @override
+  State<WebSwipeTabs> createState() => _WebSwipeTabsState();
+}
+
+class _WebSwipeTabsState extends State<WebSwipeTabs>
+    with SingleTickerProviderStateMixin {
+  late final _offset = AnimationController.unbounded(vsync: this);
+  bool _settling = false;
+
+  int get _index => widget.navigationShell.currentIndex;
+  int get _direction =>
+      Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+
+  @override
+  void didUpdateWidget(WebSwipeTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.navigationShell.currentIndex != _index) {
+      _offset.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _offset.dispose();
+    super.dispose();
+  }
+
+  void _drag(double delta, double width) {
+    if (_settling || width <= 0) return;
+    final next = (_offset.value + delta / width * _direction).clamp(-1.0, 1.0);
+    _offset.value =
+        (_index == 0 && next > 0 ||
+            _index == widget.children.length - 1 && next < 0)
+        ? 0
+        : next;
+  }
+
+  Future<void> _finish({double velocity = 0, bool cancelled = false}) async {
+    if (_settling || _offset.value == 0) return;
+    final index = _index;
+    final offset = _offset.value;
+    final commit =
+        !cancelled &&
+        (offset.abs() >= 0.22 ||
+            (offset.abs() >= 0.06 &&
+                velocity.abs() >= 420 &&
+                velocity.sign == offset.sign * _direction));
+    _settling = true;
+    try {
+      await _offset
+          .animateTo(
+            commit ? offset.sign : 0,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 210),
+            curve: Curves.easeOutCubic,
+          )
+          .orCancel;
+      if (mounted && commit && _index == index) {
+        widget.navigationShell.goBranch(index - offset.sign.toInt());
+      }
+    } on TickerCanceled {
+      // A tab click or route change superseded the gesture.
+    } finally {
+      _settling = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = AppBreakpoints.isWebMobile(context);
+    final direction = _direction;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pages = AnimatedBuilder(
+          animation: _offset,
+          builder: (context, _) => ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final (index, page) in widget.children.indexed)
+                  Offstage(
+                    offstage:
+                        index != _index &&
+                        (!narrow ||
+                            (index - _index) * _offset.value >= 0 ||
+                            (index - _index).abs() != 1),
+                    child: TickerMode(
+                      enabled: index == _index,
+                      child: IgnorePointer(
+                        ignoring: index != _index || _offset.value != 0,
+                        child: ExcludeSemantics(
+                          excluding: index != _index,
+                          child: Transform.translate(
+                            offset: Offset(
+                              narrow
+                                  ? (index - _index + _offset.value) *
+                                        width *
+                                        direction
+                                  : 0,
+                              0,
+                            ),
+                            child: page,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (!narrow) return pages;
+        return GestureDetector(
           behavior: HitTestBehavior.translucent,
           excludeFromSemantics: true,
           dragStartBehavior: DragStartBehavior.down,
-          onHorizontalDragStart: (_) => _swipeTravel = 0,
-          onHorizontalDragUpdate: (details) => _swipeTravel += details.delta.dx,
-          onHorizontalDragEnd: _finishSwipe,
-          onHorizontalDragCancel: () => _swipeTravel = 0,
-          child: widget.navigationShell,
-        ),
-      ),
-      bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
+          onHorizontalDragUpdate: (details) => _drag(details.delta.dx, width),
+          onHorizontalDragEnd: (details) =>
+              _finish(velocity: details.primaryVelocity ?? 0),
+          onHorizontalDragCancel: () => _finish(cancelled: true),
+          child: pages,
+        );
+      },
     );
   }
 }

@@ -63,11 +63,14 @@ class WebRoutes {
 
     // After an upload: Dashboard, Calendar and Profile, all reading the report
     // saved in localStorage. Guarded by [webRedirect].
-    StatefulShellRoute.indexedStack(
+    StatefulShellRoute(
       builder: (context, state, navigationShell) =>
           WebAppShell(navigationShell: navigationShell),
+      navigatorContainerBuilder: (context, shell, children) =>
+          WebSwipeTabs(navigationShell: shell, children: children),
       branches: [
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: dashboard,
@@ -76,6 +79,7 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/calendar',
@@ -84,6 +88,7 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/timetable',
@@ -92,6 +97,7 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/profile',

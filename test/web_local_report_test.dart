@@ -692,6 +692,17 @@ void main() {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
 
+      final gesture = await tester.startGesture(const Offset(308, 135));
+      await gesture.moveBy(const Offset(-48, 0));
+      await tester.pump();
+      final calendar = find.byType(WebCalendarPage);
+      expect(calendar, findsOneWidget);
+      expect(tester.getTopLeft(calendar).dx, closeTo(342, 1));
+      expect(router.routeInformationProvider.value.uri.path, '/web/dashboard');
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(calendar, findsNothing);
+
       Future<void> swipe(bool left) async {
         await tester.dragFrom(
           Offset(left ? 308 : 82, 135),

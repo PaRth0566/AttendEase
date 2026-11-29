@@ -40,10 +40,10 @@
 }
 @keyframes theme-reveal {
   from {
-    clip-path: circle(0 at var(--theme-origin));
+    clip-path: circle(3px at var(--theme-origin));
     animation-timing-function: cubic-bezier(.215, .61, .355, 1);
   }
-  18% {
+  14% {
     clip-path: circle(var(--theme-button-radius) at var(--theme-origin));
     animation-timing-function: cubic-bezier(.44, 0, .2, 1);
   }
