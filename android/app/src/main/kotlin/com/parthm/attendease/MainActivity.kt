@@ -1,9 +1,12 @@
 package com.parthm.attendease
 
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
@@ -14,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private val incomingPdfChannel = "com.parthm.attendease/incoming_pdf"
     private val playReviewChannel = "com.parthm.attendease/play_review"
     private val batteryChannel = "com.parthm.attendease/battery"
+    private val downloadsChannel = "com.parthm.attendease/downloads"
 
     /** The channel Dart listens on, once the engine is up. Null before that. */
     private var incomingPdf: MethodChannel? = null
@@ -150,6 +154,27 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // Saving an exported report to Downloads. See saveToDownloads.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, downloadsChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "savePdf" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val name = call.argument<String>("name")
+                        if (bytes == null || name == null) {
+                            result.error("bad_args", "bytes and name are required", null)
+                        } else {
+                            try {
+                                result.success(saveToDownloads(bytes, name))
+                            } catch (error: Exception) {
+                                result.error("save_failed", error.message, null)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         // The launch intent. Parked rather than pushed: this runs during
         // onCreate, so Dart's main() has not registered its handler yet and a
         // push here would land on nobody. Dart pulls it with getInitialPdf.
@@ -262,6 +287,48 @@ class MainActivity : FlutterActivity() {
     private fun queryName(uri: Uri): String? = queryColumn(uri, OpenableColumns.DISPLAY_NAME) {
         if (it.isNull(0)) null else it.getString(0)
     } ?: uri.lastPathSegment?.substringAfterLast('/')
+
+    /**
+     * Writes [bytes] to the shared Downloads folder through MediaStore and
+     * returns the name it was saved under, or null below Android 10, where
+     * MediaStore.Downloads doesn't exist (Dart falls back to the system save
+     * dialog there).
+     *
+     * Writing straight to /storage/emulated/0/Download needed a storage
+     * permission the app doesn't have on Android 7–9 and is blocked by scoped
+     * storage on 10, so the export always failed there; on 11+ it also failed
+     * whenever a same-named file from an earlier install was already there.
+     * MediaStore needs no permission and renames a clash to "name (1).pdf".
+     */
+    private fun saveToDownloads(bytes: ByteArray, name: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val resolver = contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            // Hidden from other apps until the bytes are fully written.
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore refused the new download")
+        try {
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("Could not open the new download")
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null,
+            )
+        } catch (error: Exception) {
+            resolver.delete(uri, null, null)
+            throw error
+        }
+        return queryColumn(uri, MediaStore.MediaColumns.DISPLAY_NAME) {
+            if (it.isNull(0)) null else it.getString(0)
+        } ?: name
+    }
 
     private fun <T> queryColumn(
         uri: Uri,

@@ -103,6 +103,20 @@ class SetupChoiceScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 48),
 
+                  // Auto-Fetch from SAP — mobile only (the web build can't
+                  // cross-origin the portal).
+                  if (!kIsWeb) ...[
+                    _buildGlassCard(
+                      context: context,
+                      title: "Auto-Fetch from SAP",
+                      subtitle:
+                          "Enter your SVKM ID and password to pull your attendance directly — no PDF, no manual steps.",
+                      icon: Icons.cloud_download_rounded,
+                      onTap: () => context.go('/setup/fetch'),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+
                   // Smart Extraction Option
                   _buildGlassCard(
                     context: context,
@@ -112,20 +126,6 @@ class SetupChoiceScreen extends StatelessWidget {
                     icon: Icons.auto_awesome_rounded,
                     onTap: () => context.go('/setup/upload'),
                   ),
-
-                  // Auto-Fetch from SAP — mobile only (the web build can't
-                  // cross-origin the portal).
-                  if (!kIsWeb) ...[
-                    const SizedBox(height: 20),
-                    _buildGlassCard(
-                      context: context,
-                      title: "Auto-Fetch from SAP",
-                      subtitle:
-                          "Enter your SVKM ID and password to pull your attendance directly — no PDF, no manual steps.",
-                      icon: Icons.cloud_download_rounded,
-                      onTap: () => context.go('/setup/fetch'),
-                    ),
-                  ],
 
                   const SizedBox(height: 20),
 

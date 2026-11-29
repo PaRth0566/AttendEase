@@ -218,7 +218,7 @@ class ScheduledFetchService {
         await NotificationService.showFetchResult(
           title: 'SAP password rejected',
           body: 'The nightly fetch couldn\'t sign in. Update your password in '
-              'Profile → Account Settings → Auto-Refresh.',
+              'Profile → Auto-Refresh from SAP.',
         );
       case NightlyOutcome.needsAttention:
         await NotificationService.showFetchResult(

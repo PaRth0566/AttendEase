@@ -212,13 +212,13 @@ class AutoRefreshService {
   Future<FetchResult> _manualFetch({ReportReplaceConfirm? confirmReplace}) async {
     if (!await _store.has()) {
       return const FetchResult(FetchOutcome.notEnrolled,
-          'Connect your SVKM account first: Profile → Account Settings → Auto-Refresh.');
+          'Connect your SVKM account first: Profile → Auto-Refresh from SAP.');
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload(); // see the nightly fetch, which writes from another isolate
     if (prefs.getBool(_rejectedKey) ?? false) {
       return const FetchResult(FetchOutcome.rejected,
-          'Your saved SVKM password was rejected. Update it in Settings → Auto-Refresh.');
+          'Your saved SVKM password was rejected. Update it in Profile → Auto-Refresh from SAP.');
     }
     if (!isWithinFetchWindow()) {
       return const FetchResult(FetchOutcome.outsideWindow,
@@ -249,7 +249,7 @@ class AutoRefreshService {
     } on PortalException catch (e) {
       if (e.code == 'invalid_credentials') {
         return const FetchResult(FetchOutcome.rejected,
-            'The SVKM portal rejected your saved password. Update it in Settings.');
+            'The SVKM portal rejected your saved password. Update it in Profile → Auto-Refresh from SAP.');
       }
       if (e.code == 'no_pdf') {
         return const FetchResult(FetchOutcome.failed,
@@ -320,12 +320,12 @@ class AutoRefreshService {
     final creds = await _store.read();
     if (creds == null) {
       return const FetchResult(FetchOutcome.notEnrolled,
-          'Connect your SVKM account first: Profile → Account Settings → Auto-Refresh.');
+          'Connect your SVKM account first: Profile → Auto-Refresh from SAP.');
     }
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_rejectedKey) ?? false) {
       return const FetchResult(FetchOutcome.rejected,
-          'Your saved SVKM password was rejected. Update it in Settings → Auto-Refresh.');
+          'Your saved SVKM password was rejected. Update it in Profile → Auto-Refresh from SAP.');
     }
     if (!isWithinFetchWindow()) {
       return const FetchResult(FetchOutcome.outsideWindow,
@@ -345,7 +345,7 @@ class AutoRefreshService {
       if (e.code == 'invalid_credentials') {
         await prefs.setBool(_rejectedKey, true);
         return const FetchResult(FetchOutcome.rejected,
-            'The SVKM portal rejected your saved password. Update it in Settings.');
+            'The SVKM portal rejected your saved password. Update it in Profile → Auto-Refresh from SAP.');
       }
       return const FetchResult(FetchOutcome.failed,
           'Could not reach the SVKM portal. Check your connection and try again.');

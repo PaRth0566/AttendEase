@@ -110,7 +110,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
 
   /// Turns the nightly fetch on for the chosen time once the login is saved.
   /// Best effort: setup carries on whatever happens here, and it can be
-  /// changed later in Settings → Auto-Refresh.
+  /// changed later in Profile → Auto-Refresh from SAP.
   Future<void> _scheduleNightly() async {
     try {
       await NotificationService.requestPermission();

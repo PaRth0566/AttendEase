@@ -38,4 +38,8 @@ class PortalCredentialsStore {
     await _storage.delete(key: _userKey);
     await _storage.delete(key: _passKey);
   }
+
+  /// Erases everything this app keeps in the keystore, not just the two keys
+  /// above, so nothing added here later survives a sign-out. Used on logout.
+  Future<void> wipe() => _storage.deleteAll();
 }

@@ -390,7 +390,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         title: const Text('Delete Guest Data?'),
         content: const Text(
           'Guest sessions are not backed up to the cloud. Logging out will '
-          'permanently delete your attendance data from this device.\n\n'
+          'permanently delete everything from this device — your attendance '
+          'data, settings and saved SAP portal ID and password.\n\n'
           'To keep it, cancel and link a Google account in Account Settings '
           'first.',
         ),
@@ -598,6 +599,16 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           ),
                         ),
 
+                        // On-device auto-refresh works for everyone (even guest
+                        // accounts) since it needs no server — but only on
+                        // mobile; the web build can't cross-origin the portal.
+                        if (!kIsWeb)
+                          _profileTile(
+                            icon: Icons.update_rounded,
+                            title: 'Auto-Refresh from SAP',
+                            onTap: () => context.go('/app/profile/auto-refresh'),
+                          ),
+
                         AppTour.step(
                           context,
                           key: AppTour.profSync,
@@ -626,8 +637,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           targetInsets: _tileGap,
                           title: 'Account & SAP settings',
                           description:
-                              'Change your SAP portal password, link a Google '
-                              'account, and manage other account details here.',
+                              'Link a Google account, change your password, and '
+                              'manage other account details here.',
                           autoScroll: true,
                           child: _profileTile(
                             icon: Icons.manage_accounts_rounded,

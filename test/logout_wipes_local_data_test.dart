@@ -104,4 +104,29 @@ void main() {
           'flags and target percentage',
     );
   });
+
+  test('signOut removes the SAP login and everything that uses it', () {
+    final code = signOutCode();
+
+    expect(
+      code,
+      contains('PortalCredentialsStore().wipe()'),
+      reason:
+          'the SVKM id + password live in the keystore, which prefs.clear() '
+          'does not reach; left there, the next account to finish setup '
+          'auto-refreshes with the previous person\'s SAP login',
+    );
+    expect(
+      code,
+      contains('ScheduledFetchService.disable()'),
+      reason: 'the nightly SAP fetch job is left scheduled after logout',
+    );
+    expect(
+      code,
+      contains("execute('VACUUM')"),
+      reason:
+          'DELETE leaves the old rows\' bytes in the SQLite file\'s free '
+          'pages until VACUUM rewrites it',
+    );
+  });
 }

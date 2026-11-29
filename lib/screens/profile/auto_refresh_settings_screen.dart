@@ -527,16 +527,18 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : _refreshNow,
+                    style: _actionButtonStyle,
                     icon: const Icon(Icons.cloud_download_outlined),
-                    label: const Text('Fetch Now'),
+                    label: _oneLine('Fetch Now'),
                   ),
                 ),
                 const SizedBox(width: AppDimens.space12),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : _updatePassword,
+                    style: _actionButtonStyle,
                     icon: const Icon(Icons.password),
-                    label: const Text('Password'),
+                    label: _oneLine('Password'),
                   ),
                 ),
               ],
@@ -546,11 +548,13 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: _busy ? null : _disenroll,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: theme.extension<AppColors>()!.danger,
+                style: _actionButtonStyle.copyWith(
+                  foregroundColor: WidgetStatePropertyAll(
+                    theme.extension<AppColors>()!.danger,
+                  ),
                 ),
                 icon: const Icon(Icons.link_off),
-                label: const Text('Turn Off Auto-Refresh'),
+                label: _oneLine('Turn Off Auto-Refresh'),
               ),
             ),
           ],
@@ -558,6 +562,22 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       ),
     );
   }
+
+  /// Shared by the account card's buttons so they're all the same height. The
+  /// theme's 24px side padding plus the icon left too little room in a
+  /// half-width button: "Fetch Now" wrapped to two lines and its button grew
+  /// taller than "Password" beside it.
+  static final ButtonStyle _actionButtonStyle = OutlinedButton.styleFrom(
+    minimumSize: const Size.fromHeight(52),
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+  );
+
+  /// A button label that never wraps; it shrinks to fit on very narrow
+  /// screens or with large system font sizes instead.
+  static Widget _oneLine(String text) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, maxLines: 1, softWrap: false),
+  );
 
   Widget _noticeCard(
     ThemeData theme,

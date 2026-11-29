@@ -1,10 +1,16 @@
+import 'dart:io' show File;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
+import 'notification_service.dart';
+import 'portal/portal_credentials_store.dart';
+import 'scheduled_fetch_service.dart';
 
 /// A sign-in failure with a message that is safe to show to the user directly.
 ///
@@ -252,7 +258,28 @@ class AuthService {
   /// the backup step in the profile screen's sign-out handler. Guests have no
   /// cloud copy by definition, so their data is genuinely gone; the UI warns
   /// them before calling this.
+  ///
+  /// Everything this device holds for the account goes: the SQLite database
+  /// (rows and the freed pages they leave behind), every preference, the SVKM
+  /// portal id + password in the keystore, the nightly fetch job, posted
+  /// notifications and any PDF copies in the cache. A guest's anonymous
+  /// Firebase account is deleted as well, since nothing can sign back into it.
   Future<void> signOut() async {
+    final user = _auth.currentUser;
+    final isGuest = user?.isAnonymous ?? false;
+
+    // An anonymous account can never be signed back into once signed out, so
+    // delete it rather than leave an orphan on the server. Best-effort: offline
+    // or a stale token just falls through to a normal sign-out (Firebase also
+    // cleans up abandoned anonymous accounts on its own).
+    if (isGuest) {
+      try {
+        await user!.delete().timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('Guest account delete failed: ${e.runtimeType}');
+      }
+    }
+
     // Sign out of the identity providers FIRST. If this fails we must not have
     // already destroyed the local data, or the user is left signed in with an
     // empty database and no way to recover it.
@@ -262,6 +289,27 @@ class AuthService {
       debugPrint('Google sign-out failed: ${e.runtimeType}');
     }
     await _auth.signOut().timeout(const Duration(seconds: 10));
+
+    // Stop the nightly SAP fetch before the credentials go, so a run can't
+    // start in between. Done before `prefs.clear()` below because disable()
+    // writes its own flag.
+    try {
+      await ScheduledFetchService.disable().timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('Failed to cancel nightly fetch on logout: ${e.runtimeType}');
+    }
+
+    // The SVKM portal id + password live in the keystore, which
+    // `prefs.clear()` doesn't reach. Auto-refresh treats "a password is saved"
+    // as "turned on", so leaving them meant the next account to finish setup
+    // here would silently fetch with the previous person's SAP login.
+    try {
+      await const PortalCredentialsStore().wipe().timeout(
+        const Duration(seconds: 5),
+      );
+    } catch (e) {
+      debugPrint('Failed to wipe portal credentials on logout: ${e.runtimeType}');
+    }
 
     // ── WIPE LOCAL DATA TO PREVENT LEAKING BETWEEN ACCOUNTS ──
     //
@@ -285,6 +333,16 @@ class AuthService {
       await db.delete('subjects').timeout(const Duration(seconds: 5));
       final importedReportDatesDelete = db.delete('imported_report_dates');
       await importedReportDatesDelete.timeout(const Duration(seconds: 5));
+      // Restart the AUTOINCREMENT counters too, so nothing hints at how much
+      // the previous account had.
+      try {
+        await db.delete('sqlite_sequence').timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Table only exists once an AUTOINCREMENT row has been written.
+      }
+      // DELETE only marks rows' pages free; their bytes stay in the file until
+      // reused. VACUUM rewrites the file so the old attendance is really gone.
+      await db.execute('VACUUM').timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('Failed to wipe local data on logout: ${e.runtimeType}');
     }
@@ -298,10 +356,38 @@ class AuthService {
       debugPrint('Failed to clear preferences on logout: ${e.runtimeType}');
     }
 
+    try {
+      await NotificationService.cancelAll().timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('Failed to clear notifications on logout: ${e.runtimeType}');
+    }
+
+    await _deleteCachedPdfs();
+
     // Local data was just wiped, so the router's memoised "has setup data?"
     // answer is stale. Clear it so the next signed-in user is re-evaluated
     // from scratch rather than inheriting the previous session's verdict.
     AppRouter.invalidateDataCache();
+  }
+
+  /// Deletes attendance PDFs left in the app's cache: copies made for the
+  /// share sheet, files the picker copied in, and shared-in reports. Only
+  /// `.pdf` files, so caches other plugins rely on are left alone. Reports the
+  /// user saved to Downloads are theirs and are not touched.
+  Future<void> _deleteCachedPdfs() async {
+    if (kIsWeb) return;
+    try {
+      final dir = await getTemporaryDirectory();
+      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.pdf')) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed to clear cached PDFs on logout: ${e.runtimeType}');
+    }
   }
 
   // 6. ✅ NEW: SIGN IN ANONYMOUSLY (GUEST MODE)

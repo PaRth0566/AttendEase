@@ -1,13 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../database/db_helper.dart';
 import '../../services/auth_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_breakpoints.dart';
@@ -57,6 +54,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   Future<bool> _reAuthenticate() async {
     final user = _auth.currentUser;
     if (user == null) return false;
+
+    // A guest has no Google account or password to confirm with — asking for
+    // one showed "password for null" and then crashed on the missing email,
+    // so a guest could never delete their account. Deleting an anonymous
+    // account needs no recent sign-in anyway.
+    if (user.isAnonymous) return true;
 
     final bool isGoogleUser = user.providerData.any(
       (p) => p.providerId == 'google.com',
@@ -426,37 +429,37 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     try {
       final user = _auth.currentUser;
       if (user != null) {
-        // Delete the auth user FIRST. It is the step that can fail
-        // (`requires-recent-login`), and if it does we must not have already
-        // destroyed the Firestore document — that would leave the user with a
-        // live account and no data and no way to get it back.
-        await user.delete();
-
-        // The auth user is gone. Clean up its Firestore document. The security
-        // rules key on request.auth.uid, which is now null, so this delete is
-        // attempted while still holding the old token and may be rejected;
-        // failing here must not abort the local cleanup below.
+        // The cloud backup has to go while the user is still signed in: the
+        // Firestore rules only let the owner (request.auth.uid) delete it, and
+        // deleting the auth account signs them out. Deleting the account first
+        // meant this delete was always rejected and the backup stayed on the
+        // server forever.
+        //
+        // The account delete can still fail (`requires-recent-login`, no
+        // network), so keep a copy and put it back if it does — never a live
+        // account with its backup gone.
+        final userDoc = FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid);
+        final backup = (await userDoc.get()).data();
+        await userDoc.delete();
         try {
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .delete();
-        } catch (e) {
-          debugPrint('Cloud document cleanup after delete failed: $e');
+          await user.delete();
+        } catch (_) {
+          if (backup != null) {
+            try {
+              await userDoc.set(backup);
+            } catch (e) {
+              debugPrint('Restoring cloud backup after failed delete: $e');
+            }
+          }
+          rethrow;
         }
       }
 
+      // Wipes every table, preferences, the SAP login, the nightly job, cached
+      // PDFs and notifications.
       await _authService.signOut();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-
-      if (!kIsWeb) {
-        final db = await DBHelper.instance.database;
-        await db.delete('attendance_records');
-        await db.delete('timetable');
-        await db.delete('subjects');
-        await db.delete('imported_report_dates');
-      }
 
       if (mounted) {
         context.go('/login');
@@ -556,20 +559,6 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                             onTap: _changePassword,
                             theme: theme,
                           ),
-                        // On-device auto-refresh works for everyone (even guest
-                        // accounts) since it needs no server — but only on
-                        // mobile; the web build can't cross-origin the portal.
-                        if (!kIsWeb) ...[
-                          const SizedBox(height: AppDimens.space12),
-                          _actionTile(
-                            icon: Icons.update,
-                            title: 'Auto-Refresh from SAP',
-                            subtitle:
-                                'Refresh attendance from the SVKM portal, on your device.',
-                            onTap: () => context.push('/app/profile/auto-refresh'),
-                            theme: theme,
-                          ),
-                        ],
 
                         const SizedBox(height: AppDimens.space24),
                         _sectionHeader('DANGER ZONE', theme, color: c.danger),

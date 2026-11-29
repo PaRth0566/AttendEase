@@ -21,7 +21,10 @@ class _SkipBackup implements Exception {
 class CloudSyncService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  bool _isSyncing = false;
+  // Static so it guards the whole app: callers create a fresh
+  // CloudSyncService() each time, so a per-instance flag never stopped a backup
+  // and a restore (pull-to-refresh, semester switch, auto-refresh) overlapping.
+  static bool _isSyncing = false;
 
   static const _prefsWhitelist = {
     'name',

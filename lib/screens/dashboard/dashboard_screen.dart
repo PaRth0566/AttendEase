@@ -395,7 +395,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
       case _EmptySemesterKind.past:
         message =
             'Upload this semester\'s PDF report, or connect your SVKM account '
-            'in Profile → Account Settings → Auto-Refresh to fetch it.';
+            'in Profile → Auto-Refresh from SAP to fetch it.';
       case _EmptySemesterKind.notStarted:
         message = 'Semester $_activeSemester hasn\'t started yet.';
       case null:

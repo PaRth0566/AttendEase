@@ -57,6 +57,14 @@ class NotificationService {
     return await _android?.areNotificationsEnabled() ?? false;
   }
 
+  /// Removes every notification this app has posted — on logout, so the last
+  /// account's attendance summary doesn't stay in the shade.
+  static Future<void> cancelAll() async {
+    if (kIsWeb) return;
+    await _init();
+    await _plugin.cancelAll();
+  }
+
   /// Shows (or replaces) the nightly fetch's result. Tapping it opens the app.
   static Future<void> showFetchResult({required String title, required String body}) async {
     if (kIsWeb) return;

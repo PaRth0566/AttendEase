@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -35,6 +37,11 @@ class ReportScreen extends StatefulWidget {
 }
 
 class _ReportScreenState extends State<ReportScreen> {
+  /// Native side in MainActivity.saveToDownloads.
+  static const _downloadsChannel = MethodChannel(
+    'com.parthm.attendease/downloads',
+  );
+
   final AttendanceDao _attendanceDao = AttendanceDao();
   final SubjectDao _subjectDao = SubjectDao();
 
@@ -644,33 +651,46 @@ class _ReportScreenState extends State<ReportScreen> {
       );
 
       if (!isShare) {
-        Directory? directory;
-
+        final String message;
         if (Platform.isAndroid) {
-          directory = Directory('/storage/emulated/0/Download');
-          if (!await directory.exists()) {
-            directory = await getExternalStorageDirectory();
+          // Android 10+: straight into Downloads through MediaStore, no
+          // permission needed. It returns the name actually used, which may
+          // be "… (1).pdf" when one is already there.
+          final savedAs = await _downloadsChannel.invokeMethod<String>(
+            'savePdf',
+            {'bytes': pdfBytes, 'name': fileName},
+          );
+          if (savedAs != null) {
+            message = 'Saved to Downloads: $savedAs';
+          } else {
+            // Android 7–9 has no MediaStore.Downloads; writing there needs
+            // a storage permission, so let the user pick a folder in the
+            // system save dialog instead (no permission either).
+            final path = await FilePicker.platform.saveFile(
+              dialogTitle: 'Save attendance report',
+              fileName: fileName,
+              type: FileType.custom,
+              allowedExtensions: const ['pdf'],
+              bytes: pdfBytes,
+            );
+            if (!mounted) return;
+            if (path == null) {
+              Navigator.pop(context); // cancelled in the save dialog
+              return;
+            }
+            message = 'Report saved: $fileName';
           }
         } else {
-          directory = await getApplicationDocumentsDirectory();
+          final directory = await getApplicationDocumentsDirectory();
+          await File('${directory.path}/$fileName').writeAsBytes(pdfBytes);
+          message = 'Report saved: $fileName';
         }
 
-        if (directory != null) {
-          final file = File("${directory.path}/$fileName");
-          await file.writeAsBytes(pdfBytes);
-
-          if (!mounted) return;
-          Navigator.pop(context);
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Saved to Downloads: $fileName'),
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        } else {
-          throw Exception("Could not find a directory to save the file.");
-        }
+        if (!mounted) return;
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
+        );
       } else {
         final output = await getTemporaryDirectory();
         final file = File("${output.path}/$fileName");
@@ -689,7 +709,7 @@ class _ReportScreenState extends State<ReportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Could not export the report. Please check storage permissions and try again.',
+            'Could not save the report. Please try again, or use Share instead.',
           ),
           duration: Duration(seconds: 4),
         ),
