@@ -27,6 +27,34 @@ class AutoRefreshCheck {
   final bool needsConfirmation;
 }
 
+/// What the nightly scheduled fetch did, for its notification.
+enum NightlyOutcome {
+  /// New lectures were imported.
+  updated,
+
+  /// The portal had nothing new since the last import.
+  upToDate,
+
+  /// Didn't run: outside the window, already fetched tonight, not set up, or
+  /// the password was already known to be rejected. No notification.
+  skipped,
+
+  /// The portal rejected the saved password (just now).
+  rejected,
+
+  /// The report looked like a different student or course; nothing imported.
+  needsAttention,
+
+  /// The portal couldn't be reached or the report couldn't be read.
+  failed,
+}
+
+class NightlyFetchResult {
+  const NightlyFetchResult(this.outcome, [this.message]);
+  final NightlyOutcome outcome;
+  final String? message;
+}
+
 /// What a manual fetch did — the dashboard button and Settings map this to an
 /// icon + a reason.
 enum FetchOutcome {
@@ -91,6 +119,9 @@ class AutoRefreshService {
   Future<bool> refreshIfStale() async {
     if (_running || !isWithinFetchWindow()) return false;
     final prefs = await SharedPreferences.getInstance();
+    // The nightly fetch runs in its own background isolate and writes these
+    // keys there; re-read so a fetch it just made counts.
+    await prefs.reload();
     if (!(prefs.getBool('is_setup_complete') ?? false)) return false;
     if (prefs.getBool(_rejectedKey) ?? false) return false;
     final last = prefs.getInt(_lastFetchedKey) ?? 0;
@@ -109,6 +140,58 @@ class AutoRefreshService {
     } finally {
       _running = false;
     }
+  }
+
+  /// The nightly scheduled fetch (see `ScheduledFetchService`), run in a
+  /// background isolate with the app possibly closed.
+  ///
+  /// Same gates as [refreshIfStale] except staleness: it runs once per
+  /// evening-to-morning window, skipping when anything (the button, opening
+  /// the app, an earlier run) already fetched in this window. Never asks
+  /// anything. Returns what happened, for the notification.
+  Future<NightlyFetchResult> scheduledFetch({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    if (!isWithinFetchWindow(at)) return const NightlyFetchResult(NightlyOutcome.skipped);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!(prefs.getBool('is_setup_complete') ?? false)) {
+      return const NightlyFetchResult(NightlyOutcome.skipped);
+    }
+    // Already told once; repeating a bad login every night risks a lockout.
+    if (prefs.getBool(_rejectedKey) ?? false) return const NightlyFetchResult(NightlyOutcome.skipped);
+    final last = prefs.getInt(_lastFetchedKey) ?? 0;
+    if (last >= fetchWindowStart(at).millisecondsSinceEpoch) {
+      return const NightlyFetchResult(NightlyOutcome.skipped);
+    }
+    if (!await _store.has()) return const NightlyFetchResult(NightlyOutcome.skipped);
+
+    try {
+      final check = await _scrapeAndImport();
+      if (check.needsConfirmation) {
+        return NightlyFetchResult(NightlyOutcome.needsAttention, check.message);
+      }
+      return NightlyFetchResult(
+        check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate,
+        check.message,
+      );
+    } on PortalException catch (e) {
+      if (e.code == 'invalid_credentials') {
+        return const NightlyFetchResult(NightlyOutcome.rejected);
+      }
+      return NightlyFetchResult(NightlyOutcome.failed, e.message);
+    } catch (e) {
+      return NightlyFetchResult(NightlyOutcome.failed, '$e');
+    }
+  }
+
+  /// The start of the portal's current (or most recent) download window:
+  /// 6 PM IST today, or yesterday when it's before 6 PM. As a UTC instant.
+  static DateTime fetchWindowStart(DateTime now) {
+    const ist = Duration(hours: 5, minutes: 30);
+    final local = now.toUtc().add(ist);
+    var start = DateTime.utc(local.year, local.month, local.day, 18);
+    if (local.hour < 18) start = start.subtract(const Duration(days: 1));
+    return start.subtract(ist);
   }
 
   /// Manual, user-initiated fetch (dashboard button / Settings). Enforces the
@@ -132,6 +215,7 @@ class AutoRefreshService {
           'Connect your SVKM account first: Profile → Account Settings → Auto-Refresh.');
     }
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload(); // see the nightly fetch, which writes from another isolate
     if (prefs.getBool(_rejectedKey) ?? false) {
       return const FetchResult(FetchOutcome.rejected,
           'Your saved SVKM password was rejected. Update it in Settings → Auto-Refresh.');

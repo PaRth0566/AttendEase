@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
 
 import 'firebase_options.dart';
 import 'router/app_router.dart';
@@ -15,6 +17,7 @@ import 'screens/web/web_platform.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
+import 'services/scheduled_fetch_service.dart';
 import 'services/web_report_store.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/app_tooltip.dart';
@@ -73,6 +76,16 @@ void main() async {
 
   // ☁️ INITIALIZE FIREBASE
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // The nightly SAP fetch runs through WorkManager in a background isolate;
+  // register its entry point, and make sure tonight's run is scheduled if the
+  // student turned it on. Non-fatal: the app works without it.
+  try {
+    await Workmanager().initialize(scheduledFetchDispatcher);
+    unawaited(ScheduledFetchService.ensureScheduled());
+  } catch (error) {
+    debugPrint('Nightly fetch setup skipped: $error');
+  }
 
   // Pre-warm the liquid-glass shaders used by the bottom nav bar. Without
   // this the bar flashes white the first time it paints. Non-fatal: if the

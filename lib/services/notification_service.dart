@@ -1,0 +1,84 @@
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+/// Local notifications on this device — today only the nightly SAP fetch's
+/// "attendance updated" message (see [ScheduledFetchService]).
+///
+/// Safe to call from the background fetch's isolate as well as the app: each
+/// isolate initialises the plugin once on first use. Android only; on web
+/// every call is a no-op.
+class NotificationService {
+  NotificationService._();
+
+  static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static bool _ready = false;
+
+  /// The status-bar icon (android/app/src/main/res/drawable), kept from
+  /// resource shrinking by res/raw/keep.xml.
+  static const String _icon = 'ic_stat_attendease';
+
+  static const String _channelId = 'attendance_updates';
+  static const String _channelName = 'Attendance updates';
+  static const String _channelDescription =
+      'Tells you when AttendEase has fetched your latest attendance from SAP.';
+
+  /// One id for every fetch result, so a newer one replaces the last rather
+  /// than stacking up a notification per night.
+  static const int _fetchResultId = 1001;
+
+  static Future<void> _init() async {
+    if (_ready || kIsWeb) return;
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings(_icon),
+      ),
+    );
+    _ready = true;
+  }
+
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// Asks for permission to post notifications (a system prompt on Android
+  /// 13+; granted by default below that). True when notifications can show.
+  static Future<bool> requestPermission() async {
+    if (kIsWeb) return false;
+    await _init();
+    final android = _android;
+    if (android == null) return false;
+    final granted = await android.requestNotificationsPermission();
+    return granted ?? await android.areNotificationsEnabled() ?? false;
+  }
+
+  /// Whether this app may post notifications right now.
+  static Future<bool> enabled() async {
+    if (kIsWeb) return false;
+    await _init();
+    return await _android?.areNotificationsEnabled() ?? false;
+  }
+
+  /// Shows (or replaces) the nightly fetch's result. Tapping it opens the app.
+  static Future<void> showFetchResult({required String title, required String body}) async {
+    if (kIsWeb) return;
+    try {
+      await _init();
+      await _plugin.show(
+        id: _fetchResultId,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelId,
+            _channelName,
+            channelDescription: _channelDescription,
+            icon: _icon,
+            styleInformation: BigTextStyleInformation(body),
+          ),
+        ),
+      );
+    } catch (e) {
+      // A notification that can't show must never fail the fetch behind it.
+      debugPrint('[Notify] could not show: $e');
+    }
+  }
+}

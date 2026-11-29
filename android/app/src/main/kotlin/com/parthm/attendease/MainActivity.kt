@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val incomingPdfChannel = "com.parthm.attendease/incoming_pdf"
     private val playReviewChannel = "com.parthm.attendease/play_review"
+    private val batteryChannel = "com.parthm.attendease/battery"
 
     /** The channel Dart listens on, once the engine is up. Null before that. */
     private var incomingPdf: MethodChannel? = null
@@ -62,6 +63,37 @@ class MainActivity : FlutterActivity() {
                     "openReviewPage" -> {
                         val packageId = call.argument<String>("packageId") ?: packageName
                         result.success(PlayReviewLauncher.open(this, packageId))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // The nightly SAP fetch only runs reliably when the app is exempt from
+        // battery optimization ("Unrestricted" on Samsung): otherwise Android
+        // defers its job in Doze, refuses to promote it to a foreground
+        // service, and the low-memory killer can end it mid-fetch. Settings
+        // checks the state and sends the student to App info to change it —
+        // deliberately not ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, whose
+        // permission Google Play restricts.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, batteryChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isUnrestricted" -> {
+                        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                        result.success(power.isIgnoringBatteryOptimizations(packageName))
+                    }
+                    "openAppBatterySettings" -> {
+                        val opened = try {
+                            startActivity(
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(Uri.fromParts("package", packageName, null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                            true
+                        } catch (error: Exception) {
+                            false
+                        }
+                        result.success(opened)
                     }
                     else -> result.notImplemented()
                 }

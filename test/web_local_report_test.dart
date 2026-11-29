@@ -222,19 +222,24 @@ void main() {
     test('stats count only P and A, and follow calendar edits', () async {
       final report = sampleReport();
       await WebReportStore.instance.save(report);
-      final before = WebReportStore.instance.report!.stats[1]!;
 
-      final nu = report.lectures.firstWhere(
-        (l) => l.subjectId == 1 && l.status == 'NU',
-      );
+      // sampleReport() marks the first lecture of each of the last two days
+      // NU, so which subject has one depends on today's weekday — the test
+      // used to assume subject 1 and failed on Sundays. Use whichever subject
+      // it is; there is always one, since only one of two days can be the
+      // timetable's empty Sunday.
+      final nu = report.lectures.firstWhere((l) => l.status == 'NU');
+      final id = nu.subjectId;
+      final before = WebReportStore.instance.report!.stats[id]!;
+
       await WebReportStore.instance.setLectureStatus(nu, 'P');
-      final after = WebReportStore.instance.report!.stats[1]!;
+      final after = WebReportStore.instance.report!.stats[id]!;
       expect(after['total'], before['total']! + 1);
       expect(after['attended'], before['attended']! + 1);
       expect(WebReportStore.instance.report!.editedCount, 1);
 
       await WebReportStore.instance.revertAllEdits();
-      expect(WebReportStore.instance.report!.stats[1], before);
+      expect(WebReportStore.instance.report!.stats[id], before);
       expect(WebReportStore.instance.report!.editedCount, 0);
     });
 

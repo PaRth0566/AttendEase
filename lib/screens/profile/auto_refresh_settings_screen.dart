@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../services/auto_refresh_service.dart';
+import '../../services/notification_service.dart';
+import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
@@ -32,6 +35,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   bool _obscure = true;
   bool _disclosed = false; // the user expanded the "what this means" note
   Map<String, dynamic> _status = {'enrolled': false};
+  NightlySchedule _nightly = const NightlySchedule(
+    enabled: false,
+    time: ScheduledFetchService.defaultTime,
+  );
 
   @override
   void initState() {
@@ -49,9 +56,11 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   Future<void> _loadStatus() async {
     try {
       final status = await _service.status();
+      final nightly = await ScheduledFetchService.load();
       if (!mounted) return;
       setState(() {
         _status = status;
+        _nightly = nightly;
         _loading = false;
       });
     } catch (_) {
@@ -63,6 +72,93 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   void _showSnackBar(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Turns the nightly fetch on or off. Turning it on asks for notification
+  /// permission (Android 13+); it still runs without it, just silently.
+  Future<void> _setNightly(bool on) async {
+    final timeLabel = _nightly.time.format(context);
+    setState(() => _busy = true);
+    try {
+      if (on) {
+        final allowed = await NotificationService.requestPermission();
+        await ScheduledFetchService.enable(_nightly.time);
+        _showSnackBar(allowed
+            ? 'Nightly fetch is on for $timeLabel.'
+            : 'Nightly fetch is on, but notifications are off — turn them on in '
+                'Android settings to hear when it runs.');
+      } else {
+        await ScheduledFetchService.disable();
+        _showSnackBar('Nightly fetch is off.');
+      }
+      final nightly = await ScheduledFetchService.load();
+      if (mounted) setState(() => _nightly = nightly);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
+  /// reports.
+  Future<void> _pickNightlyTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _nightly.time,
+      helpText: 'Fetch every night at (6 PM – 7 AM)',
+    );
+    if (picked == null || !mounted) return;
+    if (!ScheduledFetchService.isAllowedTime(picked)) {
+      _showSnackBar('Pick a time between 6:00 PM and 6:59 AM — the SVKM portal '
+          'only allows attendance downloads then.');
+      return;
+    }
+    await ScheduledFetchService.enable(picked);
+    final nightly = await ScheduledFetchService.load();
+    if (!mounted) return;
+    setState(() => _nightly = nightly);
+    _showSnackBar('Nightly fetch moved to ${picked.format(context)}.');
+  }
+
+  Widget _nightlySection(ThemeData theme) {
+    final on = _nightly.enabled;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: on,
+          onChanged: _busy ? null : _setNightly,
+          secondary: Icon(Icons.nightlight_round, color: theme.colorScheme.primary),
+          title: const Text('Nightly fetch', style: TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(
+            'Fetch automatically every night and get a notification — even if '
+            'you forget to open the app.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+        if (on) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            enabled: !_busy,
+            onTap: _pickNightlyTime,
+            leading: const Icon(Icons.schedule_rounded),
+            title: const Text('Time'),
+            subtitle: Text(
+              'Between 6:00 PM and 6:59 AM. Runs within a few minutes of this time.',
+              style: theme.textTheme.bodySmall,
+            ),
+            trailing: Text(
+              _nightly.time.format(context),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const BatteryUnrestrictedNotice(),
+        ],
+      ],
+    );
   }
 
   Future<void> _enroll() async {
@@ -117,6 +213,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     setState(() => _busy = true);
     try {
       await _service.disenroll();
+      // No saved login, nothing to fetch with.
+      await ScheduledFetchService.disable();
       _showSnackBar('Auto-refresh is off; your SVKM password was deleted from this device.');
       await _loadStatus();
     } on FormatException catch (e) {
@@ -421,6 +519,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
               'November–March.',
               style: theme.textTheme.bodySmall,
             ),
+            const Divider(height: AppDimens.space24),
+            _nightlySection(theme),
             const Divider(height: AppDimens.space24),
             Row(
               children: [

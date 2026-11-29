@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 import '../../services/app_refresh_bus.dart';
+import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_dimens.dart';
@@ -15,6 +17,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
+import '../../widgets/battery_prompt.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
@@ -166,6 +169,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // it from Profile.)
     if (!kIsWeb) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
+        // First open: the one-time battery pop-up comes before the tour, so
+        // the two never sit on top of each other.
+        await BatteryPrompt.maybeShow(context);
         if (mounted && !await AppTour.seen()) _startTour();
       });
       // Opening the app refreshes attendance from SAP when it has gone stale
@@ -254,7 +260,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       title: 'Welcome to AttendEase',
       body: 'A quick look at where everything lives. Tap anywhere to move on.',
       primaryLabel: 'Start tour',
-      progress: 0,
       counter: '${AppTour.order.length} steps',
     );
     if (!mounted || _tourSegment == -1) return;
@@ -311,7 +316,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       title: 'You’re all set',
       body: 'Replay it anytime from Profile → Take a tour.',
       primaryLabel: 'Got it',
-      progress: 1,
       counter: '${AppTour.order.length} of ${AppTour.order.length}',
       showSkip: false,
     );
@@ -362,8 +366,20 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       _performSilentBackup();
     } else if (state == AppLifecycleState.resumed) {
       _performSilentSync();
-      if (!kIsWeb) unawaited(const AutoRefreshService().refreshIfStale());
+      if (!kIsWeb) unawaited(_resumeRefresh());
     }
+  }
+
+  /// Back in the foreground: first pick up anything the nightly fetch imported
+  /// while the app was in the background (it runs in its own isolate, so this
+  /// one's cached settings and screens don't know yet), then refresh if stale.
+  Future<void> _resumeRefresh() async {
+    final before = await AttendanceReportSyncService.lastUpdatedAt();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final after = await AttendanceReportSyncService.lastUpdatedAt();
+    if (after != null && after != before) AppRefreshBus.instance.refreshAll();
+    await const AutoRefreshService().refreshIfStale();
   }
 
   Future<void> _performSilentBackup() async {

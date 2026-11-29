@@ -1,0 +1,76 @@
+import 'package:flutter/material.dart' show TimeOfDay;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:attend_ease/services/auto_refresh_service.dart';
+import 'package:attend_ease/services/scheduled_fetch_service.dart';
+
+void main() {
+  group('nightly fetch time', () {
+    test('only 6:00 PM – 6:59 AM is allowed', () {
+      bool ok(int h, int m) => ScheduledFetchService.isAllowedTime(TimeOfDay(hour: h, minute: m));
+      expect(ok(18, 0), isTrue);
+      expect(ok(21, 0), isTrue);
+      expect(ok(23, 59), isTrue);
+      expect(ok(0, 30), isTrue);
+      expect(ok(6, 59), isTrue);
+      expect(ok(7, 0), isFalse);
+      expect(ok(12, 0), isFalse);
+      expect(ok(17, 59), isFalse);
+    });
+
+    test('the next run is later today, or tomorrow once the time has passed', () {
+      const nine = TimeOfDay(hour: 21, minute: 0);
+      expect(
+        ScheduledFetchService.nextRun(DateTime(2026, 11, 28, 15, 0), nine),
+        DateTime(2026, 11, 28, 21, 0),
+      );
+      expect(
+        ScheduledFetchService.nextRun(DateTime(2026, 11, 28, 21, 0), nine),
+        DateTime(2026, 11, 29, 21, 0),
+      );
+      expect(
+        ScheduledFetchService.nextRun(DateTime(2026, 11, 30, 22, 0), nine),
+        DateTime(2026, 12, 1, 21, 0),
+      );
+    });
+
+    test('an early-morning time runs the coming morning', () {
+      const halfPastFive = TimeOfDay(hour: 5, minute: 30);
+      expect(
+        ScheduledFetchService.nextRun(DateTime(2026, 11, 28, 22, 0), halfPastFive),
+        DateTime(2026, 11, 29, 5, 30),
+      );
+    });
+
+    test('a retry only fits while the window is still open', () {
+      // 9 PM IST (15:30 UTC) + 30 min: fine.
+      expect(
+        ScheduledFetchService.retryFitsWindow(DateTime.utc(2026, 11, 28, 15, 30), const Duration(minutes: 30)),
+        isTrue,
+      );
+      // 6:15 AM IST (00:45 UTC) + 30 min = 6:45: too close to 7 AM.
+      expect(
+        ScheduledFetchService.retryFitsWindow(DateTime.utc(2026, 11, 29, 0, 45), const Duration(minutes: 30)),
+        isFalse,
+      );
+    });
+  });
+
+  group('portal download window', () {
+    test('starts at 6 PM IST today in the evening', () {
+      // 9 PM IST on 28 Nov = 15:30 UTC; window opened 6 PM IST = 12:30 UTC.
+      expect(
+        AutoRefreshService.fetchWindowStart(DateTime.utc(2026, 11, 28, 15, 30)),
+        DateTime.utc(2026, 11, 28, 12, 30),
+      );
+    });
+
+    test('started at 6 PM IST yesterday in the early morning', () {
+      // 2 AM IST on 29 Nov = 20:30 UTC on 28 Nov; window opened 6 PM IST on 28 Nov.
+      expect(
+        AutoRefreshService.fetchWindowStart(DateTime.utc(2026, 11, 28, 20, 30)),
+        DateTime.utc(2026, 11, 28, 12, 30),
+      );
+    });
+  });
+}

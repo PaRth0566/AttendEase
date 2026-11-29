@@ -5,10 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../services/auto_refresh_service.dart';
 import '../../services/local_pdf_parser.dart';
+import '../../services/notification_service.dart';
 import '../../services/portal/portal_credentials_store.dart';
 import '../../services/portal/portal_scraper.dart';
+import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
@@ -32,6 +35,11 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   bool _busy = false;
   bool _obscure = true;
   bool _keepSignedIn = true;
+
+  // The nightly fetch, offered here so it's set up with the login. It needs
+  // the saved login, so it only applies while "Keep me signed in" is ticked.
+  bool _nightly = true;
+  TimeOfDay _nightlyTime = ScheduledFetchService.defaultTime;
 
   static const Duration _parseTimeout = Duration(seconds: 25);
 
@@ -79,6 +87,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       // the login on-device for auto-refresh. Nothing leaves the phone.
       await const AutoRefreshService().setCurrentSemester(report.semester);
       if (_keepSignedIn) await const PortalCredentialsStore().write(id, pass);
+      if (_keepSignedIn && _nightly) await _scheduleNightly();
 
       if (!mounted) return;
       // Same destination as the PDF-upload path: the parsed data prefills the
@@ -97,6 +106,72 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
     }
+  }
+
+  /// Turns the nightly fetch on for the chosen time once the login is saved.
+  /// Best effort: setup carries on whatever happens here, and it can be
+  /// changed later in Settings → Auto-Refresh.
+  Future<void> _scheduleNightly() async {
+    try {
+      await NotificationService.requestPermission();
+      await ScheduledFetchService.enable(_nightlyTime);
+    } catch (e) {
+      debugPrint('[Setup] nightly fetch not scheduled: $e');
+    }
+  }
+
+  /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
+  /// reports.
+  Future<void> _pickNightlyTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _nightlyTime,
+      helpText: 'Fetch every night at (6 PM – 7 AM)',
+    );
+    if (picked == null || !mounted) return;
+    if (!ScheduledFetchService.isAllowedTime(picked)) {
+      _snack('Pick a time between 6:00 PM and 6:59 AM — the SVKM portal only '
+          'allows attendance downloads then.');
+      return;
+    }
+    setState(() => _nightlyTime = picked);
+  }
+
+  Widget _nightlyOption(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CheckboxListTile(
+          value: _nightly,
+          onChanged: (v) => setState(() => _nightly = v ?? true),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Fetch automatically every night'),
+          subtitle: const Text(
+            'And send me a notification, even if I forget to open the app.',
+          ),
+        ),
+        if (_nightly)
+          ListTile(
+            contentPadding: const EdgeInsets.only(left: 56),
+            onTap: _pickNightlyTime,
+            leading: const Icon(Icons.schedule_rounded),
+            title: const Text('Time'),
+            subtitle: Text(
+              'Between 6:00 PM and 6:59 AM',
+              style: theme.textTheme.bodySmall,
+            ),
+            trailing: Text(
+              _nightlyTime.format(context),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        if (_nightly) const BatteryUnrestrictedNotice(),
+      ],
+    );
   }
 
   @override
@@ -217,6 +292,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
               'Stored only on this device, in its secure keystore.',
             ),
           ),
+          if (_keepSignedIn) _nightlyOption(theme),
           const SizedBox(height: AppDimens.space8),
           Text(
             'AttendEase fetches your current semester. Older semesters can be '

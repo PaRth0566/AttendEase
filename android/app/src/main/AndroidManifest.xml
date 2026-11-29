@@ -1,19 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- RECEIVE_BOOT_COMPLETED, POST_NOTIFICATIONS, SCHEDULE_EXACT_ALARM,
-         USE_EXACT_ALARM and USE_FULL_SCREEN_INTENT used to be declared here.
-         They belonged to flutter_local_notifications, which was dropped from
-         pubspec.yaml in 908fd15 along with the notifications feature; the
-         permissions and the plugin's boot receiver were left behind.
+    <!-- Notifications are back for the nightly SAP fetch (ScheduledFetchService).
+         POST_NOTIFICATIONS arrives from flutter_local_notifications' own
+         library manifest, and WorkManager (the workmanager plugin) brings what
+         it needs to schedule the fetch and re-schedule it after a reboot —
+         including FOREGROUND_SERVICE and FOREGROUND_SERVICE_SHORT_SERVICE, as
+         the fetch runs as a short foreground service so the low-memory killer
+         doesn't end it mid-fetch. shortService needs no Play Console
+         declaration (dataSync would), so nothing is declared here.
 
-         Nothing declares or needs them now — no plugin, no Dart, no Kotlin —
-         and none of them arrive from a dependency manifest, so removing them
-         genuinely removes them from what Play shows users rather than being
-         re-merged. USE_EXACT_ALARM and USE_FULL_SCREEN_INTENT are also
-         Play-policy-restricted, and an attendance tracker has no alarm or
-         calling feature to justify either.
-
-         Anything scheduled in future needs the matching permission back. -->
+         Still deliberately absent: SCHEDULE_EXACT_ALARM, USE_EXACT_ALARM and
+         USE_FULL_SCREEN_INTENT. The fetch only has to land somewhere in the
+         portal's 6 PM–7 AM window, so WorkManager's few minutes of slack are
+         fine; exact alarms and full-screen intents are Play-policy-restricted
+         and an attendance tracker has no alarm or calling feature to justify
+         them. -->
 
     <!-- Advertising ID. No AttendEase code reads it. It arrives with
          firebase-analytics (play-services-measurement -> play-services-ads-identifier),

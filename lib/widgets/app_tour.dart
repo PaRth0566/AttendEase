@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 
@@ -15,7 +16,7 @@ import 'package:showcaseview/showcaseview.dart';
 /// orchestrate anything.
 ///
 /// The look is the "minimal bubble": a compact card with a pointer at the
-/// target, a thin progress bar, a step counter and Skip / Next, over a dimmed
+/// target, a step counter and Skip / Next, over a dimmed
 /// screen with a rounded cut-out and a softly pulsing ring around the target.
 /// A welcome card opens the tour and a finish card closes it ([showCard]).
 class AppTour extends ChangeNotifier {
@@ -61,8 +62,8 @@ class AppTour extends ChangeNotifier {
   static final GlobalKey profAccount = GlobalKey();
   static final GlobalKey profTour = GlobalKey();
 
-  /// Every step in the order the tour plays them, for the "3 of 10" counter
-  /// and the progress bar. Must match RootScreen's segments.
+  /// Every step in the order the tour plays them, for the "3 of 10"
+  /// counter. Must match RootScreen's segments.
   static final List<GlobalKey> order = [
     dashOverall,
     dashFetch,
@@ -179,7 +180,6 @@ class AppTour extends ChangeNotifier {
       container: TourBubble(
         title: title,
         body: description,
-        progress: index < 0 ? null : (index + 1) / order.length,
         counter: index < 0 ? null : '${index + 1} of ${order.length}',
         pointer: above ? TourPointer.down : TourPointer.up,
         targetKey: key,
@@ -198,6 +198,11 @@ class AppTour extends ChangeNotifier {
       tooltipPosition: above ? TooltipPosition.top : TooltipPosition.bottom,
       targetTooltipGap: 14,
       enableAutoScroll: autoScroll,
+      // While it scrolls a target into view (Profile's steps), showcaseview
+      // swaps the bubble for a centred loading circle. The tour's spotlight
+      // already glides along with the scroll, and the bubble fades in once it
+      // lands, so show nothing in between.
+      scrollLoadingWidget: const SizedBox.shrink(),
       onBarrierClick: () => ShowcaseView.get().next(),
       child: _TourAnchor(stepKey: key, child: child),
     );
@@ -213,7 +218,6 @@ class AppTour extends ChangeNotifier {
     required String title,
     required String body,
     required String primaryLabel,
-    required double progress,
     String? counter,
     bool showSkip = true,
   }) {
@@ -233,7 +237,6 @@ class AppTour extends ChangeNotifier {
           eyebrow: eyebrow,
           title: title,
           body: body,
-          progress: progress,
           counter: counter,
           pointer: TourPointer.none,
           primaryLabel: primaryLabel,
@@ -260,7 +263,6 @@ class TourPalette {
     required this.title,
     required this.body,
     required this.muted,
-    required this.track,
     required this.overlay,
     required this.overlayOpacity,
     required this.accent,
@@ -271,7 +273,6 @@ class TourPalette {
   final Color title;
   final Color body;
   final Color muted;
-  final Color track;
   final Color overlay;
   final double overlayOpacity;
   final Color accent;
@@ -286,7 +287,6 @@ class TourPalette {
         title: Colors.white,
         body: Colors.white.withValues(alpha: 0.74),
         muted: const Color(0xFF9CA3AF),
-        track: const Color(0xFF26262B),
         overlay: Colors.black,
         overlayOpacity: 0.74,
         accent: accent,
@@ -298,7 +298,6 @@ class TourPalette {
       title: const Color(0xFF1E293B),
       body: const Color(0xFF475569),
       muted: const Color(0xFF64748B),
-      track: const Color(0xFFE2E8F0),
       overlay: const Color(0xFF0F172A),
       overlayOpacity: 0.58,
       accent: accent,
@@ -306,7 +305,7 @@ class TourPalette {
   }
 }
 
-/// The minimal tour bubble: progress bar, optional eyebrow, title, body, and
+/// The minimal tour bubble: optional eyebrow, title, body, and
 /// a footer with the step counter, Skip and Next. Tapping the text also moves
 /// on, like the dimmed area around it.
 class TourBubble extends StatefulWidget {
@@ -317,7 +316,6 @@ class TourBubble extends StatefulWidget {
     required this.onNext,
     this.onSkip,
     this.eyebrow,
-    this.progress,
     this.counter,
     this.pointer = TourPointer.none,
     this.targetKey,
@@ -331,8 +329,6 @@ class TourBubble extends StatefulWidget {
   final VoidCallback? onSkip;
   final String? eyebrow;
 
-  /// 0–1 for the bar along the top; null hides it.
-  final double? progress;
   final String? counter;
   final TourPointer pointer;
 
@@ -394,20 +390,15 @@ class _TourBubbleState extends State<TourBubble> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _aimPointer());
     }
 
-    // The welcome and finish cards have no target to light up, so the card
-    // itself carries the tour's blue glow, like the ring around each step.
-    final glow = widget.pointer == TourPointer.none;
+    // Every tour card, the welcome and finish cards included, has the same
+    // neutral hairline border — no blue outline or glow.
     final card = DecoratedBox(
       decoration: BoxDecoration(
         color: p.bubble,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: glow ? p.accent.withValues(alpha: 0.55) : p.border,
-          width: glow ? 1.5 : 1,
-        ),
-        boxShadow: [
-          const BoxShadow(color: Color(0x73000000), blurRadius: 40, offset: Offset(0, 14)),
-          if (glow) BoxShadow(color: p.accent.withValues(alpha: 0.35), blurRadius: 28),
+        border: Border.all(color: p.border),
+        boxShadow: const [
+          BoxShadow(color: Color(0x73000000), blurRadius: 40, offset: Offset(0, 14)),
         ],
       ),
       child: ClipRRect(
@@ -416,13 +407,6 @@ class _TourBubbleState extends State<TourBubble> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.progress != null)
-              _ProgressBar(
-                value: widget.progress!,
-                track: p.track,
-                fill: p.accent,
-                animate: !reduceMotion,
-              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               child: Column(
@@ -599,42 +583,6 @@ class _FooterButton extends StatelessWidget {
   }
 }
 
-/// The thin bar along the bubble's top edge; grows from the previous step's
-/// value so moving on reads as progress.
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({
-    required this.value,
-    required this.track,
-    required this.fill,
-    required this.animate,
-  });
-
-  final double value;
-  final Color track;
-  final Color fill;
-  final bool animate;
-
-  @override
-  Widget build(BuildContext context) {
-    final steps = AppTour.order.length;
-    final from = animate ? math.max(0.0, value - 1 / steps) : value;
-    return SizedBox(
-      height: 3,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: from, end: value),
-        duration: const Duration(milliseconds: 420),
-        curve: const Cubic(0.2, 0.8, 0.2, 1),
-        builder: (_, v, _) => LinearProgressIndicator(
-          value: v,
-          minHeight: 3,
-          backgroundColor: track,
-          valueColor: AlwaysStoppedAnimation(fill),
-        ),
-      ),
-    );
-  }
-}
-
 class _PointerPainter extends CustomPainter {
   const _PointerPainter({required this.up, required this.fill, required this.stroke});
 
@@ -745,10 +693,17 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
     vsync: this,
     duration: AppTour.glideDuration,
   );
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
+  /// Keeps the cut-out on its target after a glide lands, while Profile's list
+  /// may still be scrolling it into view — and then stops. It runs only from a
+  /// retarget until the target has held still for [_settleFrames] frames, and
+  /// asks for a repaint only when the target actually moved. A ticker left
+  /// running for the whole tour redrew the full-screen blur on every frame of
+  /// a step where nothing moves (measured: a frame presented continuously).
+  late final Ticker _watch = createTicker(_onWatchTick);
+  final ValueNotifier<int> _moved = ValueNotifier(0);
+  RRect? _lastLive;
+  int _stillFrames = 0;
+  static const int _settleFrames = 30; // about half a second
 
   /// Where the current glide started, and the step it is heading for (null:
   /// closing the cut-out in place).
@@ -773,17 +728,28 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     _glide.duration = _reduceMotion ? Duration.zero : AppTour.glideDuration;
-    if (_reduceMotion) {
-      _pulse.stop();
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
   }
 
   void _retarget() {
     _from = _drawn;
     _to = AppTour.instance.active.value;
     _glide.forward(from: 0);
+    _stillFrames = 0;
+    _lastLive = null;
+    if (!_watch.isActive) _watch.start();
+  }
+
+  void _onWatchTick(Duration _) {
+    final live = _holeFor(_to);
+    if (live != _lastLive) {
+      _lastLive = live;
+      _stillFrames = 0;
+      // The glide repaints on its own; after it lands, a moving target
+      // (scrolling into view) is what needs a repaint.
+      if (!_glide.isAnimating) _moved.value++;
+    } else if (!_glide.isAnimating && ++_stillFrames >= _settleFrames) {
+      _watch.stop();
+    }
   }
 
   void _onClosing() {
@@ -819,7 +785,12 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
   RRect _current(Size screen) {
     final t = Curves.easeInOutCubic.transform(_glide.value);
     final end = _holeFor(_to) ?? _closed(_from, screen);
-    final start = (_from.width == 0 && _from.height == 0) ? _closed(_from, screen) : _from;
+    // From a closed cut-out (the first step on a new tab, or after the
+    // welcome card) it opens in place, growing out of the target's own
+    // centre. Growing from wherever it last closed sent a small square
+    // sliding across the screen to the target, which read as a glitch.
+    final startClosed = _from.width == 0 && _from.height == 0;
+    final start = startClosed ? _closed(end, screen) : _from;
     final drawn = RRect.lerp(start, end, t) ?? end;
     _drawn = drawn;
     return drawn;
@@ -831,7 +802,8 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
     widget.closing.removeListener(_onClosing);
     _fade.dispose();
     _glide.dispose();
-    _pulse.dispose();
+    _watch.dispose();
+    _moved.dispose();
     super.dispose();
   }
 
@@ -842,7 +814,7 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
   @override
   Widget build(BuildContext context) {
     final palette = TourPalette.of(context);
-    final frame = Listenable.merge([_glide, _pulse]);
+    final frame = Listenable.merge([_glide, _moved]);
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
@@ -871,9 +843,7 @@ class _TourSpotlightLayerState extends State<_TourSpotlightLayer>
               painter: _SpotlightPainter(
                 repaint: frame,
                 hole: _current,
-                pulse: () => _reduceMotion ? 0.0 : Curves.easeInOut.transform(_pulse.value),
                 dim: palette.overlay.withValues(alpha: palette.overlayOpacity),
-                accent: palette.accent,
               ),
             ),
           ),
@@ -907,15 +877,11 @@ class _SpotlightPainter extends CustomPainter {
   _SpotlightPainter({
     required Listenable repaint,
     required this.hole,
-    required this.pulse,
     required this.dim,
-    required this.accent,
   }) : super(repaint: repaint);
 
   final RRect Function(Size screen) hole;
-  final double Function() pulse;
   final Color dim;
-  final Color accent;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -926,35 +892,17 @@ class _SpotlightPainter extends CustomPainter {
       canvas.drawRect(screen, Paint()..color = dim);
       return;
     }
+    // Just the dim with its cut-out: no outline around the target (a blue ring
+    // used to pulse here; removed by request).
     canvas.drawPath(
       Path.combine(PathOperation.difference, Path()..addRect(screen), Path()..addRRect(r)),
       Paint()..color = dim,
     );
-
-    // The ring sits just inside the cut-out's edge, so the dim never covers it.
-    final p = pulse();
-    final ring = r.deflate(3);
-    canvas.drawRRect(
-      ring,
-      Paint()
-        ..color = accent.withValues(alpha: 0.45 - 0.25 * p)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
-    canvas.drawRRect(
-      ring,
-      Paint()
-        ..color = accent.withValues(alpha: 0.95 - 0.55 * p)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
   }
 
-  // Repaints are driven by the glide and pulse animations.
+  // Repaints are driven by the glide and the frame ticker.
   @override
-  bool shouldRepaint(covariant _SpotlightPainter old) =>
-      old.dim != dim || old.accent != accent;
+  bool shouldRepaint(covariant _SpotlightPainter old) => old.dim != dim;
 }
 
 /// A centred tour card ([AppTour.showCard]) in the top-level overlay: fades
