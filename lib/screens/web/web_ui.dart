@@ -829,6 +829,7 @@ class WebThemeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AppTooltipIconButton(
       glass: true,
       tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
@@ -838,7 +839,10 @@ class WebThemeToggle extends StatelessWidget {
         if (transition == null) {
           themeProvider.setThemeMode(next);
         } else {
-          transition.crossfade(() => themeProvider.setThemeMode(next));
+          transition.crossfade(
+            () => themeProvider.setThemeMode(next),
+            triggerContext: context,
+          );
         }
       },
       style: IconButton.styleFrom(
@@ -847,9 +851,31 @@ class WebThemeToggle extends StatelessWidget {
         hoverColor: p.sunken,
         focusColor: p.accentSoft,
       ),
-      icon: Icon(
-        p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-        size: 20,
+      icon: SizedBox.square(
+        dimension: 20,
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: RotationTransition(
+              turns: Tween(begin: -0.08, end: 0.0).animate(animation),
+              child: ScaleTransition(
+                scale: Tween(begin: 0.72, end: 1.0).animate(animation),
+                child: child,
+              ),
+            ),
+          ),
+          child: Icon(
+            p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            key: ValueKey(p.dark),
+            color: p.ink,
+            size: 20,
+          ),
+        ),
       ),
     );
   }

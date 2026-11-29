@@ -814,26 +814,38 @@ class _HeatmapDayDetails extends StatelessWidget {
           ),
           if (missedCounts.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'Missed  ',
-                    style: TextStyle(color: p.bad, fontWeight: FontWeight.w600),
-                  ),
-                  TextSpan(
-                    text: missedCounts.entries
-                        .map((entry) {
-                          return entry.value == 1
-                              ? entry.key
-                              : '${entry.key} ×${entry.value}';
-                        })
-                        .join('  ·  '),
-                  ),
-                ],
-              ),
-              style: sans(12, p.ink, height: 1.45),
+            Text(
+              'Missed lectures',
+              style: sans(12, p.bad, weight: FontWeight.w600),
             ),
+            for (final entry in missedCounts.entries)
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.key,
+                        style: sans(12, p.ink, height: 1.45),
+                      ),
+                    ),
+                    if (entry.value > 1) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        '×${entry.value}',
+                        semanticsLabel: '${entry.value} lectures',
+                        style: sans(
+                          12,
+                          p.muted,
+                          height: 1.45,
+                          tabular: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
           ],
         ],
       ),

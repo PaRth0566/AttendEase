@@ -184,7 +184,11 @@ void main() {
       expect(tester.getTopLeft(friday).dy, greaterThan(before.bottom));
       expect(tester.getRect(grid), before);
       expect(find.text('Attended 1 of 4 lectures'), findsOneWidget);
-      expect(find.textContaining('Networks ×2', findRichText: true), findsOneWidget);
+      final networks = find.text('Networks');
+      final compilers = find.text('Compilers');
+      final repeats = find.text('×2');
+      expect(tester.getTopLeft(compilers).dy, greaterThan(tester.getTopLeft(networks).dy));
+      expect(tester.getTopLeft(repeats).dy, tester.getTopLeft(networks).dy);
       await tester.pump(const Duration(seconds: 3));
       expect(friday, findsOneWidget);
 

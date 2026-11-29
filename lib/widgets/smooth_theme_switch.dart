@@ -31,6 +31,7 @@ class SmoothThemeSwitch extends StatelessWidget {
         () => onChanged(newValue),
         maskRect: maskRect,
         maskBorderRadius: BorderRadius.circular(20),
+        triggerContext: context,
       );
     } else {
       onChanged(newValue);

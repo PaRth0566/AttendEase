@@ -38,42 +38,39 @@
     try { localStorage.setItem(key, JSON.stringify(mode)); } catch { /* Session only. */ }
   }
 
-  async function toggle() {
+  async function toggle(event) {
     if (switching) return;
     const next = root.dataset.mode === 'dark' ? 'light' : 'dark';
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        typeof document.startViewTransition !== 'function') {
       select(next);
       return;
     }
 
     switching = true;
-    const screen = document.createElement('div');
-    screen.className = 'theme-shutters';
-    screen.setAttribute('aria-hidden', 'true');
-    const shutters = [document.createElement('div'), document.createElement('div')];
-    screen.append(...shutters);
-    document.body.append(screen);
-
-    function slide(from, to, duration, easing) {
-      const frames = [{ transform: `scaleY(${from})` }, { transform: `scaleY(${to})` }];
-      const options = { duration, easing, fill: 'forwards' };
-      const dim = [from, to].map(progress => ({
-        backgroundColor: `rgba(11, 11, 13, ${0.24 * progress})`
-      }));
-      return Promise.all([
-        screen.animate(dim, options).finished,
-        ...shutters.map(shutter => shutter.animate(frames, options).finished)
-      ]);
-    }
+    const button = event.currentTarget.getBoundingClientRect();
+    const x = button.left + button.width / 2;
+    const y = button.top + button.height / 2;
+    const radius = Math.hypot(
+      Math.max(Math.abs(x), Math.abs(window.innerWidth - x)),
+      Math.max(Math.abs(y), Math.abs(window.innerHeight - y))
+    ) + 1;
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`);
+    root.style.setProperty('--theme-button-radius', `${Math.min(button.width, button.height) / 2}px`);
+    root.style.setProperty('--theme-radius', `${radius}px`);
+    root.classList.add('is-theme-revealing');
 
     try {
-      await slide(0, 1, 160, 'cubic-bezier(.55, .055, .675, .19)');
-      select(next);
-      await slide(1, 0, 240, 'cubic-bezier(.215, .61, .355, 1)');
+      const transition = document.startViewTransition(() => select(next));
+      transition.ready.catch(() => {});
+      await transition.finished;
     } catch {
-      select(next);
+      if (mode !== next) select(next);
     } finally {
-      screen.remove();
+      root.classList.remove('is-theme-revealing');
+      root.style.removeProperty('--theme-origin');
+      root.style.removeProperty('--theme-button-radius');
+      root.style.removeProperty('--theme-radius');
       switching = false;
     }
   }

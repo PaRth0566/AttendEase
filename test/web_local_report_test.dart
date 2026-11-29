@@ -179,24 +179,59 @@ void main() {
             themeAnimationDuration: Duration.zero,
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-              child: ThemeCrossfade(screenTransition: true, child: child!),
+              child: ThemeCrossfade(radialReveal: true, child: child!),
             ),
-            home: const Scaffold(body: Center(child: WebThemeToggle())),
+            home: const Scaffold(
+              body: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: WebThemeToggle(),
+                ),
+              ),
+            ),
           ),
         ),
       );
 
+      final toggle = find.byType(WebThemeToggle);
+      final reveal = find.byKey(const ValueKey('web-theme-reveal'));
       for (final next in [ThemeMode.dark, ThemeMode.light]) {
-        final previous = themeProvider.themeMode;
-        await tester.tap(find.byType(WebThemeToggle));
+        final incoming = next == ThemeMode.dark
+            ? Icons.light_mode_outlined
+            : Icons.dark_mode_outlined;
+        final outgoing = next == ThemeMode.dark
+            ? Icons.dark_mode_outlined
+            : Icons.light_mode_outlined;
+        await tester.tap(toggle);
         await tester.pump();
-        if (!reduceMotion) {
-          await tester.pump(const Duration(milliseconds: 120));
-          expect(themeProvider.themeMode, previous);
-          await tester.pump(const Duration(milliseconds: 50));
-        }
         expect(themeProvider.themeMode, next);
+        if (reduceMotion) {
+          expect(reveal, findsNothing);
+        } else {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+          expect(reveal, findsOneWidget);
+          final clip = tester.widget<ClipPath>(reveal).clipper!;
+          final size = tester.getSize(reveal);
+          final origin = tester.getCenter(toggle) - tester.getTopLeft(reveal);
+          final path = clip.getClip(size);
+          expect(path.contains(origin), isFalse);
+          expect(path.contains(origin - const Offset(32, 0)), isTrue);
+          expect(path.contains(const Offset(12, 12)), isTrue);
+          expect(path.contains(Offset(12, size.height - 12)), isTrue);
+          expect(find.byIcon(incoming), findsOneWidget);
+          expect(find.byIcon(outgoing), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(
+            clip.getClip(size).contains(origin - const Offset(90, 0)),
+            isFalse,
+          );
+        }
         await tester.pumpAndSettle();
+        expect(reveal, findsNothing);
+        expect(find.byIcon(incoming), findsOneWidget);
+        expect(find.byIcon(outgoing), findsNothing);
       }
       expect(tester.takeException(), isNull);
     });
