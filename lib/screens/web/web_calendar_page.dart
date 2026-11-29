@@ -93,7 +93,15 @@ class _CalendarBodyState extends State<_CalendarBody> {
   void _shiftMonth(int delta) {
     final next = DateTime(_month.year, _month.month + delta);
     if (next.isBefore(_firstMonth) || next.isAfter(_lastMonth)) return;
-    setState(() => _month = next);
+    final lastDay = DateTime(next.year, next.month + 1, 0).day;
+    setState(() {
+      _month = next;
+      _selected = DateTime(
+        next.year,
+        next.month,
+        _selected.day.clamp(1, lastDay),
+      );
+    });
   }
 
   void _select(DateTime d) {
@@ -118,16 +126,14 @@ class _CalendarBodyState extends State<_CalendarBody> {
           final r = WebReportStore.instance.report;
           if (r == null) return const SizedBox.shrink();
           final key = _key(day);
-          final lectures =
-              r.lectures.where((l) => l.baseDate == key).toList()
-                ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay));
+          final lectures = r.lectures.where((l) => l.baseDate == key).toList()
+            ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay));
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             child: _DayPanel(
               day: day,
               lectures: lectures,
               report: r,
-              inSheet: true,
             ),
           );
         },
@@ -144,37 +150,34 @@ class _CalendarBodyState extends State<_CalendarBody> {
     final canPrev = _month.isAfter(_firstMonth);
     final canNext = _month.isBefore(_lastMonth);
 
-    final header = Wrap(
-      spacing: 24,
-      runSpacing: 16,
-      crossAxisAlignment: WrapCrossAlignment.end,
+    final toolbar = Wrap(
+      spacing: 16,
+      runSpacing: 12,
       alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Row(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Flexible(
-              child: Text.rich(
-                TextSpan(
-                  text: DateFormat('MMMM ').format(_month),
-                  children: [
-                    TextSpan(
-                      text: DateFormat('yyyy').format(_month),
-                      style: TextStyle(color: p.muted),
-                    ),
-                  ],
+              child: Text(
+                DateFormat('MMMM yyyy').format(_month),
+                style: display(
+                  narrow ? 22 : 27,
+                  p.ink,
+                  weight: FontWeight.w700,
+                  spacing: -.6,
+                  height: 1.2,
                 ),
-                style: display(narrow ? 27 : 40, p.ink, weight: FontWeight.w700, height: 1.1),
               ),
             ),
-            SizedBox(width: narrow ? 10 : 20),
+            const SizedBox(width: 10),
             _Arrow(
               icon: Icons.chevron_left_rounded,
               tooltip: 'Previous month',
               onTap: canPrev ? () => _shiftMonth(-1) : null,
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
             _Arrow(
               icon: Icons.chevron_right_rounded,
               tooltip: 'Next month',
@@ -182,30 +185,39 @@ class _CalendarBodyState extends State<_CalendarBody> {
             ),
           ],
         ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Padding(
-              // Matches the tabs' underline gap so the three share a baseline.
-              padding: const EdgeInsets.only(bottom: 6),
-              child: WebLink(
-                label: 'Today',
-                size: 14,
-                color: p.muted,
-                onTap: () => _select(DateTime.now()),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: p.sunken,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _ViewTab(
+                      label: 'Month',
+                      selected: _view == _View.month,
+                      onTap: () => setState(() => _view = _View.month),
+                    ),
+                    _ViewTab(
+                      label: 'Register',
+                      selected: _view == _View.register,
+                      onTap: () => setState(() => _view = _View.register),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(width: 28),
-            _ViewTab(
-              label: 'Month',
-              selected: _view == _View.month,
-              onTap: () => setState(() => _view = _View.month),
-            ),
-            const SizedBox(width: 18),
-            _ViewTab(
-              label: 'Register',
-              selected: _view == _View.register,
-              onTap: () => setState(() => _view = _View.register),
+            WebButton.secondary(
+              label: 'Today',
+              compact: true,
+              onPressed: () => _select(DateTime.now()),
             ),
           ],
         ),
@@ -233,40 +245,46 @@ class _CalendarBodyState extends State<_CalendarBody> {
       report: widget.report,
     );
 
+    final calendar = WebPanel(
+      padding: EdgeInsets.all(narrow ? 12 : 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          toolbar,
+          const SizedBox(height: 18),
+          main,
+          if (narrow) ...[
+            const SizedBox(height: 12),
+            Text('Tap a day to view its lectures.', style: sans(13, p.muted)),
+          ],
+          const SizedBox(height: 18),
+          _MonthTotals(month: _month, byDay: byDay),
+        ],
+      ),
+    );
+
     return WebPageScaffold(
       maxWidth: 1240,
       children: [
-        header,
-        const SizedBox(height: 8),
-        Text(
-          'Every lecture from your report. Correct anything the portal hasn\'t '
-          'marked yet, or pick a day after the report ends to simulate how '
-          'it might go. Changes stay in this browser.',
-          style: sans(14, p.muted, height: 1.5),
+        const WebScreenHeading(
+          title: 'Calendar',
+          description:
+              'Review your attendance by date or simulate a future day.',
         ),
-        SizedBox(height: narrow ? 18 : 28),
+        SizedBox(height: narrow ? 18 : 26),
         if (wide)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 8, child: main),
-              const SizedBox(width: 40),
-              Expanded(flex: 4, child: panel),
+              Expanded(flex: 8, child: calendar),
+              const SizedBox(width: 20),
+              Expanded(flex: 4, child: WebPanel(child: panel)),
             ],
           )
-        else if (narrow)
-          main
         else ...[
-          main,
-          const SizedBox(height: 36),
-          panel,
+          calendar,
+          if (!narrow) ...[const SizedBox(height: 18), WebPanel(child: panel)],
         ],
-        if (narrow) ...[
-          const SizedBox(height: 12),
-          Text('Tap a day to see and mark its lectures.', style: sans(13, p.faint)),
-        ],
-        const SizedBox(height: 28),
-        _MonthTotals(month: _month, byDay: byDay),
       ],
     );
   }
@@ -284,23 +302,18 @@ class _Arrow extends StatelessWidget {
     final narrow = webNarrow(context);
     final button = InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         width: narrow ? 40 : 34,
         height: narrow ? 40 : 34,
         decoration: BoxDecoration(
           border: Border.all(color: onTap == null ? p.rule : p.ruleStrong),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(icon, size: 20, color: onTap == null ? p.rule : p.ink),
       ),
     );
-    if (narrow) return button;
-    return AppTooltip(
-      glass: true,
-      message: tooltip,
-      child: button,
-    );
+    return AppTooltip(glass: true, message: tooltip, child: button);
   }
 }
 
@@ -317,25 +330,22 @@ class _ViewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+    return Semantics(
+      selected: selected,
+      child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
         child: Container(
-          padding: const EdgeInsets.only(bottom: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
           decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? p.ink : Colors.transparent,
-                width: 2,
-              ),
-            ),
+            color: selected ? p.raised : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             label,
             style: sans(
-              14,
-              selected ? p.ink : p.muted,
+              13,
+              selected ? p.accent : p.muted,
               weight: selected ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
@@ -375,7 +385,15 @@ class _MonthGrid extends StatelessWidget {
       children: [
         Row(
           children: [
-            for (final d in const ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'])
+            for (final d in const [
+              'MON',
+              'TUE',
+              'WED',
+              'THU',
+              'FRI',
+              'SAT',
+              'SUN',
+            ])
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8, bottom: 8),
@@ -404,7 +422,9 @@ class _MonthGrid extends StatelessWidget {
                         child: Builder(
                           builder: (context) {
                             final d = DateTime(
-                              month.year, month.month, firstCellDay + w * 7 + c,
+                              month.year,
+                              month.month,
+                              firstCellDay + w * 7 + c,
                             );
                             return _Cell(
                               date: d,
@@ -468,7 +488,7 @@ class _CellState extends State<_Cell> {
           padding: EdgeInsets.all(narrow ? 5 : 8),
           decoration: BoxDecoration(
             color: widget.selected
-                ? p.raised
+                ? p.accentSoft
                 : (_hover ? p.sunken : Colors.transparent),
             border: Border(
               right: BorderSide(color: p.rule),
@@ -476,7 +496,7 @@ class _CellState extends State<_Cell> {
             ),
           ),
           foregroundDecoration: widget.selected
-              ? BoxDecoration(border: Border.all(color: p.ink, width: 2))
+              ? BoxDecoration(border: Border.all(color: p.accent, width: 1.5))
               : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,7 +807,12 @@ class _MonthTotals extends StatelessWidget {
                   Text('${statusWord(s)} ', style: sans(13, p.muted)),
                   Text(
                     '${counts[s]}',
-                    style: sans(13, p.ink, weight: FontWeight.w600, tabular: true),
+                    style: sans(
+                      13,
+                      p.ink,
+                      weight: FontWeight.w600,
+                      tabular: true,
+                    ),
                   ),
                 ],
               ),
@@ -811,14 +836,10 @@ class _DayPanel extends StatelessWidget {
   final List<WebLecture> lectures;
   final WebReport report;
 
-  /// Inside the phone sheet the top rule is redundant with the sheet's edge.
-  final bool inSheet;
-
   const _DayPanel({
     required this.day,
     required this.lectures,
     required this.report,
-    this.inSheet = false,
   });
 
   Future<void> _markAll(BuildContext context, String status) async {
@@ -847,7 +868,7 @@ class _DayPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (report.canSimulate(day)) {
-      return _SimulationPanel(day: day, report: report, inSheet: inSheet);
+      return _SimulationPanel(day: day, report: report);
     }
     final p = WebPalette.of(context);
     final present = lectures.where((l) => l.status == 'P').length;
@@ -859,11 +880,10 @@ class _DayPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!inSheet) ...[
-          const Hairline(strong: true),
-          const SizedBox(height: 16),
-        ],
-        Text(DateFormat('EEEE').format(day).toUpperCase(), style: caps(p.muted)),
+        Text(
+          DateFormat('EEEE').format(day).toUpperCase(),
+          style: caps(p.muted),
+        ),
         const SizedBox(height: 6),
         Text(
           DateFormat('d MMMM').format(day),
@@ -1043,7 +1063,6 @@ class _Toggle extends StatelessWidget {
   }
 }
 
-
 // ── Simulation ──────────────────────────────────────────────────────────────
 
 /// A day after the report ends: lists the lectures this weekday normally
@@ -1052,12 +1071,10 @@ class _Toggle extends StatelessWidget {
 class _SimulationPanel extends StatelessWidget {
   final DateTime day;
   final WebReport report;
-  final bool inSheet;
 
   const _SimulationPanel({
     required this.day,
     required this.report,
-    required this.inSheet,
   });
 
   @override
@@ -1075,10 +1092,6 @@ class _SimulationPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!inSheet) ...[
-          const Hairline(strong: true),
-          const SizedBox(height: 16),
-        ],
         Row(
           children: [
             Text(weekday.toUpperCase(), style: caps(p.muted)),

@@ -101,3 +101,37 @@ footer { padding-top: 1rem; border-top: 1px solid var(--line); margin-top: 2rem;
 }
 .legal-nav button:hover { border-color: var(--strong); }
 .legal-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 767px) {
+  html.has-pull-refresh { overscroll-behavior-y: none; }
+}
+.legal-refresh {
+  position: fixed;
+  z-index: 2;
+  top: env(safe-area-inset-top, 0px);
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, var(--pull-offset, -36px));
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+}
+.legal-refresh.is-pulling { opacity: 1; }
+.legal-refresh::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  transform: rotate(var(--pull-angle, 0deg));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .legal-refresh.is-refreshing::before { animation: legal-refresh-spin .7s linear infinite; }
+}
+@keyframes legal-refresh-spin { to { transform: rotate(360deg); } }

@@ -3,6 +3,7 @@
   const root = document.documentElement;
   const key = 'flutter.themeMode';
   let mode = 'system';
+  let switching = false;
 
   function savedMode() {
     try {
@@ -32,6 +33,48 @@
     window.dispatchEvent(new CustomEvent('attendease-external-mode', { detail: mode }));
   }
 
+  function select(value) {
+    render(value);
+    try { localStorage.setItem(key, JSON.stringify(mode)); } catch { /* Session only. */ }
+  }
+
+  async function toggle(event) {
+    if (switching) return;
+    const next = root.dataset.mode === 'dark' ? 'light' : 'dark';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        typeof document.startViewTransition !== 'function') {
+      select(next);
+      return;
+    }
+
+    switching = true;
+    const button = event.currentTarget.getBoundingClientRect();
+    const x = button.left + button.width / 2;
+    const y = button.top + button.height / 2;
+    const radius = Math.hypot(
+      Math.max(Math.abs(x), Math.abs(window.innerWidth - x)),
+      Math.max(Math.abs(y), Math.abs(window.innerHeight - y))
+    ) + 1;
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`);
+    root.style.setProperty('--theme-button-radius', `${Math.min(button.width, button.height) / 2}px`);
+    root.style.setProperty('--theme-radius', `${radius}px`);
+    root.classList.add('is-theme-revealing');
+
+    try {
+      const transition = document.startViewTransition(() => select(next));
+      transition.ready.catch(() => {});
+      await transition.finished;
+    } catch {
+      if (mode !== next) select(next);
+    } finally {
+      root.classList.remove('is-theme-revealing');
+      root.style.removeProperty('--theme-origin');
+      root.style.removeProperty('--theme-button-radius');
+      root.style.removeProperty('--theme-radius');
+      switching = false;
+    }
+  }
+
   render(savedMode());
   system.addEventListener('change', () => render(mode));
   window.addEventListener('attendease-mode', (event) => render(event.detail));
@@ -45,9 +88,6 @@
     const button = document.querySelector('[data-toggle-theme]');
     if (!button) return;
     render(mode);
-    button.addEventListener('click', () => {
-      render(root.dataset.mode === 'dark' ? 'light' : 'dark');
-      try { localStorage.setItem(key, JSON.stringify(mode)); } catch { /* Session only. */ }
-    });
+    button.addEventListener('click', toggle);
   });
 })();

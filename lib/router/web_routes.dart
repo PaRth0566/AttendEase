@@ -36,18 +36,18 @@ class WebRoutes {
   /// Where a browser visitor belongs, decided purely by whether a report is
   /// saved locally — the web flow has no account. Null means "stay".
   static String? webRedirect(String location) {
-    if (location == '/web') return start;
-    if (_gated.contains(location) && !WebReportStore.instance.hasReport) {
-      return home;
-    }
+    final hasReport = WebReportStore.instance.hasReport;
+    if (location == '/web' || location == '/web/upload') return start;
+    if (location == home && hasReport) return dashboard;
+    if (_gated.contains(location) && !hasReport) return home;
     return null;
   }
 
   static final List<RouteBase> routes = [
-    // Public landing page with the uploader built in. There is no separate
-    // upload screen any more; old links to it land here.
+    // Visitors without a saved report can import from the landing page.
+    // Older upload links use the same start logic.
     GoRoute(path: home, builder: (context, state) => const WebHomePage()),
-    GoRoute(path: '/web/upload', redirect: (context, state) => home),
+    GoRoute(path: '/web/upload', redirect: (context, state) => start),
     GoRoute(path: '/web', redirect: (context, state) => start),
     GoRoute(path: terms, builder: (context, state) => const WebTermsPage()),
     GoRoute(

@@ -1,36 +1,31 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_breakpoints.dart';
 import 'web_home_demo.dart';
+import 'web_links.dart';
 import 'web_platform.dart';
+import 'web_share.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
-const kPlayUrl =
-    'https://play.google.com/store/apps/details?id=com.parthm.attendease';
-const kSapUrl = 'https://sdc-sppap1.svkm.ac.in:50001/irj/portal';
-
-Future<void> openExternal(String url) =>
-    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+bool webSignedIn() {
+  try {
+    return FirebaseAuth.instance.currentUser != null;
+  } catch (_) {
+    return false;
+  }
+}
 
 class WebHomePage extends StatelessWidget {
   const WebHomePage({super.key});
-
-  static bool _signedIn() {
-    try {
-      return FirebaseAuth.instance.currentUser != null;
-    } catch (_) {
-      return false;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final gutter = AppBreakpoints.webGutter(context);
+    final signedIn = webSignedIn();
     return Scaffold(
       backgroundColor: p.paper,
       appBar: PreferredSize(
@@ -56,10 +51,10 @@ class WebHomePage extends StatelessWidget {
                         const WebThemeToggle(),
                         TextButton(
                           onPressed: () => context.go(
-                            _signedIn() ? '/app/dashboard' : '/login',
+                            signedIn ? '/app/dashboard' : '/login',
                           ),
                           child: Text(
-                            _signedIn() ? 'My account' : 'Log in',
+                            signedIn ? 'My account' : 'Log in',
                             style: sans(14, p.ink, weight: FontWeight.w600),
                           ),
                         ),
@@ -185,6 +180,8 @@ class _Intro extends StatelessWidget {
             }
           },
         ),
+        const SizedBox(height: 14),
+        const WebWhatsAppShareButton(),
       ],
     );
   }

@@ -9,6 +9,7 @@ import '../../theme/theme_provider.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/app_tooltip.dart';
+import '../../widgets/theme_crossfade.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
 
@@ -83,8 +84,6 @@ TextStyle caps(Color color) =>
 // ─────────────────────────────────────────────────────────────────────────────
 // Attendance logic shared by the web screens
 // ─────────────────────────────────────────────────────────────────────────────
-
-
 
 /// On target is good; within 5 points below is a warning; further is bad.
 WebTone toneFor(double percent, double target, {bool hasData = true}) {
@@ -227,6 +226,77 @@ class WebBlurBar extends StatelessWidget {
   }
 }
 
+class WebScreenHeading extends StatelessWidget {
+  const WebScreenHeading({
+    super.key,
+    required this.title,
+    required this.description,
+    this.action,
+    this.actionBesideTitle = false,
+  });
+
+  final String title;
+  final String description;
+  final Widget? action;
+  final bool actionBesideTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
+    final titleText = Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: display(
+          narrow ? 31 : 42,
+          p.ink,
+          weight: FontWeight.w700,
+          spacing: -1.1,
+          height: 1.1,
+        ),
+      ),
+    );
+    final trailing = action;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (trailing != null && actionBesideTitle)
+          Row(
+            children: [
+              Expanded(child: titleText),
+              const SizedBox(width: 12),
+              trailing,
+            ],
+          )
+        else
+          titleText,
+        const SizedBox(height: 8),
+        Text(description, style: sans(14, p.muted, height: 1.5)),
+      ],
+    );
+    if (trailing == null || actionBesideTitle) return heading;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (bounds.maxWidth < 480) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [heading, const SizedBox(height: 14), trailing],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: heading),
+            const SizedBox(width: 24),
+            trailing,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class Hairline extends StatelessWidget {
   final bool vertical;
   final bool strong;
@@ -268,7 +338,12 @@ class WebSection extends StatelessWidget {
       children: [
         Text(
           title,
-          style: display(narrow ? 23 : 28, p.ink, weight: FontWeight.w700, spacing: -0.7),
+          style: display(
+            narrow ? 23 : 28,
+            p.ink,
+            weight: FontWeight.w700,
+            spacing: -0.7,
+          ),
         ),
         if (note != null) ...[
           const SizedBox(height: 4),
@@ -754,20 +829,53 @@ class WebThemeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AppTooltipIconButton(
       glass: true,
       tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
-      onPressed: () =>
-          themeProvider.setThemeMode(p.dark ? ThemeMode.light : ThemeMode.dark),
+      onPressed: () {
+        final next = p.dark ? ThemeMode.light : ThemeMode.dark;
+        final transition = ThemeCrossfade.maybeOf(context);
+        if (transition == null) {
+          themeProvider.setThemeMode(next);
+        } else {
+          transition.crossfade(
+            () => themeProvider.setThemeMode(next),
+            triggerContext: context,
+          );
+        }
+      },
       style: IconButton.styleFrom(
         minimumSize: const Size.square(44),
         foregroundColor: p.ink,
         hoverColor: p.sunken,
         focusColor: p.accentSoft,
       ),
-      icon: Icon(
-        p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-        size: 20,
+      icon: SizedBox.square(
+        dimension: 20,
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: RotationTransition(
+              turns: Tween(begin: -0.08, end: 0.0).animate(animation),
+              child: ScaleTransition(
+                scale: Tween(begin: 0.72, end: 1.0).animate(animation),
+                child: child,
+              ),
+            ),
+          ),
+          child: Icon(
+            p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            key: ValueKey(p.dark),
+            color: p.ink,
+            size: 20,
+          ),
+        ),
       ),
     );
   }

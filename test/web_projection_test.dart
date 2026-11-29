@@ -302,5 +302,84 @@ void main() {
         findsOneWidget,
       );
     });
+
+    Future<Offset Function(int)> pumpRangeChart(WidgetTester tester) async {
+      final dates = ['2026-09-21', '2026-09-22', '2026-09-23'];
+      final report = _report().copyWith(
+        customTimetable: const {
+          DateTime.friday: [TimetableSlot(1, '9:00:00 AM')],
+        },
+        lectures: [
+          for (final (i, date) in dates.indexed)
+            WebLecture(date: date, subjectId: 1, time: '9:00 AM', status: i == 1 ? 'A' : 'P'),
+        ],
+      );
+      final projection = Projection.build(
+        report: report,
+        target: 75,
+        end: DateTime(2026, 9, 25),
+      )!;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: Center(child: SizedBox(
+          width: 340,
+          height: 260,
+          child: WebProjectionChart(projection: projection),
+        ))),
+      ));
+      final chart = tester.getRect(find.byType(WebProjectionChart));
+      // Four days on the x-axis, from the first record to the end date.
+      final dayWidth = (chart.width - 42 - 8) / 4;
+      return (index) => chart.topLeft + Offset(42.0 + index * dayWidth, 125);
+    }
+
+    testWidgets('dragging across history compares both directions by date', (tester) async {
+      final point = await pumpRangeChart(tester);
+      await tester.dragFrom(point(0), point(1) - point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('−50%'), findsOneWidget);
+      expect(find.text('100% → 50%'), findsOneWidget);
+
+      await tester.dragFrom(point(2), point(1) - point(2));
+      await tester.pumpAndSettle();
+      expect(find.text('+16.67%'), findsOneWidget);
+      expect(find.text('22 Sep – 23 Sep'), findsOneWidget);
+      await tester.tapAt(point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('+16.67%'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('two phone taps compare historical points in date order', (tester) async {
+      tester.view.physicalSize = const Size(390, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final point = await pumpRangeChart(tester);
+
+      await tester.tapAt(point(2));
+      await tester.pumpAndSettle();
+      expect(find.text('+16.67%'), findsNothing);
+      await tester.tapAt(point(1));
+      await tester.pumpAndSettle();
+      expect(find.text('+16.67%'), findsOneWidget);
+      expect(find.text('50% → 66.7%'), findsOneWidget);
+      expect(find.text('22 Sep – 23 Sep'), findsOneWidget);
+
+      await tester.tapAt(point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('+16.67%'), findsNothing);
+      await tester.tapAt(point(1));
+      await tester.pumpAndSettle();
+      expect(find.text('−50%'), findsOneWidget);
+
+      await tester.tapAt(point(1));
+      await tester.pumpAndSettle();
+      expect(find.text('−50%'), findsNothing);
+      await tester.tapAt(point(4));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('projected'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 }

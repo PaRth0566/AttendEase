@@ -23,3 +23,29 @@
   --accent: #a2b6ff;
   --danger: #ffa198;
 }
+
+.is-theme-revealing::view-transition-group(root),
+.is-theme-revealing::view-transition-old(root) {
+  animation: none;
+}
+.is-theme-revealing::view-transition-image-pair(root) {
+  isolation: auto;
+}
+.is-theme-revealing::view-transition-old(root),
+.is-theme-revealing::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+.is-theme-revealing::view-transition-new(root) {
+  animation: theme-reveal 560ms linear both;
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--theme-origin));
+    animation-timing-function: cubic-bezier(.215, .61, .355, 1);
+  }
+  18% {
+    clip-path: circle(var(--theme-button-radius) at var(--theme-origin));
+    animation-timing-function: cubic-bezier(.44, 0, .2, 1);
+  }
+  to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+}

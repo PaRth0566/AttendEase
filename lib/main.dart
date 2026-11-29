@@ -14,6 +14,7 @@ import 'firebase_options.dart';
 import 'router/app_router.dart';
 import 'screens/web/web_palette.dart';
 import 'screens/web/web_platform.dart';
+import 'screens/web/web_pull_to_refresh.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
@@ -297,6 +298,7 @@ class _AttendEaseAppState extends State<AttendEaseApp>
             final effective = needsClamp
                 ? TextScaler.linear(scale.clamp(minScale, maxScale))
                 : mq.textScaler;
+            final content = kIsWeb ? WebPullToRefresh(child: child!) : child!;
             return MediaQuery(
               data: mq.copyWith(textScaler: effective),
               // Wraps the whole app so a Dark Mode toggle reads as one unified
@@ -312,7 +314,7 @@ class _AttendEaseAppState extends State<AttendEaseApp>
               // so nothing further down the tree is reliably alive to catch it.
               child: Theme(
                 data: overlayTheme,
-                child: IncomingPdfHandler(child: ThemeCrossfade(child: child!)),
+                child: IncomingPdfHandler(child: ThemeCrossfade(child: content)),
               ),
             );
           },

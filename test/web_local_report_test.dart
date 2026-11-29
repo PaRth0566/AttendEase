@@ -11,15 +11,19 @@ import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_day_planner.dart';
 import 'package:attend_ease/screens/web/web_faq_page.dart';
 import 'package:attend_ease/screens/web/web_home_page.dart';
+import 'package:attend_ease/screens/web/web_links.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
+import 'package:attend_ease/screens/web/web_pull_to_refresh.dart';
+import 'package:attend_ease/screens/web/web_share.dart';
 import 'package:attend_ease/screens/web/web_terms_page.dart';
 import 'package:attend_ease/screens/web/web_timetable_page.dart';
 import 'package:attend_ease/screens/web/web_ui.dart'
-    show WebWordmark, kDisplay, marginLectures;
+    show WebThemeToggle, WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/theme_provider.dart';
+import 'package:attend_ease/widgets/theme_crossfade.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +141,102 @@ void main() {
     await WebReportStore.instance.clear();
   });
 
+  test('WhatsApp uses the public links and the right device endpoint', () {
+    for (final platform in TargetPlatform.values) {
+      final url = attendEaseWhatsAppLink(platform);
+      final mobile =
+          platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+      expect(url.host, mobile ? 'wa.me' : 'web.whatsapp.com');
+      expect(url.path, mobile ? '/' : '/send');
+      expect(url.queryParameters.keys, ['text']);
+      final message = url.queryParameters['text']!;
+      final lines = message.split('\n');
+      expect(lines.first, contains('Can I bunk this lecture'));
+      expect(lines.skip(1).take(2), [
+        'Website: $kWebUrl',
+        'Android app on Google Play: $kPlayUrl',
+      ]);
+      expect(message, contains('SVKM junior and degree college'));
+      expect(message, contains('Upload your SAP attendance PDF'));
+      expect(message, contains('Smart Bunk Planner'));
+      expect(message, contains('optional SAP auto-sync'));
+    }
+  });
+
+  for (final reduceMotion in [false, true]) {
+    testWidgets('web theme changes both ways (reduced motion: $reduceMotion)', (
+      tester,
+    ) async {
+      themeProvider.initializeTheme('light');
+      addTearDown(() => themeProvider.initializeTheme(null));
+      await tester.pumpWidget(
+        AnimatedBuilder(
+          animation: themeProvider,
+          builder: (context, _) => MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: themeProvider.themeMode,
+            themeAnimationDuration: Duration.zero,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+              child: ThemeCrossfade(radialReveal: true, child: child!),
+            ),
+            home: const Scaffold(
+              body: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: WebThemeToggle(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final toggle = find.byType(WebThemeToggle);
+      final reveal = find.byKey(const ValueKey('web-theme-reveal'));
+      for (final next in [ThemeMode.dark, ThemeMode.light]) {
+        final incoming = next == ThemeMode.dark
+            ? Icons.light_mode_outlined
+            : Icons.dark_mode_outlined;
+        final outgoing = next == ThemeMode.dark
+            ? Icons.dark_mode_outlined
+            : Icons.light_mode_outlined;
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(themeProvider.themeMode, next);
+        if (reduceMotion) {
+          expect(reveal, findsNothing);
+        } else {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+          expect(reveal, findsOneWidget);
+          final clip = tester.widget<ClipPath>(reveal).clipper!;
+          final size = tester.getSize(reveal);
+          final origin = tester.getCenter(toggle) - tester.getTopLeft(reveal);
+          final path = clip.getClip(size);
+          expect(path.contains(origin), isFalse);
+          expect(path.contains(origin - const Offset(32, 0)), isTrue);
+          expect(path.contains(const Offset(12, 12)), isTrue);
+          expect(path.contains(Offset(12, size.height - 12)), isTrue);
+          expect(find.byIcon(incoming), findsOneWidget);
+          expect(find.byIcon(outgoing), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(
+            clip.getClip(size).contains(origin - const Offset(90, 0)),
+            isFalse,
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(reveal, findsNothing);
+        expect(find.byIcon(incoming), findsOneWidget);
+        expect(find.byIcon(outgoing), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('day planner replaces simulations on its date and keeps earlier ones', () {
     const monday = '2026-11-30';
     final report = sampleReport().copyWith(
@@ -222,24 +322,17 @@ void main() {
     test('stats count only P and A, and follow calendar edits', () async {
       final report = sampleReport();
       await WebReportStore.instance.save(report);
-
-      // sampleReport() marks the first lecture of each of the last two days
-      // NU, so which subject has one depends on today's weekday — the test
-      // used to assume subject 1 and failed on Sundays. Use whichever subject
-      // it is; there is always one, since only one of two days can be the
-      // timetable's empty Sunday.
       final nu = report.lectures.firstWhere((l) => l.status == 'NU');
-      final id = nu.subjectId;
-      final before = WebReportStore.instance.report!.stats[id]!;
-
+      final subjectId = nu.subjectId;
+      final before = WebReportStore.instance.report!.stats[subjectId]!;
       await WebReportStore.instance.setLectureStatus(nu, 'P');
-      final after = WebReportStore.instance.report!.stats[id]!;
+      final after = WebReportStore.instance.report!.stats[subjectId]!;
       expect(after['total'], before['total']! + 1);
       expect(after['attended'], before['attended']! + 1);
       expect(WebReportStore.instance.report!.editedCount, 1);
 
       await WebReportStore.instance.revertAllEdits();
-      expect(WebReportStore.instance.report!.stats[id], before);
+      expect(WebReportStore.instance.report!.stats[subjectId], before);
       expect(WebReportStore.instance.report!.editedCount, 0);
     });
 
@@ -419,6 +512,7 @@ void main() {
       String location, {
       Size size = const Size(1440, 1000),
       ThemeMode mode = ThemeMode.light,
+      RefreshCallback? onRefresh,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -438,6 +532,8 @@ void main() {
           darkTheme: AppTheme.darkTheme,
           themeMode: mode,
           routerConfig: router,
+          builder: (context, child) =>
+              WebPullToRefresh(onRefresh: onRefresh, child: child!),
         ),
       );
       await tester.pumpAndSettle();
@@ -450,6 +546,42 @@ void main() {
       expect(find.byType(WebHomePage), findsOneWidget);
       await pumpAt(tester, '/web/upload');
       expect(find.byType(WebHomePage), findsOneWidget);
+    });
+
+    testWidgets('pulling down refreshes every phone web page', (tester) async {
+      var refreshes = 0;
+      const viewport = Size(390, 780);
+      await pumpAt(
+        tester,
+        '/web/home',
+        size: viewport,
+        onRefresh: () async { refreshes++; },
+      );
+      Future<void> pull() async {
+        await tester.dragFrom(const Offset(180, 170), const Offset(0, 500));
+        await tester.pumpAndSettle();
+      }
+
+      await pull();
+      expect(refreshes, 1);
+      await tester.dragFrom(const Offset(180, 620), const Offset(0, -460));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(180, 310), const Offset(0, 170));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+      await WebReportStore.instance.save(sampleReport());
+      final report = WebReportStore.instance.report;
+      for (final (index, route) in const [
+        '/web/dashboard', '/web/calendar', '/web/timetable', '/web/profile',
+        '/web/faq', '/web/terms',
+      ].indexed) {
+        router.go(route);
+        await tester.pumpAndSettle();
+        await pull();
+        expect(refreshes, index + 2, reason: route);
+        expect(router.routeInformationProvider.value.uri.path, route);
+        expect(WebReportStore.instance.report, same(report));
+      }
     });
 
     testWidgets('sample timetable updates without creating a report', (tester) async {
@@ -547,12 +679,56 @@ void main() {
     testWidgets('phone: bottom tabs switch screens', (tester) async {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
+      expect(find.byType(BackdropFilter), findsOneWidget);
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(WebCalendarPage), findsOneWidget);
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       expect(find.byType(WebProfilePage), findsOneWidget);
+    });
+
+    testWidgets('phone: horizontal swipes follow the order of the tabs', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
+
+      Future<void> swipe(bool left) async {
+        await tester.dragFrom(
+          Offset(left ? 308 : 82, 135),
+          Offset(left ? -220 : 220, 0),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await swipe(false);
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+      await swipe(true);
+      expect(find.byType(WebCalendarPage), findsOneWidget);
+      await swipe(true);
+      expect(find.byType(WebTimetablePage), findsOneWidget);
+      await swipe(true);
+      expect(find.byType(WebProfilePage), findsOneWidget);
+      await swipe(true);
+      expect(find.byType(WebProfilePage), findsOneWidget);
+      await swipe(false);
+      expect(find.byType(WebTimetablePage), findsOneWidget);
+      await swipe(false);
+      expect(find.byType(WebCalendarPage), findsOneWidget);
+      await swipe(false);
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phone: timetable can focus on one day of the week', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/timetable', size: const Size(390, 844));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Mon'));
+      await tester.pumpAndSettle();
+      expect(find.text('Monday'), findsOneWidget);
+      expect(find.text('Tuesday'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All days'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tuesday'), findsOneWidget);
     });
 
     testWidgets('phone: day planner and projection controls fit at 320px', (tester) async {
@@ -584,16 +760,38 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Open my dashboard loads the restored report', (tester) async {
+    testWidgets('a returning browser opens the saved dashboard directly', (tester) async {
       final store = WebReportStore.instance;
       await store.save(sampleReport());
       await store.setOverallTarget(83);
       await store.load();
       await pumpAt(tester, '/web/home', size: const Size(390, 844));
-      await tester.tap(find.text('Open my dashboard'));
-      await tester.pumpAndSettle();
       expect(find.byType(WebDashboardPage), findsOneWidget);
       expect(find.textContaining('83% overall target'), findsOneWidget);
+
+      router.go('/web/upload');
+      await tester.pumpAndSettle();
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+    });
+
+    for (final size in const [Size(1440, 1000), Size(390, 844)]) {
+      testWidgets('the wordmark opens the dashboard at ${size.width}px', (tester) async {
+        await WebReportStore.instance.save(sampleReport());
+        await pumpAt(tester, '/web/profile', size: size);
+        await tester.tap(find.byType(WebWordmark));
+        await tester.pumpAndSettle();
+        expect(find.byType(WebDashboardPage), findsOneWidget);
+        expect(find.byType(WebHomePage), findsNothing);
+      });
+    }
+
+    testWidgets('clearing the report returns to the landing page', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/profile', size: const Size(390, 844));
+      await WebReportStore.instance.clear();
+      await tester.pumpAndSettle();
+      expect(find.byType(WebHomePage), findsOneWidget);
+      expect(find.text('Import attendance PDF'), findsOneWidget);
     });
 
     testWidgets('phone: tapping a day opens it in a sheet', (tester) async {
@@ -670,6 +868,18 @@ void main() {
             image.assetName == 'assets/icon/app_icon2.png';
       }),
     );
+    final shareButton = find.byType(WebWhatsAppShareButton);
+    void expectShareBeside(WidgetTester tester, Finder title) {
+      final heading = tester.getRect(title);
+      final button = tester.getRect(shareButton);
+      expect(button.left, greaterThan(heading.left));
+      expect(button.center.dy, closeTo(heading.center.dy, 1));
+      expect(
+        find.descendant(of: shareButton, matching: find.text('Share')),
+        findsOneWidget,
+      );
+    }
+
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       for (final size in const [Size(1440, 1000), Size(768, 900), Size(320, 700)]) {
         final tag = '${mode.name}_${size.width.toInt()}';
@@ -678,6 +888,7 @@ void main() {
 
           await pumpAt(tester, '/web/home', size: size, mode: mode);
           expect(find.byType(WebHomePage), findsOneWidget);
+          expect(find.byType(WebWhatsAppShareButton), findsOneWidget);
           expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
         });
@@ -686,6 +897,10 @@ void main() {
           await WebReportStore.instance.save(sampleReport());
           await pumpAt(tester, '/web/dashboard', size: size, mode: mode);
           expect(find.byType(WebDashboardPage), findsOneWidget);
+          expect(shareButton, findsOneWidget);
+          if (size.width == 320) {
+            expectShareBeside(tester, find.text('Attendance overview'));
+          }
           expect(headerLogo, findsOneWidget);
           expect(tester.takeException(), isNull);
 
@@ -702,6 +917,16 @@ void main() {
           router.go('/web/profile');
           await tester.pumpAndSettle();
           expect(find.byType(WebProfilePage), findsOneWidget);
+          expect(shareButton, findsOneWidget);
+          if (size.width == 320) {
+            expectShareBeside(
+              tester,
+              find.descendant(
+                of: find.byType(WebProfilePage),
+                matching: find.text('Profile'),
+              ),
+            );
+          }
           expect(tester.takeException(), isNull);
 
           router.go('/web/faq');

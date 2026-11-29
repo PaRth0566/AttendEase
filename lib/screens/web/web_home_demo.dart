@@ -301,8 +301,9 @@ class WebHomeInsights extends StatelessWidget {
           builder: (context, bounds) {
             final forecast = _InsightPreview(
               title: 'Where you’ll finish',
-              description:
-                  'Compare how different attendance plans affect your term-end percentage.',
+              description: narrow
+                  ? 'Compare term-end scenarios or tap two points on So far to see what changed between dates.'
+                  : 'Compare term-end scenarios or drag across So far to see what changed between dates.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

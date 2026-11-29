@@ -6,25 +6,38 @@ import 'package:flutter/painting.dart' show positionDependentBox;
 
 import '../screens/web/web_palette.dart';
 
-const _radius = BorderRadius.all(Radius.circular(10));
+const _radius = BorderRadius.all(Radius.circular(12));
 const _show = Duration(milliseconds: 170);
 const _hide = Duration(milliseconds: 120);
 const _padding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 
-BoxDecoration glassTooltipDecoration(WebPalette palette) => BoxDecoration(
+BoxDecoration glassTooltipDecoration(
+  WebPalette palette, {
+  bool frosted = false,
+}) => BoxDecoration(
   borderRadius: _radius,
   gradient: LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color.lerp(palette.raised, palette.accent, 0.09)!.withValues(alpha: 0.95),
-      palette.raised.withValues(alpha: 0.87),
+      Color.lerp(
+        palette.raised,
+        palette.accent,
+        0.06,
+      )!.withValues(alpha: frosted ? (palette.dark ? 0.83 : 0.86) : 0.95),
+      palette.raised.withValues(
+        alpha: frosted ? (palette.dark ? 0.70 : 0.68) : 0.87,
+      ),
     ],
   ),
-  border: Border.all(color: palette.ink.withValues(alpha: 0.16)),
+  border: Border.all(
+    color: frosted
+        ? Colors.white.withValues(alpha: palette.dark ? 0.20 : 0.82)
+        : palette.ink.withValues(alpha: 0.16),
+  ),
   boxShadow: [
     BoxShadow(
-      color: Colors.black.withValues(alpha: palette.dark ? 0.35 : 0.17),
+      color: Colors.black.withValues(alpha: palette.dark ? 0.32 : 0.16),
       blurRadius: 18,
       offset: const Offset(0, 6),
     ),
@@ -48,7 +61,7 @@ class GlassTooltipSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = WebPalette.of(context);
-    final decoration = glassTooltipDecoration(palette);
+    final decoration = glassTooltipDecoration(palette, frosted: true);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: _radius,
@@ -57,7 +70,7 @@ class GlassTooltipSurface extends StatelessWidget {
       child: ClipRRect(
         borderRadius: _radius,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           blendMode: BlendMode.src,
           child: DecoratedBox(
             decoration: decoration.copyWith(boxShadow: const []),

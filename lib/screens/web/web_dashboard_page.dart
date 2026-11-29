@@ -10,6 +10,7 @@ import 'web_day_planner.dart';
 import 'web_insights.dart';
 import 'web_lecture_budget.dart';
 import 'web_projection.dart';
+import 'web_share.dart';
 import 'web_ui.dart';
 
 /// Overview of the saved report: the headline answer, this week's skip plan,
@@ -315,6 +316,7 @@ class _Headline extends StatelessWidget {
     final p = WebPalette.of(context);
     final r = report;
     final narrow = AppBreakpoints.isWebMobile(context);
+    final desktop = AppBreakpoints.isWebDesktop(context);
     final meta = [
       if (r.startDate.isNotEmpty && r.endDate.isNotEmpty)
         '${formatReportDate(r.startDate)} – ${formatReportDate(r.endDate)}',
@@ -328,11 +330,21 @@ class _Headline extends StatelessWidget {
       WebTone.bad => 'Below target',
       WebTone.neutral => 'No data yet',
     };
+    final title = Text(
+      'Attendance overview',
+      style: display(narrow ? 18 : 21, p.ink, weight: FontWeight.w700),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Attendance overview', style: display(21, p.ink, weight: FontWeight.w700)),
+        Row(
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: 12),
+            WebWhatsAppShareButton(compact: !desktop),
+          ],
+        ),
         if (meta.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(meta, style: sans(12.5, p.muted, height: 1.5)),
@@ -577,7 +589,8 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
     return WebSection(
       key: const ValueKey('web_subject_ledger'),
       title: 'Subjects',
-      note: '${r.subjects.length} in this report. Open a row to see its lectures.',
+      note:
+          '${r.subjects.length} in this report. Open a subject to see its lectures.',
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -594,10 +607,10 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
         children: [
           if (!narrow) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 17),
               child: _LedgerRowLayout(
                 subject: Padding(
-                  padding: const EdgeInsets.only(left: 24),
+                  padding: const EdgeInsets.only(left: 26),
                   child: Text('SUBJECT', style: caps(p.faint)),
                 ),
                 attended: Text(
@@ -620,19 +633,20 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
             ),
             const SizedBox(height: 10),
           ],
-          const Hairline(strong: true),
-          for (final s in list) ...[
-            _LedgerRow(
+          for (final s in list)
+            Padding(
               key: ValueKey(s.id),
-              report: r,
-              subject: s,
-              stat: widget.stats[s.id] ?? const {'attended': 0, 'total': 0},
-              tone: widget.toneOf(s),
-              open: _open == s.id,
-              onTap: () => setState(() => _open = _open == s.id ? null : s.id),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _LedgerRow(
+                report: r,
+                subject: s,
+                stat: widget.stats[s.id] ?? const {'attended': 0, 'total': 0},
+                tone: widget.toneOf(s),
+                open: _open == s.id,
+                onTap: () =>
+                    setState(() => _open = _open == s.id ? null : s.id),
+              ),
             ),
-            const Hairline(),
-          ],
         ],
       ),
     );
@@ -672,7 +686,7 @@ class _LedgerRowLayout extends StatelessWidget {
   }
 }
 
-class _LedgerRow extends StatefulWidget {
+class _LedgerRow extends StatelessWidget {
   final WebReport report;
   final Subject subject;
   final Map<String, int> stat;
@@ -681,7 +695,6 @@ class _LedgerRow extends StatefulWidget {
   final VoidCallback onTap;
 
   const _LedgerRow({
-    super.key,
     required this.report,
     required this.subject,
     required this.stat,
@@ -691,44 +704,16 @@ class _LedgerRow extends StatefulWidget {
   });
 
   @override
-  State<_LedgerRow> createState() => _LedgerRowState();
-}
-
-class _LedgerRowState extends State<_LedgerRow>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _hoverController;
-  late final Animation<double> _hoverAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _hoverController = AnimationController(
-      duration: const Duration(milliseconds: 120),
-      vsync: this,
-    );
-    _hoverAnimation = CurvedAnimation(
-      parent: _hoverController,
-      curve: Curves.easeOut,
-    );
-  }
-
-  @override
-  void dispose() {
-    _hoverController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final narrow = AppBreakpoints.isWebMobile(context);
-    final r = widget.report;
-    final s = widget.subject;
-    final a = widget.stat['attended']!, t = widget.stat['total']!;
+    final r = report;
+    final s = subject;
+    final a = stat['attended']!, t = stat['total']!;
     final pct = percentOf(a, t);
     final target = r.isJunior ? r.effectiveOverallTarget : s.requiredPercent;
-    final toneColor = widget.tone == WebTone.good ? p.ink : p.tone(widget.tone);
-    final standingColor = p.tone(widget.tone);
+    final toneColor = tone == WebTone.good ? p.ink : p.tone(tone);
+    final standingColor = p.tone(tone);
     final standing = r.isJunior ? '—' : standingFor(a, t, s.requiredPercent);
     final pctText = t == 0 ? '—' : '${pct.toStringAsFixed(1)}%';
 
@@ -736,6 +721,22 @@ class _LedgerRowState extends State<_LedgerRow>
       value: pct / 100,
       color: toneColor,
       target: r.isJunior ? null : s.requiredPercent / 100,
+    );
+    final animationDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    final chevron = AnimatedRotation(
+      turns: open ? 0.25 : 0,
+      duration: animationDuration,
+      child: Icon(
+        Icons.chevron_right_rounded,
+        size: 20,
+        color: open ? p.accent : p.faint,
+      ),
+    );
+    final subjectName = Text(
+      s.name,
+      style: sans(15, p.ink, weight: FontWeight.w600, height: 1.35),
     );
 
     final Widget row;
@@ -746,17 +747,19 @@ class _LedgerRowState extends State<_LedgerRow>
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  s.name,
-                  style: sans(15, p.ink, weight: FontWeight.w500, height: 1.35),
-                ),
-              ),
+              Expanded(child: subjectName),
               const SizedBox(width: 12),
               Text(
                 pctText,
-                style: display(20, toneColor, weight: FontWeight.w700, height: 1.1),
+                style: display(
+                  20,
+                  toneColor,
+                  weight: FontWeight.w700,
+                  height: 1.1,
+                ),
               ),
+              const SizedBox(width: 6),
+              chevron,
             ],
           ),
           const SizedBox(height: 8),
@@ -764,15 +767,24 @@ class _LedgerRowState extends State<_LedgerRow>
           const SizedBox(height: 6),
           Row(
             children: [
-              Text(
-                '$a of $t attended',
-                style: sans(12.5, p.muted, tabular: true),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  '$a of $t attended',
+                  style: sans(12.5, p.muted, tabular: true),
+                ),
               ),
-              const Spacer(),
-              Text(
-                standing,
-                style: sans(12.5, standingColor, weight: FontWeight.w600),
-              ),
+              if (!r.isJunior) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    standing,
+                    textAlign: TextAlign.right,
+                    style: sans(12.5, standingColor, weight: FontWeight.w600),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -781,24 +793,9 @@ class _LedgerRowState extends State<_LedgerRow>
       row = _LedgerRowLayout(
         subject: Row(
           children: [
-            AnimatedRotation(
-              turns: widget.open ? 0.25 : 0,
-              duration: const Duration(milliseconds: 160),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: p.faint,
-              ),
-            ),
+            chevron,
             const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                s.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: sans(15, p.ink, weight: FontWeight.w500, height: 1.35),
-              ),
-            ),
+            Expanded(child: subjectName),
           ],
         ),
         attended: Text(
@@ -838,56 +835,60 @@ class _LedgerRowState extends State<_LedgerRow>
       );
     }
 
-    final content = Padding(
-      padding: EdgeInsets.symmetric(vertical: 16, horizontal: narrow ? 4 : 8),
+    final inset = narrow ? 14.0 : 17.0;
+    final radius = BorderRadius.circular(16);
+    return Material(
+      color: p.raised,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: open ? Color.lerp(p.rule, p.accent, 0.32)! : p.rule,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          row,
+          Semantics(
+            button: true,
+            expanded: open,
+            child: InkWell(
+              borderRadius: open
+                  ? const BorderRadius.vertical(top: Radius.circular(16))
+                  : radius,
+              hoverColor: p.accentSoft.withValues(alpha: 0.55),
+              onTap: onTap,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 14),
+                child: row,
+              ),
+            ),
+          ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 200),
+            duration: animationDuration,
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: widget.open
-                ? GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {}, // Prevent taps inside detail from toggling the row
-                    child: _SubjectDetail(
-                      report: r,
-                      subject: s,
-                      a: a,
-                      t: t,
-                      target: target,
+            child: open
+                ? Padding(
+                    padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Hairline(),
+                        const SizedBox(height: 14),
+                        _SubjectDetail(
+                          report: r,
+                          subject: s,
+                          a: a,
+                          t: t,
+                          target: target,
+                        ),
+                      ],
                     ),
                   )
                 : const SizedBox(width: double.infinity),
           ),
         ],
-      ),
-    );
-
-    return RepaintBoundary(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => _hoverController.forward(),
-        onExit: (_) => _hoverController.reverse(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedBuilder(
-            animation: _hoverAnimation,
-            child: RepaintBoundary(child: content),
-            builder: (context, child) {
-              final color = widget.open
-                  ? p.sunken
-                  : p.sunken.withValues(alpha: _hoverAnimation.value);
-              return ColoredBox(
-                color: color,
-                child: child,
-              );
-            },
-          ),
-        ),
       ),
     );
   }
@@ -989,57 +990,61 @@ class _SubjectDetail extends StatelessWidget {
       ],
     );
 
-    final advice = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          report.isJunior
-              ? 'Junior college subjects count toward the 75% overall; there '
-                    'is no per-subject minimum.'
-              : insightFor(a, t, subject.requiredPercent),
-          style: display(18, p.ink, weight: FontWeight.w500, height: 1.35),
-        ),
-        if (!report.isJunior) ...[
-          const SizedBox(height: 6),
+    final advice = Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.paper,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            'Target ${formatPercent(target)}. Change it in Profile.',
-            style: sans(13, p.muted),
+            report.isJunior
+                ? 'Junior college subjects count toward the 75% overall; there '
+                      'is no per-subject minimum.'
+                : insightFor(a, t, subject.requiredPercent),
+            style: display(18, p.ink, weight: FontWeight.w500, height: 1.35),
           ),
+          if (!report.isJunior) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Target ${formatPercent(target)}. Change it in Profile.',
+              style: sans(13, p.muted),
+            ),
+          ],
+          if (skip.dates.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('NEXT DAYS YOU COULD SKIP', style: caps(p.faint)),
+            const SizedBox(height: 6),
+            Text(
+              skip.dates
+                  .take(6)
+                  .map(
+                    (d) =>
+                        '${DateFormat('EEE d MMM').format(d)}'
+                        '${(skip.countPerDate[d] ?? 1) > 1 ? ' (×${skip.countPerDate[d]})' : ''}',
+                  )
+                  .join('  ·  '),
+              style: sans(13.5, p.good, weight: FontWeight.w600, height: 1.6),
+            ),
+          ],
         ],
-        if (skip.dates.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text('NEXT DAYS YOU COULD SKIP', style: caps(p.faint)),
-          const SizedBox(height: 6),
-          Text(
-            skip.dates
-                .take(6)
-                .map(
-                  (d) =>
-                      '${DateFormat('EEE d MMM').format(d)}'
-                      '${(skip.countPerDate[d] ?? 1) > 1 ? ' (×${skip.countPerDate[d]})' : ''}',
-                )
-                .join('  ·  '),
-            style: sans(13.5, p.good, weight: FontWeight.w600, height: 1.6),
-          ),
-        ],
-      ],
+      ),
     );
 
-    return Padding(
-      padding: EdgeInsets.only(top: 18, left: narrow ? 0 : 24, bottom: 4),
-      child: narrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [advice, const SizedBox(height: 18), marks],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 5, child: advice),
-                const SizedBox(width: 40),
-                Expanded(flex: 6, child: marks),
-              ],
-            ),
-    );
+    return narrow
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [advice, const SizedBox(height: 18), marks],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 4, child: advice),
+              const SizedBox(width: 24),
+              Expanded(flex: 6, child: marks),
+            ],
+          );
   }
 }

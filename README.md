@@ -55,7 +55,7 @@ The Android app tracks attendance and fetches reports directly from SAP. The bro
 
 #### 🔐 Platform & privacy
 
-- **Browser storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. **Open my dashboard** restores them. Replacing the report replaces its saved edits.
+- **Browser storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. Returning visitors go straight to their saved dashboard. Replacing the report replaces its saved edits.
 - **Optional web analysis** is available to signed-in users for other PDF formats. The browser sends the PDF to the analysis service only after consent. This returns subject totals. The calendar and timetable-based insights use detailed SAP reports.
 - **Android account and Play features** include optional Firebase cloud backup, in-app updates for Google Play installs, and an interactive feature tour.
 

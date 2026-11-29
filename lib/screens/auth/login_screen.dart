@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../database/db_helper.dart';
 import '../../router/app_router.dart';
+import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_dimens.dart';
@@ -146,6 +147,13 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         return;
       }
+    }
+
+    if (kIsWeb) {
+      if (!mounted) return;
+      setState(() => _loadingAction = null);
+      context.go(WebRoutes.start);
+      return;
     }
 
     if (creationTime != null && lastSignIn != null) {

@@ -24,7 +24,6 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/smooth_theme_switch.dart';
-import '../../widgets/theme_crossfade.dart';
 import '../../widgets/terms_notice.dart';
 import '../root/tab_page_state.dart';
 
@@ -1155,21 +1154,17 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         trailing: SmoothThemeSwitch(
           value: isDark,
           onChanged: (bool value) {
-            ThemeCrossfade.of(context).crossfade(
-              () => themeProvider.setThemeMode(
-                value ? ThemeMode.dark : ThemeMode.light,
-              ),
-              onMidpoint: () => SystemChrome.setSystemUIOverlayStyle(
-                value
-                    ? SystemUiOverlayStyle.light.copyWith(
-                        statusBarColor: Colors.transparent,
-                        systemNavigationBarColor: Colors.black,
-                      )
-                    : SystemUiOverlayStyle.dark.copyWith(
-                        statusBarColor: Colors.transparent,
-                        systemNavigationBarColor: Colors.white,
-                      ),
-              ),
+            themeProvider.setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
+            SystemChrome.setSystemUIOverlayStyle(
+              value
+                  ? SystemUiOverlayStyle.light.copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.black,
+                    )
+                  : SystemUiOverlayStyle.dark.copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.white,
+                    ),
             );
             setState(() {});
           },

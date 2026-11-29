@@ -6,7 +6,9 @@ import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'web_app_shell.dart';
-import 'web_home_page.dart' show openExternal, kPlayUrl, kSapUrl;
+import 'web_home_page.dart' show webSignedIn;
+import 'web_links.dart';
+import 'web_share.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
@@ -32,20 +34,54 @@ class WebProfilePage extends StatelessWidget {
         return WebPageScaffold(
           maxWidth: 980,
           children: [
-            Text(
-              r.studentName.isEmpty ? 'Your profile' : titleCase(r.studentName),
-              style: display(
-                narrow ? 30 : 40,
-                p.ink,
-                weight: FontWeight.w700,
-                height: 1.1,
+            WebScreenHeading(
+              title: 'Profile',
+              description:
+                  'Manage your report, attendance targets, and browser data.',
+              action: WebWhatsAppShareButton(compact: narrow),
+              actionBesideTitle: narrow,
+            ),
+            SizedBox(height: narrow ? 18 : 26),
+            WebPanel(
+              padding: EdgeInsets.all(narrow ? 16 : 20),
+              child: Row(
+                children: [
+                  Container(
+                    width: narrow ? 42 : 50,
+                    height: narrow ? 42 : 50,
+                    decoration: BoxDecoration(
+                      color: p.accentSoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(Icons.person_outline_rounded, color: p.accent),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.studentName.isEmpty
+                              ? 'Your report'
+                              : titleCase(r.studentName),
+                          style: display(
+                            narrow ? 20 : 24,
+                            p.ink,
+                            weight: FontWeight.w700,
+                            height: 1.2,
+                          ),
+                        ),
+                        if (sub.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(sub, style: sans(13, p.muted, height: 1.4)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            if (sub.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(sub, style: sans(14, p.muted, height: 1.5)),
-            ],
-            SizedBox(height: narrow ? 28 : 48),
+            const SizedBox(height: 16),
             _Block(
               title: 'Report',
               note: 'What was read from your PDF.',
@@ -60,10 +96,16 @@ class WebProfilePage extends StatelessWidget {
             ),
             _Block(
               title: 'Your data',
-              note: 'Kept in this browser only.',
+              note: 'Your report and edits are saved in this browser.',
+              stacked: true,
               child: _DataActions(report: r),
             ),
-            const _Block(title: 'Links', last: true, child: _Links()),
+            const _Block(
+              title: 'Links',
+              stacked: true,
+              last: true,
+              child: _Links(),
+            ),
           ],
         );
       },
@@ -71,17 +113,19 @@ class WebProfilePage extends StatelessWidget {
   }
 }
 
-/// A settings section: title on the left, content on the right, ruled above.
+/// A settings group that stacks its heading above the controls on phones.
 class _Block extends StatelessWidget {
   final String title;
   final String? note;
   final Widget child;
+  final bool stacked;
   final bool last;
 
   const _Block({
     required this.title,
     required this.child,
     this.note,
+    this.stacked = false,
     this.last = false,
   });
 
@@ -100,26 +144,26 @@ class _Block extends StatelessWidget {
       ],
     );
     return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : (narrow ? 36 : 56)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Hairline(strong: true),
-          const SizedBox(height: 20),
-          if (narrow) ...[
-            head,
-            const SizedBox(height: 16),
-            child,
-          ] else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 250, child: head),
-                const SizedBox(width: 40),
-                Expanded(child: child),
-              ],
-            ),
-        ],
+      padding: EdgeInsets.only(bottom: last ? 0 : 16),
+      child: WebPanel(
+        padding: EdgeInsets.all(narrow ? 16 : 22),
+        child: narrow || stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  head,
+                  SizedBox(height: stacked ? 16 : 12),
+                  child,
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(flex: 3, child: head),
+                  const SizedBox(width: 24),
+                  Expanded(flex: 7, child: child),
+                ],
+              ),
       ),
     );
   }
@@ -129,9 +173,7 @@ class _Block extends StatelessWidget {
 class _Line extends StatelessWidget {
   final String label;
   final Widget value;
-  final bool isAction;
-  const _Line({required this.label, required this.value}) : isAction = false;
-  const _Line.action({required this.label, required this.value}) : isAction = true;
+  const _Line({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
@@ -142,24 +184,16 @@ class _Line extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 11),
-          child: LayoutBuilder(builder: (context, constraints) {
-            if (isAction && constraints.maxWidth < 420) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [description, const SizedBox(height: 8), value],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(flex: 3, child: description),
-                const SizedBox(width: 16),
-                Flexible(
-                  flex: 2,
-                  child: Align(alignment: Alignment.centerRight, child: value),
-                ),
-              ],
-            );
-          }),
+          child: Row(
+            children: [
+              Expanded(flex: 3, child: description),
+              const SizedBox(width: 16),
+              Flexible(
+                flex: 2,
+                child: Align(alignment: Alignment.centerRight, child: value),
+              ),
+            ],
+          ),
         ),
         const Hairline(),
       ],
@@ -235,13 +269,12 @@ class _TargetsState extends State<_Targets> {
     final v = double.tryParse(_allCtrl.text);
     if (v == null || v <= 0) return;
     await WebReportStore.instance.setAllSubjectTargets(v);
+    if (!mounted) return;
     _allCtrl.clear();
-    if (mounted) {
-      showWebToast(
-        context,
-        'Every subject now targets ${v.toStringAsFixed(0)}%.',
-      );
-    }
+    showWebToast(
+      context,
+      'Every subject now targets ${v.toStringAsFixed(0)}%.',
+    );
   }
 
   @override
@@ -267,7 +300,9 @@ class _TargetsState extends State<_Targets> {
           for (final s in r.subjects) _SubjectTarget(subject: s),
           const SizedBox(height: 16),
           Wrap(
-            alignment: webNarrow(context) ? WrapAlignment.start : WrapAlignment.end,
+            alignment: webNarrow(context)
+                ? WrapAlignment.start
+                : WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 10,
             runSpacing: 8,
@@ -418,18 +453,12 @@ class _DataActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Nothing here is uploaded or synced, and no account exists. Clearing '
-          'this site\'s data in your browser removes it too.',
-          style: sans(14, p.ink, height: 1.55),
-        ),
-        const SizedBox(height: 10),
-        const Hairline(),
-        _Line.action(
-          label: 'Add a newer report',
-          value: WebButton.secondary(
+        _ProfileActionRow(
+          icon: const Icon(Icons.upload_file_outlined),
+          title: 'Replace report',
+          description: 'Upload a newer SAP attendance PDF.',
+          action: WebButton.secondary(
             label: 'Choose PDF',
-            compact: true,
             onPressed: () async {
               final ok = await showWebUploadDialog(context);
               if (ok && context.mounted) {
@@ -438,15 +467,17 @@ class _DataActions extends StatelessWidget {
             },
           ),
         ),
-        if (report.simulatedCount > 0)
-          _Line.action(
-            label:
+        const Hairline(),
+        if (report.simulatedCount > 0) ...[
+          _ProfileActionRow(
+            icon: const Icon(Icons.science_outlined),
+            title: 'Calendar simulation',
+            description:
                 '${report.simulatedCount} simulated lecture'
-                '${report.simulatedCount == 1 ? '' : 's'} from the calendar',
-            value: WebLink(
+                '${report.simulatedCount == 1 ? '' : 's'}.',
+            action: WebButton.secondary(
               label: 'Clear simulation',
-              size: 14,
-              onTap: () async {
+              onPressed: () async {
                 await WebReportStore.instance.clearSimulation();
                 if (context.mounted) {
                   showWebToast(context, 'Back to the real report.');
@@ -454,22 +485,36 @@ class _DataActions extends StatelessWidget {
               },
             ),
           ),
-        if (edits > 0)
-          _Line.action(
-            label:
-                '$edits lecture${edits == 1 ? '' : 's'} changed in the calendar',
-            value: WebLink(
+          const Hairline(),
+        ],
+        if (edits > 0) ...[
+          _ProfileActionRow(
+            icon: const Icon(Icons.edit_calendar_outlined),
+            title: 'Calendar edits',
+            description: '$edits lecture${edits == 1 ? '' : 's'} changed.',
+            action: WebButton.secondary(
               label: 'Undo all',
-              size: 14,
-              onTap: () => _revert(context),
+              onPressed: () => _revert(context),
             ),
           ),
-        _Line.action(
-          label: 'Remove the report from this browser',
-          value: WebButton.danger(
-            label: 'Delete',
-            compact: true,
+          const Hairline(),
+        ],
+        _ProfileActionRow(
+          icon: Icon(Icons.delete_outline_rounded, color: p.bad),
+          title: 'Delete saved report',
+          description: 'Remove the report, attendance targets, and edits.',
+          action: TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(78, 44),
+              foregroundColor: p.bad,
+              textStyle: sans(14, p.bad, weight: FontWeight.w600),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: p.bad.withValues(alpha: 0.42)),
+              ),
+            ),
             onPressed: () => _delete(context),
+            child: const Text('Delete'),
           ),
         ),
       ],
@@ -485,54 +530,151 @@ class _Links extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final signedIn = webSignedIn();
+    final links = [
+      _ProfileActionRow(
+        title: signedIn ? 'My account' : 'Log in',
+        description: 'Open your AttendEase account.',
+        icon: const Icon(Icons.person_outline_rounded),
+        onTap: () => context.go(signedIn ? '/app/dashboard' : '/login'),
+      ),
+      _ProfileActionRow(
+        title: 'Android app',
+        description: 'Track your attendance daily with the app.',
+        icon: const GooglePlayIcon(size: 17),
+        onTap: () => openExternal(kPlayUrl),
+        external: true,
+      ),
+      _ProfileActionRow(
+        title: 'SAP portal',
+        description: 'Download your latest attendance report.',
+        icon: const SapPortalIcon(),
+        onTap: () => openExternal(kSapUrl),
+        external: true,
+      ),
+      _ProfileActionRow(
+        title: 'Terms',
+        description: 'Read the terms of use and privacy information.',
+        icon: const Icon(Icons.description_outlined),
+        onTap: () => context.go('/web/terms'),
+      ),
+      _ProfileActionRow(
+        title: 'FAQ',
+        description: 'Find answers about reports, data, and attendance.',
+        icon: const Icon(Icons.help_outline_rounded),
+        onTap: () => context.go('/web/faq'),
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Line.action(
-          label: 'The full app, for marking attendance daily',
-          value: WebButton.secondary(
-            label: 'Android app',
-            compact: true,
-            leading: const GooglePlayIcon(size: 15),
-            trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
-            onPressed: () => openExternal(kPlayUrl),
+        for (final (index, link) in links.indexed) ...[
+          if (index > 0) const Hairline(),
+          link,
+        ],
+        const SizedBox(height: 10),
+        const Hairline(),
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Text(
+            'AttendEase is an automated tool and can make mistakes. Always '
+            'check your attendance against official college records.',
+            style: sans(12.5, p.faint, height: 1.5),
           ),
-        ),
-        _Line.action(
-          label: 'Download your latest report',
-          value: WebButton.secondary(
-            label: 'SAP portal',
-            compact: true,
-            leading: const SapPortalIcon(width: 22, height: 18),
-            trailing: const Icon(Icons.arrow_outward_rounded, size: 14),
-            onPressed: () => openExternal(kSapUrl),
-          ),
-        ),
-        _Line.action(
-          label: 'Usage terms, liability & privacy disclaimers',
-          value: WebButton.secondary(
-            label: 'Terms',
-            compact: true,
-            icon: Icons.description_outlined,
-            onPressed: () => context.go('/web/terms'),
-          ),
-        ),
-        _Line.action(
-          label: 'Questions about safety, data & how it works',
-          value: WebButton.secondary(
-            label: 'FAQ',
-            compact: true,
-            icon: Icons.help_outline_rounded,
-            onPressed: () => context.go('/web/faq'),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'AttendEase is an automated tool and can make mistakes. Always check '
-          'your attendance against official college records.',
-          style: sans(12.5, p.faint, height: 1.5),
         ),
       ],
+    );
+  }
+}
+
+class _ProfileActionRow extends StatelessWidget {
+  final Widget icon;
+  final String title;
+  final String description;
+  final Widget? action;
+  final VoidCallback? onTap;
+  final bool external;
+
+  const _ProfileActionRow({
+    required this.icon,
+    required this.title,
+    required this.description,
+    this.action,
+    this.onTap,
+    this.external = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final details = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: p.sunken,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: IconTheme(
+            data: IconThemeData(size: 18, color: p.muted),
+            child: Center(child: icon),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: sans(14, p.ink, weight: FontWeight.w600)),
+              const SizedBox(height: 3),
+              Text(description, style: sans(13, p.muted, height: 1.4)),
+            ],
+          ),
+        ),
+      ],
+    );
+    final trailing =
+        action ??
+        Icon(
+          external ? Icons.arrow_outward_rounded : Icons.chevron_right_rounded,
+          color: p.faint,
+          size: external ? 17 : 20,
+        );
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+      child: LayoutBuilder(
+        builder: (context, bounds) => action != null && bounds.maxWidth < 400
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  details,
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 48),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: trailing,
+                    ),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: details),
+                  const SizedBox(width: 16),
+                  trailing,
+                ],
+              ),
+      ),
+    );
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      hoverColor: p.accentSoft.withValues(alpha: 0.5),
+      child: content,
     );
   }
 }

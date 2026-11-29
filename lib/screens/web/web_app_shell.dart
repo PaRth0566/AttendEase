@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -24,7 +27,7 @@ const _dests = [
 const double _deskBarHeight = 65;
 const double _phoneBarHeight = 57;
 
-/// Frame around the three post-upload screens.
+/// Frame around the post-upload screens.
 ///
 /// Wide windows get one ruled, frosted header with text tabs. Phones get a
 /// slim frosted top bar that slides away while you read and returns when you
@@ -41,6 +44,7 @@ class WebAppShell extends StatefulWidget {
 
 class _WebAppShellState extends State<WebAppShell> {
   bool _barVisible = true;
+  double _swipeTravel = 0;
 
   @override
   void initState() {
@@ -71,6 +75,23 @@ class _WebAppShellState extends State<WebAppShell> {
       i,
       initialLocation: i == widget.navigationShell.currentIndex,
     );
+  }
+
+  void _finishSwipe(DragEndDetails details) {
+    final travel = _swipeTravel;
+    _swipeTravel = 0;
+    final velocity = details.primaryVelocity ?? 0;
+    final deliberate =
+        travel.abs() >= 58 ||
+        (travel.abs() >= 24 &&
+            velocity.abs() >= 420 &&
+            velocity.sign == travel.sign);
+    if (!deliberate) return;
+    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    final next =
+        widget.navigationShell.currentIndex +
+        (travel < 0 ? direction : -direction);
+    if (next >= 0 && next < _dests.length) _go(next);
   }
 
   /// Phone only: hide the top bar while scrolling down, show it on the way
@@ -125,12 +146,21 @@ class _WebAppShellState extends State<WebAppShell> {
           offset: _barVisible ? Offset.zero : const Offset(0, -1),
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          child: const _PhoneTopBar(),
+          child: _PhoneTopBar(onBrandTap: () => _go(0)),
         ),
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
-        child: widget.navigationShell,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          excludeFromSemantics: true,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (_) => _swipeTravel = 0,
+          onHorizontalDragUpdate: (details) => _swipeTravel += details.delta.dx,
+          onHorizontalDragEnd: _finishSwipe,
+          onHorizontalDragCancel: () => _swipeTravel = 0,
+          child: widget.navigationShell,
+        ),
       ),
       bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
     );
@@ -180,7 +210,7 @@ class _WideHeader extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: WebWordmark(onTap: () => context.go('/web/home'))),
+                  Center(child: WebWordmark(onTap: () => onSelect(0))),
                   SizedBox(width: desktop ? 36 : 22),
                   for (var i = 0; i < _dests.length; i++) ...[
                     if (i > 0) SizedBox(width: desktop ? 24 : 15),
@@ -193,7 +223,10 @@ class _WideHeader extends StatelessWidget {
                   if (desktop) ...[
                     const SizedBox(width: 18),
                     Expanded(
-                      child: Align(alignment: Alignment.centerRight, child: name),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: name,
+                      ),
                     ),
                     const SizedBox(width: 14),
                   ] else
@@ -271,7 +304,9 @@ class _TextTabState extends State<_TextTab> {
 // ── Phone ───────────────────────────────────────────────────────────────────
 
 class _PhoneTopBar extends StatelessWidget {
-  const _PhoneTopBar();
+  const _PhoneTopBar({required this.onBrandTap});
+
+  final VoidCallback onBrandTap;
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +323,7 @@ class _PhoneTopBar extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: WebWordmark(onTap: () => context.go('/web/home')),
+                    child: WebWordmark(onTap: onBrandTap),
                   ),
                 ),
                 AppTooltipIconButton(
@@ -316,68 +351,161 @@ class _PhoneTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return WebBlurBar(
-      edge: AxisDirection.up,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            children: [
-              for (var i = 0; i < _dests.length; i++)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: i == index,
-                    label: _dests[i].label,
-                    child: InkWell(
-                      onTap: () => onSelect(i),
-                      splashColor: Colors.transparent,
-                      highlightColor: p.sunken,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          // An ink tick on the bar's top rule marks the tab.
-                          Positioned(
-                            top: 0,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              width: i == index ? 28 : 0,
-                              height: 2,
-                              color: p.accent,
-                            ),
-                          ),
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                i == index
-                                    ? _dests[i].activeIcon
-                                    : _dests[i].icon,
-                                size: 22,
-                                color: i == index ? p.accent : p.muted,
-                              ),
-                              const SizedBox(height: 4),
-                              ExcludeSemantics(
-                                child: Text(
-                                  _dests[i].label,
-                                  style: sans(
-                                    11.5,
-                                    i == index ? p.accent : p.muted,
-                                    weight: i == index
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    const radius = BorderRadius.all(Radius.circular(36));
+
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 464),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: p.dark ? 0.40 : 0.14),
+                  blurRadius: 24,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: p.dark ? Colors.white24 : Colors.white,
+                    ),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        p.raised.withValues(alpha: p.dark ? 0.82 : 0.87),
+                        p.raised.withValues(alpha: p.dark ? 0.64 : 0.60),
+                      ],
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: SizedBox(
+                        height: 51,
+                        child: LayoutBuilder(
+                          builder: (context, bounds) {
+                            final slot = bounds.maxWidth / _dests.length;
+                            return Stack(
+                              children: [
+                                AnimatedPositionedDirectional(
+                                  duration: motion,
+                                  curve: Curves.easeOutCubic,
+                                  start: slot * index + 2,
+                                  width: slot - 4,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          p.accentSoft,
+                                          p.accentSoft.withValues(alpha: 0.70),
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: p.accent.withValues(alpha: 0.16),
+                                      ),
+                                      borderRadius: BorderRadius.circular(28),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                                Row(
+                                  children: [
+                                    for (var i = 0; i < _dests.length; i++)
+                                      Expanded(
+                                        child: _PhoneTab(
+                                          key: ValueKey(_dests[i].label),
+                                          dest: _dests[i],
+                                          selected: i == index,
+                                          onTap: () => onSelect(i),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
-            ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhoneTab extends StatelessWidget {
+  const _PhoneTab({
+    super.key,
+    required this.dest,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _Dest dest;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    final color = selected ? p.accent : p.muted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: dest.label,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(28),
+          onTap: onTap,
+          child: SizedBox.expand(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? dest.activeIcon : dest.icon,
+                  size: 20,
+                  color: color,
+                ),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      dest.label,
+                      style: sans(11, color, weight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -410,7 +538,9 @@ class WebPageScaffold extends StatelessWidget {
     final g = _gutter(context);
     final inset = MediaQuery.paddingOf(context);
     return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       padding: EdgeInsets.fromLTRB(
         g,
         inset.top + (narrow ? 18 : 35),
@@ -423,8 +553,7 @@ class WebPageScaffold extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final child in children)
-                RepaintBoundary(child: child),
+              for (final child in children) RepaintBoundary(child: child),
             ],
           ),
         ),

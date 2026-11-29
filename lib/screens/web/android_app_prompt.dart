@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'web_home_page.dart' show openExternal, kPlayUrl;
+import 'web_links.dart';
 import 'web_platform.dart';
 import 'web_ui.dart';
 
