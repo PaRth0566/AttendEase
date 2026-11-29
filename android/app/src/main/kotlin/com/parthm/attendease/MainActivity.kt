@@ -3,7 +3,9 @@ package com.parthm.attendease
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -36,6 +38,55 @@ class MainActivity : FlutterActivity() {
     private companion object {
         /** Marks an intent whose PDF has already been handed to Dart. */
         const val EXTRA_PDF_CONSUMED = "com.parthm.attendease.PDF_CONSUMED"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestHighestRefreshRate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Some OEM skins (MIUI/HyperOS, ColorOS, OxygenOS) reset the window's
+        // preferred mode when the app comes back from the background or after a
+        // multi-window change, so ask again every time we are in front.
+        requestHighestRefreshRate()
+    }
+
+    /**
+     * Asks the display for its fastest refresh rate at the current resolution.
+     *
+     * Flutter draws at whatever rate the window's vsync runs at, and many
+     * Android skins pin apps that do not ask to 60 Hz even on a 90/120/144 Hz
+     * panel — so without this the app is capped at 60 fps no matter how cheap
+     * its frames are. Same resolution only: picking a mode with a different
+     * size would make the panel switch resolution, which is a visible blank.
+     *
+     * Idle cost is small: Flutter only produces frames while something is
+     * moving, and LTPO panels still drop their own rate when nothing changes.
+     */
+    private fun requestHighestRefreshRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val display: Display = (
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+        ) ?: return
+        val current = display.mode
+        val best = display.supportedModes
+            .filter {
+                it.physicalWidth == current.physicalWidth &&
+                    it.physicalHeight == current.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate }
+            ?: return
+        val params = window.attributes
+        if (params.preferredDisplayModeId == best.modeId) return
+        params.preferredDisplayModeId = best.modeId
+        window.attributes = params
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

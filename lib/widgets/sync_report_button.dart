@@ -268,6 +268,10 @@ class _SyncReportButtonState extends State<SyncReportButton> {
       // The source is much larger than 20px, so it is filtered on the way down
       // rather than left to alias along the arrow's diagonals.
       filterQuality: FilterQuality.medium,
+      // Decode at the size it is drawn, not the source's 1024x1024: a 4 MB
+      // texture for a 20px glyph costs decode time on the dashboard's first
+      // frame and GPU memory for as long as the app runs.
+      cacheWidth: (20 * MediaQuery.devicePixelRatioOf(context)).ceil(),
     );
   }
 }

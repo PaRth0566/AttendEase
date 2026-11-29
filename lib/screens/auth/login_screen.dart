@@ -481,6 +481,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           height: 88,
                           width: 88,
                           fit: BoxFit.contain,
+                          cacheWidth:
+                              (88 * MediaQuery.devicePixelRatioOf(context))
+                                  .ceil(),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -611,6 +614,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             : Image.asset(
                                 'assets/icon/google_logo.png',
                                 height: 24,
+                                cacheHeight:
+                                    (24 *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .ceil(),
                               ),
                         label: Text(
                           'Continue with Google',

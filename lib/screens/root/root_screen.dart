@@ -163,6 +163,11 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       },
     );
     AppTour.instance.addListener(_startTour);
+    // Past the launch frames and the dashboard's first-open progress sweeps
+    // (600 ms), so building the other two tabs lands on a still screen.
+    _prebuildTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_prebuildPages) setState(() => _prebuildPages = true);
+    });
     _initialSync();
     // First-run: play the tour once after setup, on mobile. (Web users land in
     // a desktop viewport where the SAP steps don't apply; they can still replay
@@ -355,6 +360,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _pageController.dispose();
     _pagePosition.dispose();
     _reloadTimer?.cancel();
+    _prebuildTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -442,24 +448,62 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// [IndexedStack] keeps its children mounted but does not silence their
   /// tickers, so without it the dashboard's progress sweeps would keep
   /// animating — and driving layout — from behind the calendar.
+  ///
+  /// This is a [PageView] spelled out by hand — same [PageController], same
+  /// page physics, same "report the rounded page" rule for [_onPageSettled] —
+  /// for one thing [PageView] does not expose: the viewport's cache extent.
+  /// [PageView] only builds a page once it scrolls into view, so the first
+  /// trip to Calendar or Profile built that whole screen (20–30 ms of UI
+  /// thread on a Galaxy A35) inside the first frames of the slide, which at
+  /// 120 Hz is three or four dropped frames. [_prebuildPages] widens the cache
+  /// to cover every tab once the app has settled, so each page is built while
+  /// nothing on screen is moving, and every later slide only has to paint.
   Widget _buildBody() {
-    return PageView.builder(
-      controller: _pageController,
-      itemCount: 3,
-      // Snaps to whole pages, so a half-drag never leaves the strip parked
-      // between two screens.
-      pageSnapping: true,
-      physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
-      onPageChanged: _onPageSettled,
-      itemBuilder: (context, i) => TickerMode(
-        // Compare against the settled index, not the live position: during a
-        // drag both neighbours must keep painting, and only the one you land on
-        // should resume its tickers.
-        enabled: _currentIndex == i,
-        child: _buildPage(i),
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (notification) {
+        if (notification.depth != 0) return false;
+        final ScrollMetrics metrics = notification.metrics;
+        if (metrics is! PageMetrics) return false;
+        final int page = metrics.page!.round();
+        if (page != _lastReportedPage) {
+          _lastReportedPage = page;
+          _onPageSettled(page);
+        }
+        return false;
+      },
+      child: CustomScrollView(
+        controller: _pageController,
+        scrollDirection: Axis.horizontal,
+        // Snaps to whole pages, so a half-drag never leaves the strip parked
+        // between two screens.
+        physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+        // Two viewports either side reaches every tab from any tab.
+        cacheExtent: _prebuildPages ? MediaQuery.sizeOf(context).width * 2 : 0,
+        slivers: [
+          SliverFillViewport(
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => TickerMode(
+                // Compare against the settled index, not the live position:
+                // during a drag both neighbours must keep painting, and only
+                // the one you land on should resume its tickers.
+                enabled: _currentIndex == i,
+                child: _buildPage(i),
+              ),
+              childCount: 3,
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  /// The last page reported to [_onPageSettled], as [PageView] tracks it.
+  late int _lastReportedPage = _currentIndex;
+
+  /// Whether the viewport caches every tab (see [_buildBody]). Off for the
+  /// first frames so launch only pays for the tab it opens on.
+  bool _prebuildPages = false;
+  Timer? _prebuildTimer;
 
   /// Fires when the strip settles on a new page (drag release or tap animation).
   /// The drag already moved the strip, so this only syncs GoRouter and schedules
