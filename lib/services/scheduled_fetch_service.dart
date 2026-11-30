@@ -1,10 +1,11 @@
 import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart' show TimeOfDay, WidgetsFlutterBinding;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../database/attendance_dao.dart';
 import '../database/subject_dao.dart';
@@ -12,27 +13,35 @@ import '../firebase_options.dart';
 import 'auto_refresh_service.dart';
 import 'notification_service.dart';
 
-/// Entry point of the nightly fetch, run by WorkManager in a background
-/// isolate — possibly with the app closed. Registered in `main()`.
+/// The alarm side of the nightly fetch, in Android (NightlyFetch.kt).
+const MethodChannel _channel = MethodChannel('com.parthm.attendease/nightly');
+
+/// Entry point of one nightly fetch, run by Android's NightlyRunner in a
+/// headless Flutter engine when the alarm goes off — usually with the app
+/// closed. Tells Android when it's done so the engine and the foreground
+/// service can go.
 @pragma('vm:entry-point')
-void scheduledFetchDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    WidgetsFlutterBinding.ensureInitialized();
-    DartPluginRegistrant.ensureInitialized();
-    try {
-      // The import backs up to the cloud for signed-in users, which needs
-      // Firebase in this isolate too.
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-      }
-    } catch (e) {
-      debugPrint('[Nightly] Firebase init skipped: $e');
+Future<void> nightlyFetchMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    // The import backs up to the cloud for signed-in users, which needs
+    // Firebase in this isolate too.
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     }
+  } catch (e) {
+    debugPrint('[Nightly] Firebase init skipped: $e');
+  }
+  try {
     await ScheduledFetchService.runScheduled();
-    // Always "success": the service schedules its own next run (or retry), so
-    // WorkManager's own retry would only double up.
-    return true;
-  });
+  } catch (e) {
+    debugPrint('[Nightly] run failed: $e');
+  } finally {
+    try {
+      await _channel.invokeMethod<void>('runFinished');
+    } catch (_) {}
+  }
 }
 
 /// The user's nightly fetch setting.
@@ -46,11 +55,11 @@ class NightlySchedule {
 /// tells them with a notification — so a forgotten fetch doesn't mean waiting
 /// until the portal opens again at 6 PM.
 ///
-/// Scheduling is WorkManager: one one-off job at a time, for the next run,
-/// re-registered after each run. It survives reboots, needs a network
-/// connection, and may run a few minutes late (Android batches background
-/// work), which is why the time only has to land inside the portal's
-/// 6 PM–7 AM window rather than to the minute. No exact-alarm permission.
+/// Scheduling is one Android alarm at a time, for the next run, set again
+/// after each run (NightlyFetch.kt). It's exact — on the minute — once the
+/// app's battery use is "Unrestricted", and otherwise within 10 minutes. It
+/// survives reboots and app updates, and doesn't care whether the app was
+/// swiped away. Android only.
 class ScheduledFetchService {
   ScheduledFetchService._();
 
@@ -58,14 +67,15 @@ class ScheduledFetchService {
   static const String _hourKey = 'nightly_fetch_hour';
   static const String _minuteKey = 'nightly_fetch_minute';
 
-  static const String _uniqueName = 'attendease-nightly-fetch';
-  static const String _taskName = 'nightlyFetch';
+  /// When the alarm is set for (epoch ms), so a retry later tonight survives
+  /// the app being opened or the phone rebooting.
+  static const String _nextAtKey = 'nightly_fetch_next_at';
 
   static const TimeOfDay defaultTime = TimeOfDay(hour: 21, minute: 0);
 
   /// How long to wait before trying again after the portal couldn't be
   /// reached, while the window is still open.
-  static const Duration _retryAfter = Duration(minutes: 30);
+  static const Duration _retryAfter = Duration(minutes: 15);
 
   /// Whether [time] is inside the portal's download window, 6:00 PM to
   /// 6:59 AM (it closes at 7).
@@ -109,72 +119,51 @@ class ScheduledFetchService {
     await prefs.setBool(_enabledKey, true);
     await prefs.setInt(_hourKey, time.hour);
     await prefs.setInt(_minuteKey, time.minute);
-    await _schedule(nextRun(DateTime.now(), time), replace: true);
+    await _schedule(nextRun(DateTime.now(), time));
   }
 
   static Future<void> disable() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledKey, false);
-    if (kIsWeb) return;
+    await prefs.remove(_nextAtKey);
+    if (!_android) return;
     try {
-      await Workmanager().cancelByUniqueName(_uniqueName);
+      await _channel.invokeMethod<void>('cancel');
     } catch (e) {
       debugPrint('[Nightly] cancel failed: $e');
     }
   }
 
-  /// On app start: make sure a run is scheduled if the feature is on, without
-  /// disturbing one (or a pending retry) that already is.
+  static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// On app start: make sure the alarm is set if the feature is on — for a
+  /// retry still pending tonight, or else the next occurrence of the chosen
+  /// time. Setting it again is harmless (it replaces itself), and it brings
+  /// the alarm back after a force-stop, which clears it.
   static Future<void> ensureScheduled() async {
     final s = await load();
     if (!s.enabled) return;
-    await _schedule(nextRun(DateTime.now(), s.time), replace: false);
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final saved = prefs.getInt(_nextAtKey);
+    final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
+    await _schedule(pending != null && pending.isAfter(now) ? pending : nextRun(now, s.time));
   }
 
-  // Run as a short foreground service: a plain background job sits at
-  // the bottom of Android's priority list, and on a phone short of
-  // memory the low-memory killer ended it a fraction of a second after
-  // it started — before the fetch, and before it could queue the next
-  // night. While the fetch runs (~10 s) a "Fetching…" notification shows
-  // and the process is protected. `shortService` needs no Play Console
-  // declaration. If Android refuses the promotion (Android 12+ allows it
-  // when the app's battery use is "Unrestricted"), the plugin carries on
-  // as a normal background job.
-  static final ForegroundServiceConfig _foreground = ForegroundServiceConfig(
-    notificationTitle: 'AttendEase',
-    notificationText: 'Fetching your attendance from SAP…',
-    notificationChannelId: 'nightly_fetch_progress',
-    notificationChannelName: 'Nightly fetch in progress',
-    notificationId: 1002,
-    foregroundServiceType: ForegroundServiceType.shortService,
-  );
-
-  /// [replace] true swaps out whatever is scheduled (a new time from
-  /// Settings); false keeps it (app start). [fromRun] is for a run scheduling
-  /// its own successor: "replace" there would cancel the very job that is
-  /// still finishing, so the next run is appended behind it instead
-  /// (WorkManager's APPEND_OR_REPLACE, `update` in this plugin).
-  static Future<void> _schedule(DateTime at, {required bool replace, bool fromRun = false}) async {
-    if (kIsWeb) return;
-    final delay = at.difference(DateTime.now());
+  /// Sets the alarm for [at], replacing whatever was set.
+  static Future<void> _schedule(DateTime at) async {
+    if (!_android) return;
     try {
-      await Workmanager().registerOneOffTask(
-        _uniqueName,
-        _taskName,
-        initialDelay: delay.isNegative ? Duration.zero : delay,
-        constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: fromRun
-            ? ExistingWorkPolicy.update
-            : (replace ? ExistingWorkPolicy.replace : ExistingWorkPolicy.keep),
-        foregroundServiceConfig: _foreground,
-      );
-      debugPrint('[Nightly] next run at $at');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_nextAtKey, at.millisecondsSinceEpoch);
+      final exact = await _channel.invokeMethod<bool>('schedule', {'at': at.millisecondsSinceEpoch});
+      debugPrint('[Nightly] next run at $at (${exact == true ? 'exact' : 'within 10 min'})');
     } catch (e) {
       debugPrint('[Nightly] could not schedule: $e');
     }
   }
 
-  /// One scheduled run (from [scheduledFetchDispatcher]): fetch, notify, and
+  /// One scheduled run (from [nightlyFetchMain]): fetch, notify, and
   /// schedule the next run — or a retry later tonight if the portal couldn't
   /// be reached.
   static Future<void> runScheduled() async {
@@ -191,12 +180,12 @@ class ScheduledFetchService {
     debugPrint('[Nightly] ${result.outcome}: ${result.message ?? ''}');
 
     if (result.outcome == NightlyOutcome.failed && retryFitsWindow(now, _retryAfter)) {
-      await _schedule(now.add(_retryAfter), replace: true, fromRun: true);
+      await _schedule(now.add(_retryAfter));
       return;
     }
 
     await _notify(result);
-    await _schedule(nextRun(DateTime.now(), s.time), replace: true, fromRun: true);
+    await _schedule(nextRun(DateTime.now(), s.time));
   }
 
   static Future<void> _notify(NightlyFetchResult result) async {

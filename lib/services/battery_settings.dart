@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 /// channel).
 ///
 /// The nightly SAP fetch depends on it: with battery optimization on, Android
-/// defers the job in Doze (minutes late at night), refuses to make it a
+/// won't fire its alarm on the minute (up to 10 minutes late), refuses a
 /// foreground service, and can kill it on a phone short of memory. Android
 /// only; elsewhere it reports "fine" so nothing nags.
 class BatterySettings {

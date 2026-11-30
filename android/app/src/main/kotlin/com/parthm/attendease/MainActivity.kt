@@ -175,6 +175,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // The nightly SAP fetch's alarm (see NightlyFetch.kt).
+        NightlyChannel.attach(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+
         // The launch intent. Parked rather than pushed: this runs during
         // onCreate, so Dart's main() has not registered its handler yet and a
         // push here would land on nobody. Dart pulls it with getInitialPdf.

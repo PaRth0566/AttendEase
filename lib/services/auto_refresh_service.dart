@@ -35,7 +35,7 @@ enum NightlyOutcome {
   /// The portal had nothing new since the last import.
   upToDate,
 
-  /// Didn't run: outside the window, already fetched tonight, not set up, or
+  /// Didn't run: outside the window, not set up, or
   /// the password was already known to be rejected. No notification.
   skipped,
 
@@ -145,10 +145,11 @@ class AutoRefreshService {
   /// The nightly scheduled fetch (see `ScheduledFetchService`), run in a
   /// background isolate with the app possibly closed.
   ///
-  /// Same gates as [refreshIfStale] except staleness: it runs once per
-  /// evening-to-morning window, skipping when anything (the button, opening
-  /// the app, an earlier run) already fetched in this window. Never asks
-  /// anything. Returns what happened, for the notification.
+  /// Same gates as [refreshIfStale] except staleness: it always fetches at
+  /// the time the student picked, even if the app already fetched earlier
+  /// tonight — lectures may have been marked since, and they're expecting the
+  /// notification. One sign-in a night. Never asks anything. Returns what
+  /// happened, for the notification.
   Future<NightlyFetchResult> scheduledFetch({DateTime? now}) async {
     final at = now ?? DateTime.now();
     if (!isWithinFetchWindow(at)) return const NightlyFetchResult(NightlyOutcome.skipped);
@@ -159,10 +160,6 @@ class AutoRefreshService {
     }
     // Already told once; repeating a bad login every night risks a lockout.
     if (prefs.getBool(_rejectedKey) ?? false) return const NightlyFetchResult(NightlyOutcome.skipped);
-    final last = prefs.getInt(_lastFetchedKey) ?? 0;
-    if (last >= fetchWindowStart(at).millisecondsSinceEpoch) {
-      return const NightlyFetchResult(NightlyOutcome.skipped);
-    }
     if (!await _store.has()) return const NightlyFetchResult(NightlyOutcome.skipped);
 
     try {

@@ -1,20 +1,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Notifications are back for the nightly SAP fetch (ScheduledFetchService).
-         POST_NOTIFICATIONS arrives from flutter_local_notifications' own
-         library manifest, and WorkManager (the workmanager plugin) brings what
-         it needs to schedule the fetch and re-schedule it after a reboot —
-         including FOREGROUND_SERVICE and FOREGROUND_SERVICE_SHORT_SERVICE, as
-         the fetch runs as a short foreground service so the low-memory killer
-         doesn't end it mid-fetch. shortService needs no Play Console
-         declaration (dataSync would), so nothing is declared here.
+    <!-- The nightly SAP fetch (NightlyFetch.kt / ScheduledFetchService).
+         POST_NOTIFICATIONS for its result arrives from
+         flutter_local_notifications' own library manifest. The rest:
+         - FOREGROUND_SERVICE: the fetch runs as a short foreground service so
+           the low-memory killer doesn't end it mid-fetch. shortService needs
+           no Play Console declaration (dataSync would).
+         - WAKE_LOCK: keeps the CPU awake for the few seconds of the fetch.
+         - RECEIVE_BOOT_COMPLETED: alarms are lost on reboot; this re-arms it.
 
          Still deliberately absent: SCHEDULE_EXACT_ALARM, USE_EXACT_ALARM and
-         USE_FULL_SCREEN_INTENT. The fetch only has to land somewhere in the
-         portal's 6 PM–7 AM window, so WorkManager's few minutes of slack are
-         fine; exact alarms and full-screen intents are Play-policy-restricted
-         and an attendance tracker has no alarm or calling feature to justify
-         them. -->
+         USE_FULL_SCREEN_INTENT, which Play restricts. The alarm is exact
+         anyway once the student sets battery use to "Unrestricted" (Android
+         exempts those apps from the exact-alarm permission); otherwise it
+         fires within 10 minutes of the chosen time. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <!-- Advertising ID. No AttendEase code reads it. It arrives with
          firebase-analytics (play-services-measurement -> play-services-ads-identifier),
@@ -139,6 +141,27 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Nightly SAP fetch: the alarm, its foreground service, and the
+             receiver that re-arms the alarm after a reboot, an app update or
+             a clock change. All internal; only the system calls them. -->
+        <receiver
+            android:name=".NightlyAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".NightlyRescheduleReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".NightlyFetchService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
     </application>
 

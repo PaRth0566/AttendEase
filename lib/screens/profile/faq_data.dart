@@ -70,7 +70,7 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''Can it fetch automatically every night?''',
-      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch" and pick a time between 6:00 PM and 6:59 AM. AttendEase fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. It runs within a few minutes of the time you pick, skips nights when you already fetched, and retries later that night if the portal can't be reached. On Samsung and some other phones, set the app's battery use to "Unrestricted" so it can run at night.''',
+      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch" and pick a time between 6:00 PM and 6:59 AM. AttendEase fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. It runs right at the time you pick — even if you swiped the app away — and retries 15 minutes later if the portal can't be reached. Set the app's battery use to "Unrestricted" (AttendEase asks the first time you open it): without that, Android may run it up to 10 minutes late or stop it.''',
     ),
     FaqItem(
       '''Does it stay logged in to SAP all the time?''',

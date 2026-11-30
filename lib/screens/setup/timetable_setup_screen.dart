@@ -380,48 +380,53 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
                 // Timetable List
                 Expanded(
                   child: _daySubjects.isEmpty
+                      // Scrollable so the message can't overflow when the
+                      // space is short (small phones, large text).
                       ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.1,
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(24),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primary.withValues(
+                                      alpha: 0.1,
+                                    ),
+                                    shape: BoxShape.circle,
                                   ),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.calendar_today_rounded,
-                                  size: 48,
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.6,
+                                  child: Icon(
+                                    Icons.calendar_today_rounded,
+                                    size: 48,
+                                    color: theme.colorScheme.primary.withValues(
+                                      alpha: 0.6,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 20),
-                              Text(
-                                'Free Day? 🏖️',
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.textTheme.bodyLarge?.color,
+                                const SizedBox(height: 20),
+                                Text(
+                                  'Free Day? 🏖️',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: theme.textTheme.bodyLarge?.color,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'We couldn\'t find any consistent classes for this day in your PDF report (or you just don\'t have any!).\n\nIf you do have classes today, please add them manually above.',
-                                textAlign: TextAlign.center,
-                                maxLines: 6,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: theme.textTheme.bodyMedium?.color
-                                      ?.withValues(alpha: 0.7),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'We couldn\'t find any consistent classes for this day in your PDF report (or you just don\'t have any!).\n\nIf you do have classes today, please add them manually above.',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: theme.textTheme.bodyMedium?.color
+                                        ?.withValues(alpha: 0.7),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         )
                       : ListView.separated(

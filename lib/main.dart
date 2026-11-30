@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 import 'firebase_options.dart';
 import 'router/app_router.dart';
@@ -78,15 +77,10 @@ void main() async {
   // ☁️ INITIALIZE FIREBASE
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // The nightly SAP fetch runs through WorkManager in a background isolate;
-  // register its entry point, and make sure tonight's run is scheduled if the
-  // student turned it on. Non-fatal: the app works without it.
-  try {
-    await Workmanager().initialize(scheduledFetchDispatcher);
-    unawaited(ScheduledFetchService.ensureScheduled());
-  } catch (error) {
-    debugPrint('Nightly fetch setup skipped: $error');
-  }
+  // The nightly SAP fetch runs off an Android alarm (NightlyFetch.kt); make
+  // sure it's set if the student turned it on. Non-fatal: the app works
+  // without it.
+  unawaited(ScheduledFetchService.ensureScheduled());
 
   // Pre-warm the liquid-glass shaders used by the bottom nav bar. Without
   // this the bar flashes white the first time it paints. Non-fatal: if the

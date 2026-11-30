@@ -145,7 +145,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             leading: const Icon(Icons.schedule_rounded),
             title: const Text('Time'),
             subtitle: Text(
-              'Between 6:00 PM and 6:59 AM. Runs within a few minutes of this time.',
+              'Between 6:00 PM and 6:59 AM. Runs right on time with battery set to Unrestricted.',
               style: theme.textTheme.bodySmall,
             ),
             trailing: Text(
