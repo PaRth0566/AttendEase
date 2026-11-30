@@ -49,6 +49,6 @@
 .is-theme-revealing::view-transition-group(theme-toggle),
 .is-theme-revealing::view-transition-old(theme-toggle),
 .is-theme-revealing::view-transition-new(theme-toggle) {
-  animation-duration: 720ms;
+  animation-duration: var(--theme-toggle-duration, 720ms);
   animation-timing-function: ease-in-out;
 }

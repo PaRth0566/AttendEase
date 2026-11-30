@@ -260,7 +260,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       math.min(1.25, math.sqrt(1800000 / (size.width * size.height))),
     );
     final duration = Theme.of(context).brightness == Brightness.dark
-        ? const Duration(milliseconds: 750)
+        ? const Duration(milliseconds: 450)
         : const Duration(milliseconds: 1100);
     final ui.Image image;
     try {

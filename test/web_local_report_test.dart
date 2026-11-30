@@ -251,9 +251,9 @@ void main() {
             isFalse,
           );
           if (next == ThemeMode.light) {
-            await tester.pump(const Duration(milliseconds: 430));
+            await tester.pump(const Duration(milliseconds: 150));
             expect(reveal, findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 90));
+            await tester.pump(const Duration(milliseconds: 70));
             expect(reveal, findsNothing);
           }
         }

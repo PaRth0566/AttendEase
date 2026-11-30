@@ -59,7 +59,8 @@
     root.style.setProperty('--theme-origin', `${x}px ${y}px`);
     root.style.setProperty('--theme-button-radius', `${Math.hypot(button.width, button.height) / 2 + 1}px`);
     root.style.setProperty('--theme-radius', `${radius}px`);
-    root.style.setProperty('--theme-duration', next === 'light' ? '750ms' : '1100ms');
+    root.style.setProperty('--theme-duration', next === 'light' ? '450ms' : '1100ms');
+    root.style.setProperty('--theme-toggle-duration', next === 'light' ? '450ms' : '720ms');
     root.classList.add('is-theme-revealing');
 
     try {
@@ -74,6 +75,7 @@
       root.style.removeProperty('--theme-button-radius');
       root.style.removeProperty('--theme-radius');
       root.style.removeProperty('--theme-duration');
+      root.style.removeProperty('--theme-toggle-duration');
       activeTransition = undefined;
       switching = false;
     }

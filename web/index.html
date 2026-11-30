@@ -42,6 +42,8 @@
 
   <title>AttendEase</title>
   <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preload" href="flutter_bootstrap.js" as="script">
   <link rel="preload" href="main.dart.js" as="script">
 
   <link rel="stylesheet" href="appearance.css">
@@ -107,13 +109,44 @@
       -moz-osx-font-smoothing: grayscale;
     }
 
+    #startup-loader {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 16px;
+      background: var(--bg-color);
+      font-size: 25px;
+      letter-spacing: -0.4px;
+      z-index: 2;
+    }
+
+    .loading-bar {
+      width: 110px;
+      height: 3px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: var(--sunken);
+    }
+
+    .loading-bar::after {
+      content: '';
+      display: block;
+      width: 44px;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      transform: translateX(33px);
+    }
+
     @media (prefers-reduced-motion: no-preference) {
-      .app-ready flutter-view {
-        animation: app-first-paint 160ms ease-out;
+      .loading-bar::after {
+        animation: loading-slide 1.25s ease-in-out infinite;
       }
-      @keyframes app-first-paint {
-        from { opacity: 0.7; }
-        to { opacity: 1; }
+      @keyframes loading-slide {
+        from { transform: translateX(-44px); }
+        to { transform: translateX(110px); }
       }
     }
 
@@ -141,25 +174,35 @@
   </style>
 </head>
 <body>
+  <div id="startup-loader" role="status" aria-label="Loading AttendEase">
+    <div aria-hidden="true"><strong>Attend</strong>Ease</div>
+    <div class="loading-bar" aria-hidden="true"></div>
+  </div>
   <section id="startup-error" hidden>
     <p role="status">AttendEase is taking longer than expected to open.</p>
     <button type="button" id="startup-retry">Try again</button>
   </section>
   <script>
     (() => {
+      const loader = document.getElementById('startup-loader');
       const fallback = document.getElementById('startup-error');
       let timer;
       function waitForFirstFrame() {
         clearTimeout(timer);
-        if (!document.hidden) timer = setTimeout(() => { fallback.hidden = false; }, 20000);
+        if (!document.hidden && fallback.hidden) {
+          timer = setTimeout(() => {
+            loader.remove();
+            fallback.hidden = false;
+          }, 20000);
+        }
       }
       document.getElementById('startup-retry').addEventListener('click', () => location.reload());
       document.addEventListener('visibilitychange', waitForFirstFrame);
       window.addEventListener('flutter-first-frame', () => {
         clearTimeout(timer);
         document.removeEventListener('visibilitychange', waitForFirstFrame);
+        loader.remove();
         fallback.hidden = true;
-        document.documentElement.classList.add('app-ready');
       }, { once: true });
       waitForFirstFrame();
     })();

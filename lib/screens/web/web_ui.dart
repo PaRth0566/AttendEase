@@ -856,7 +856,7 @@ class WebThemeToggle extends StatelessWidget {
         child: AnimatedSwitcher(
           duration: reduceMotion
               ? Duration.zero
-              : const Duration(milliseconds: 720),
+              : Duration(milliseconds: p.dark ? 720 : 450),
           switchInCurve: Curves.easeInOutCubic,
           switchOutCurve: Curves.easeInOutCubic,
           transitionBuilder: (child, animation) => FadeTransition(

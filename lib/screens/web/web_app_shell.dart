@@ -483,24 +483,23 @@ class _PhoneTabBar extends StatelessWidget {
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 240);
-    const radius = BorderRadius.all(Radius.circular(26));
+    const capsule = StadiumBorder();
     final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       child: Align(
         alignment: Alignment.bottomCenter,
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 464),
+          constraints: const BoxConstraints(maxWidth: 420),
           child: DecoratedBox(
             key: const ValueKey('web-phone-nav-dock'),
-            decoration: BoxDecoration(
+            decoration: ShapeDecoration(
               color: p.raised,
-              borderRadius: radius,
-              border: Border.all(color: p.ruleStrong),
-              boxShadow: [
+              shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
+              shadows: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: p.dark ? 0.28 : 0.12),
                   blurRadius: 12,
@@ -510,7 +509,7 @@ class _PhoneTabBar extends StatelessWidget {
             ),
             child: Material(
               type: MaterialType.transparency,
-              borderRadius: radius,
+              shape: capsule,
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.all(4),
@@ -529,11 +528,13 @@ class _PhoneTabBar extends StatelessWidget {
                               curve: Curves.easeOutCubic,
                               offset: Offset(index.toDouble() * direction, 0),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
                                 child: DecoratedBox(
-                                  decoration: BoxDecoration(
+                                  decoration: ShapeDecoration(
                                     color: p.accentSoft,
-                                    borderRadius: BorderRadius.circular(22),
+                                    shape: capsule,
                                   ),
                                 ),
                               ),
@@ -589,7 +590,7 @@ class _PhoneTab extends StatelessWidget {
       onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+          customBorder: const StadiumBorder(),
           onTap: onTap,
           child: SizedBox.expand(
             child: Column(

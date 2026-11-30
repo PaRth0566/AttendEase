@@ -150,8 +150,8 @@ class _Intro extends StatelessWidget {
             }
           },
         ),
-        const SizedBox(height: 14),
-        const WebWhatsAppShareButton(),
+        const SizedBox(height: 10),
+        const WebWhatsAppShareButton(outlined: true),
       ],
     );
   }
