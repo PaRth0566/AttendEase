@@ -237,72 +237,98 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     if (!widget.embedded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_phase == _Phase.working)
-            _progress(p)
-          else ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: p.raised,
+          border: Border.all(color: p.rule),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_phase == _Phase.working)
+              _progress(p)
+            else ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  WebButton(
+                    label: _dragging
+                        ? 'Drop your PDF'
+                        : 'Import attendance PDF',
+                    icon: Icons.file_upload_outlined,
+                    onPressed: _pick,
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _showSettings = !_showSettings),
+                    child: Text(
+                      _showSettings ? 'Hide targets' : 'Set targets',
+                      style: sans(13, p.accent, weight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+              if (_showSettings) ...[const SizedBox(height: 12), _targets(p)],
+            ],
+            if (_phase == _Phase.error && _error != null) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                liveRegion: true,
+                child: Text(_error!, style: sans(13, p.bad, height: 1.5)),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: () => openExternal(kSapUrl),
+              style: TextButton.styleFrom(foregroundColor: p.accent),
+              icon: const Icon(Icons.arrow_outward_rounded, size: 16),
+              label: const Text('Get your report from SAP'),
+            ),
+            const SizedBox(height: 6),
+            const Hairline(),
+            const SizedBox(height: 12),
+            Row(
               children: [
-                WebButton(
-                  label: _dragging ? 'Drop your PDF' : 'Import attendance PDF',
-                  icon: Icons.file_upload_outlined,
-                  onPressed: _pick,
-                ),
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _showSettings = !_showSettings),
+                Icon(Icons.lock_outline_rounded, size: 16, color: p.muted),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    _showSettings ? 'Hide targets' : 'Set targets',
-                    style: sans(13, p.accent, weight: FontWeight.w600),
+                    'SAP PDFs stay in this browser.',
+                    style: sans(
+                      13,
+                      p.ink,
+                      weight: FontWeight.w600,
+                      height: 1.4,
+                    ),
                   ),
                 ),
               ],
             ),
-            if (_showSettings) ...[const SizedBox(height: 12), _targets(p)],
-          ],
-          if (_phase == _Phase.error && _error != null) ...[
-            const SizedBox(height: 8),
-            Semantics(
-              liveRegion: true,
-              child: Text(_error!, style: sans(13, p.bad, height: 1.5)),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Text(
-            'SAP PDFs stay in this browser.',
-            style: sans(12, p.muted, height: 1.5),
-          ),
-          WebLink(
-            label: 'Get your report from SAP',
-            external: true,
-            size: 13,
-            onTap: () => openExternal(kSapUrl),
-          ),
-          const SizedBox(height: 8),
-          Text.rich(
-            TextSpan(
-              text: 'By importing, you accept the ',
-              style: sans(12, p.muted),
-              children: [
-                TextSpan(
-                  text: 'Terms and Conditions',
-                  recognizer: _termsRec,
-                  mouseCursor: SystemMouseCursors.click,
-                  style: TextStyle(
-                    decoration: TextDecoration.underline,
-                    color: p.muted,
+            const SizedBox(height: 6),
+            Text.rich(
+              TextSpan(
+                text: 'By importing, you accept the ',
+                style: sans(12, p.muted, height: 1.45),
+                children: [
+                  TextSpan(
+                    text: 'Terms and Conditions',
+                    recognizer: _termsRec,
+                    mouseCursor: SystemMouseCursors.click,
+                    style: TextStyle(
+                      decoration: TextDecoration.underline,
+                      color: p.muted,
+                    ),
                   ),
-                ),
-                const TextSpan(text: '.'),
-              ],
+                  const TextSpan(text: '.'),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     final body = Column(
