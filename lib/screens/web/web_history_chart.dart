@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -50,7 +50,7 @@ class AttendanceChartGeometry {
 }
 
 typedef HistoryRange = ({int first, int last});
-typedef HistorySelection = ({int? anchor, HistoryRange? range});
+typedef _HistoryDates = ({DateTime first, DateTime last});
 
 /// Shared pointer handling and range readout for the overall and subject charts.
 class WebHistoryChart extends StatefulWidget {
@@ -66,8 +66,7 @@ class WebHistoryChart extends StatefulWidget {
   final List<ProjPoint> history;
   final AttendanceChartGeometry geometry;
   final Iterable<DateTime> projectedDays;
-  final CustomPainter Function(DateTime? hover, HistorySelection selection)
-  chart;
+  final CustomPainter Function(DateTime? hover, HistoryRange? range) chart;
   final Positioned Function(DateTime day, VoidCallback dismiss) hoverTip;
 
   @override
@@ -75,11 +74,23 @@ class WebHistoryChart extends StatefulWidget {
 }
 
 class _WebHistoryChartState extends State<WebHistoryChart> {
+  final _touchPositions = <int, Offset>{};
   DateTime? _hover;
-  DateTime? _rangeStart;
-  DateTime? _rangeEnd;
-  bool _draggingHistory = false;
+  _HistoryDates? _range;
+  Offset? _dragOrigin;
+  DateTime? _mouseRangeStart;
+  bool _usedTwoFingers = false;
   Timer? _dismissTimer;
+
+  @override
+  void didUpdateWidget(WebHistoryChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_touchPositions.length == 2) {
+      _range = _readRange();
+    } else if (_range != null && _rangeIndices == null) {
+      _range = null;
+    }
+  }
 
   @override
   void dispose() {
@@ -89,7 +100,9 @@ class _WebHistoryChartState extends State<WebHistoryChart> {
 
   void _scheduleDismiss() {
     _dismissTimer?.cancel();
-    _dismissTimer = Timer(const Duration(milliseconds: 2800), _clearHover);
+    if (_hover != null) {
+      _dismissTimer = Timer(const Duration(milliseconds: 2800), _clearHover);
+    }
   }
 
   void _clearHover() {
@@ -114,175 +127,181 @@ class _WebHistoryChartState extends State<WebHistoryChart> {
       widget.history.map((point) => point.day);
 
   void _updateHover(double x) {
+    if (_range != null || _touchPositions.length >= 2) return;
     final best = _nearestDay(x, _historyDays.followedBy(widget.projectedDays));
     if (best != _hover) setState(() => _hover = best);
   }
 
-  HistorySelection get _selection {
-    final first = widget.history.indexWhere(
-      (point) => point.day == _rangeStart,
-    );
-    final last = widget.history.indexWhere((point) => point.day == _rangeEnd);
-    if (first >= 0 && last >= 0 && first != last) {
-      return (
-        anchor: null,
-        range: (first: math.min(first, last), last: math.max(first, last)),
-      );
-    }
-    return (anchor: first < 0 ? null : first, range: null);
+  _HistoryDates? _readRange() {
+    if (_touchPositions.length != 2 || widget.history.length < 2) return null;
+    final first = _nearestDay(_touchPositions.values.first.dx, _historyDays);
+    final last = _nearestDay(_touchPositions.values.last.dx, _historyDays);
+    return _orderedRange(first, last);
   }
 
-  void _clearRange() {
-    if (_rangeStart == null && _rangeEnd == null) return;
+  _HistoryDates? _orderedRange(DateTime first, DateTime last) {
+    if (first == last) return null;
+    return first.isBefore(last)
+        ? (first: first, last: last)
+        : (first: last, last: first);
+  }
+
+  HistoryRange? get _rangeIndices {
+    final range = _range;
+    if (range == null) return null;
+    final first = widget.history.indexWhere(
+      (point) => point.day == range.first,
+    );
+    final last = widget.history.indexWhere((point) => point.day == range.last);
+    return first >= 0 && last > first ? (first: first, last: last) : null;
+  }
+
+  void _handleTouch(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.touch) return;
+    switch (event) {
+      case PointerDownEvent():
+        if (_touchPositions.isEmpty) {
+          _usedTwoFingers = false;
+          if (_range != null) setState(() => _range = null);
+        }
+        if (!widget.geometry.plot.inflate(6).contains(event.localPosition)) {
+          return;
+        }
+        _touchPositions[event.pointer] = event.localPosition;
+      case PointerMoveEvent():
+        if (!_touchPositions.containsKey(event.pointer)) return;
+        _touchPositions[event.pointer] = event.localPosition;
+      default:
+        _touchPositions.remove(event.pointer);
+        return;
+    }
+
+    if (_touchPositions.length != 2) return;
+    _usedTwoFingers = true;
+    _dismissTimer?.cancel();
+    final range = _readRange();
+    if (range == _range && _hover == null) return;
     setState(() {
-      _rangeStart = null;
-      _rangeEnd = null;
+      _range = range;
+      _hover = null;
     });
   }
 
-  bool _touchesHistory(Offset position, double rightTolerance) {
-    final g = widget.geometry;
-    return widget.history.length > 1 &&
-        position.dx >= g.x(widget.history.first.day) - 6 &&
-        position.dx <= g.x(widget.history.last.day) + rightTolerance &&
-        g.plot.inflate(6).contains(position);
-  }
-
-  void _tap(Offset position, {required bool narrow}) {
-    if (!narrow) {
-      if (_selection.range != null) {
-        _clearRange();
-      } else {
-        _updateHover(position.dx);
-        _scheduleDismiss();
-      }
-      return;
+  void _tap(TapUpDetails event) {
+    // Lifting either finger after a comparison should not open a date tooltip.
+    if (event.kind == PointerDeviceKind.touch && _usedTwoFingers) return;
+    if (event.kind == PointerDeviceKind.mouse && _range != null) {
+      setState(() => _range = null);
     }
-
-    if (!widget.geometry.plot.inflate(6).contains(position)) {
-      _clearRange();
+    if (!widget.geometry.plot.inflate(6).contains(event.localPosition)) {
       _clearHover();
       return;
     }
-    if (!_touchesHistory(position, 4)) {
-      _clearRange();
-      _updateHover(position.dx);
-      _scheduleDismiss();
-      return;
-    }
-
-    _dismissTimer?.cancel();
-    final day = _nearestDay(position.dx, _historyDays);
-    setState(() {
-      _hover = null;
-      if (day == _rangeStart || day == _rangeEnd) {
-        _rangeStart = null;
-        _rangeEnd = null;
-      } else if (_rangeEnd == null && _historyDays.contains(_rangeStart)) {
-        _rangeEnd = day;
-      } else {
-        _rangeStart = day;
-        _rangeEnd = null;
-      }
-    });
+    _updateHover(event.localPosition.dx);
+    _scheduleDismiss();
   }
 
-  void _startDrag(Offset position) {
+  void _scrub(double x) {
     _dismissTimer?.cancel();
-    _draggingHistory = _touchesHistory(position, 2);
-    if (!_draggingHistory) {
-      _clearRange();
-      _updateHover(position.dx);
-      return;
-    }
-    final start = _nearestDay(position.dx, _historyDays);
-    setState(() {
-      _hover = null;
-      _rangeStart = start;
-      _rangeEnd = start;
-    });
+    _updateHover(x);
   }
 
-  void _updateDrag(double x) {
-    if (!_draggingHistory) {
-      _updateHover(x);
+  void _startDrag(DragStartDetails event) {
+    final origin = _dragOrigin ?? event.localPosition;
+    final geometry = widget.geometry;
+    if (event.kind == PointerDeviceKind.mouse &&
+        widget.history.length > 1 &&
+        geometry.plot.inflate(6).contains(origin) &&
+        origin.dx >= geometry.x(widget.history.first.day) - 6 &&
+        origin.dx <= geometry.x(widget.history.last.day) + 6) {
+      _mouseRangeStart = _nearestDay(origin.dx, _historyDays);
+    }
+    _drag(event.localPosition.dx);
+  }
+
+  void _drag(double x) {
+    final start = _mouseRangeStart;
+    if (start == null) {
+      _scrub(x);
       return;
     }
-    final end = _nearestDay(x, _historyDays);
-    if (end != _rangeEnd) setState(() => _rangeEnd = end);
+    _dismissTimer?.cancel();
+    final range = _orderedRange(start, _nearestDay(x, _historyDays));
+    if (range == _range && _hover == null) return;
+    setState(() {
+      _range = range;
+      _hover = null;
+    });
   }
 
   void _endDrag() {
-    if (!_draggingHistory) {
-      _scheduleDismiss();
-    } else if (_rangeStart == _rangeEnd) {
-      _clearRange();
-    }
-    _draggingHistory = false;
+    _mouseRangeStart = null;
+    _scheduleDismiss();
   }
 
   @override
   Widget build(BuildContext context) {
-    final narrow = webNarrow(context);
-    final selection = _selection;
-    final range = selection.range;
+    final range = _rangeIndices;
     final activeHover = _hover;
     final hover =
         activeHover != null &&
-            range == null &&
-            selection.anchor == null &&
             _historyDays.followedBy(widget.projectedDays).contains(activeHover)
         ? activeHover
         : null;
     final g = widget.geometry;
-    Positioned? tip;
+    Positioned? rangeTip;
     if (range != null) {
       final first = widget.history[range.first];
       final last = widget.history[range.last];
-      tip = Positioned.fill(
-        child: CustomSingleChildLayout(
-          delegate: _HistoryRangeTipLayout(
-            plot: g.plot,
-            first: g.point(first),
-            last: g.point(last),
-          ),
-          child: IgnorePointer(
-            ignoring: narrow,
-            child: GestureDetector(
-              onTap: _clearRange,
-              child: _HistoryRangeTip(first: first, last: last),
+      rangeTip = Positioned.fill(
+        child: IgnorePointer(
+          child: CustomSingleChildLayout(
+            delegate: _HistoryRangeTipLayout(
+              plot: g.plot,
+              first: g.point(first),
+              last: g.point(last),
             ),
+            child: _HistoryRangeTip(first: first, last: last),
           ),
         ),
       );
-    } else if (hover != null) {
-      tip = widget.hoverTip(hover, _clearHover);
     }
     return MouseRegion(
-      onHover: narrow
+      onHover: webNarrow(context)
           ? null
-          : (event) {
-              if (_draggingHistory || range != null) return;
-              _dismissTimer?.cancel();
-              _updateHover(event.localPosition.dx);
-            },
+          : (event) => _scrub(event.localPosition.dx),
       onExit: (_) => _clearHover(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onTapUp: (event) => _tap(event.localPosition, narrow: narrow),
-        onHorizontalDragStart: (event) => _startDrag(event.localPosition),
-        onHorizontalDragUpdate: (event) => _updateDrag(event.localPosition.dx),
-        onHorizontalDragEnd: (_) => _endDrag(),
-        onHorizontalDragCancel: _endDrag,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: CustomPaint(painter: widget.chart(hover, selection)),
-            ),
-            Positioned.fill(child: GlassTooltipLayer(tip: tip)),
-          ],
+      child: Listener(
+        onPointerDown: _handleTouch,
+        onPointerMove: _handleTouch,
+        onPointerUp: _handleTouch,
+        onPointerCancel: _handleTouch,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: _tap,
+          onHorizontalDragDown: (event) => _dragOrigin = event.localPosition,
+          onHorizontalDragStart: _startDrag,
+          onHorizontalDragUpdate: (event) => _drag(event.localPosition.dx),
+          onHorizontalDragEnd: (_) => _endDrag(),
+          onHorizontalDragCancel: _endDrag,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: widget.chart(hover, range)),
+              ),
+              if (rangeTip != null)
+                rangeTip
+              else
+                Positioned.fill(
+                  child: GlassTooltipLayer(
+                    tip: hover == null
+                        ? null
+                        : widget.hoverTip(hover, _clearHover),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -298,16 +317,14 @@ Color _rangeColor(WebPalette p, double change) {
 /// highlighted line and dots on top.
 class HistoryRangeHighlight {
   HistoryRangeHighlight({
-    required this.history,
-    required this.selection,
+    required List<ProjPoint> history,
+    required HistoryRange? range,
     required this.geometry,
     required this.palette,
-  }) : interval = selection.range == null
+  }) : interval = range == null
            ? const []
-           : history.sublist(selection.range!.first, selection.range!.last + 1);
+           : history.sublist(range.first, range.last + 1);
 
-  final List<ProjPoint> history;
-  final HistorySelection selection;
   final AttendanceChartGeometry geometry;
   final WebPalette palette;
   final List<ProjPoint> interval;
@@ -364,16 +381,10 @@ class HistoryRangeHighlight {
   }
 
   void paintMarkers(Canvas canvas) {
-    final anchor = selection.anchor;
-    if (interval.isNotEmpty) {
-      final color = _color;
-      _dot(canvas, interval.first, color);
-      _dot(canvas, interval.last, color);
-    } else if (anchor != null) {
-      final point = history[anchor];
-      _guide(canvas, point, palette.accent);
-      _dot(canvas, point, palette.accent);
-    }
+    if (interval.isEmpty) return;
+    final color = _color;
+    _dot(canvas, interval.first, color);
+    _dot(canvas, interval.last, color);
   }
 
   void _guide(Canvas canvas, ProjPoint point, Color color) {

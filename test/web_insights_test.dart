@@ -6,6 +6,7 @@ import 'package:attend_ease/screens/web/web_insights.dart';
 import 'package:attend_ease/screens/web/web_palette.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
@@ -132,6 +133,7 @@ void main() {
 
     testWidgets('Term at a glance summarises class days', (tester) async {
       await pump(tester, WebTermHeatmap(report: _report()));
+      expect(find.byType(RawScrollbar), findsNothing);
       // Every Friday loses Networks; every day also loses or keeps Compilers.
       expect(
         find.textContaining('class days', findRichText: true),
@@ -140,16 +142,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Term at a glance uses square cells on desktop and phone', (
+      tester,
+    ) async {
+      for (final size in const [Size(1100, 900), Size(390, 780)]) {
+        await pump(tester, WebTermHeatmap(report: _report()), size: size);
+        final grid = tester.getSize(find.byKey(const ValueKey('term-attendance-grid')));
+        final cellWidth = (grid.width - 32 - 6 * 3) / 7;
+        final cellHeight = (grid.height - 18 - 4 * 3) / 5;
+        expect(cellWidth, closeTo(cellHeight, 0.01));
+      }
+    });
+
     testWidgets('Term at a glance tooltips move to the active row', (tester) async {
       await pump(tester, WebTermHeatmap(report: _report()));
-      final topLeft = tester.getTopLeft(find.byKey(const ValueKey('term-attendance-grid')));
-      await tester.tapAt(topLeft + const Offset(50, 36));
+      final grid = tester.getRect(find.byKey(const ValueKey('term-attendance-grid')));
+      await tester.tapAt(grid.topLeft + const Offset(50, 36));
       await tester.pumpAndSettle();
       final monday = find.text('Monday 17 Aug');
       expect(monday, findsOneWidget);
       final firstY = tester.getTopLeft(monday).dy;
 
-      await tester.tapAt(topLeft + const Offset(50, 203));
+      await tester.tapAt(grid.bottomLeft + const Offset(50, -12));
       await tester.pumpAndSettle();
       final friday = find.text('Friday 21 Aug');
       expect(friday, findsOneWidget);
@@ -176,7 +190,7 @@ void main() {
       );
       final grid = find.byKey(const ValueKey('term-attendance-grid'));
       final before = tester.getRect(grid);
-      await tester.tapAt(before.topLeft + const Offset(50, 203));
+      await tester.tapAt(before.bottomLeft + const Offset(50, -12));
       await tester.pumpAndSettle();
 
       final friday = find.text('Friday 21 Aug');
@@ -202,6 +216,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('long terms scroll on phones and include recorded Saturdays', (tester) async {
+      final report = _report(termEnd: '2026-12-31');
+      await pump(
+        tester,
+        WebTermHeatmap(report: report.copyWith(lectures: [
+          ...report.lectures,
+          const WebLecture(
+            date: '2026-08-22',
+            subjectId: 1,
+            time: '9:00 AM',
+            status: 'P',
+          ),
+        ])),
+        size: const Size(320, 700),
+      );
+      final grid = find.byKey(const ValueKey('term-attendance-grid'));
+      final before = tester.getRect(grid);
+      final scrollbar = tester.widget<RawScrollbar>(find.byType(RawScrollbar));
+      expect(scrollbar.thumbVisibility, isTrue);
+      expect(scrollbar.scrollbarOrientation, ScrollbarOrientation.bottom);
+      await tester.tapAt(before.bottomLeft + const Offset(40, -12));
+      await tester.pumpAndSettle();
+      expect(find.text('Saturday 22 Aug'), findsOneWidget);
+      expect(find.text('Attended 1 of 1 lectures'), findsOneWidget);
+      await tester.dragFrom(before.topLeft + const Offset(200, 38), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(grid).dx, lessThan(before.left));
+      expect(tester.takeException(), isNull);
+    });
+
     Future<Offset Function(int)> pumpSubjectChart(
       WidgetTester tester,
       Size size,
@@ -224,46 +268,64 @@ void main() {
       return (index) => origin + chart.geometry.point(chart.history[index]);
     }
 
-    testWidgets('subject chart compares both directions on desktop', (
+    testWidgets('mouse hover reads one date and drag compares a range', (
       tester,
     ) async {
       final point = await pumpSubjectChart(tester, const Size(1100, 900));
-      await tester.tapAt(point(0));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: point(1));
+      await mouse.moveTo(point(1) + const Offset(1, 0));
       await tester.pumpAndSettle();
       expect(find.text('Running'), findsOneWidget);
+      expect(find.text('50.0%'), findsOneWidget);
+      await mouse.removePointer();
 
-      await tester.dragFrom(point(0), point(1) - point(0));
+      await tester.dragFrom(
+        point(0),
+        point(1) - point(0),
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pumpAndSettle();
-      final gain = tester.widget<Text>(find.text('+50%'));
-      expect(gain.style!.color, const WebPalette(Brightness.light).good);
-      expect(find.text('0% → 50%'), findsOneWidget);
-
-      await tester.dragFrom(point(2), point(1) - point(2));
+      expect(find.text('Running'), findsNothing);
+      expect(find.text('+50%'), findsOneWidget);
+      await tester.tapAt(point(1), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      final loss = tester.widget<Text>(find.text('−16.67%'));
-      expect(loss.style!.color, const WebPalette(Brightness.light).bad);
-      expect(find.text('18 Aug – 19 Aug'), findsOneWidget);
-      await tester.tapAt(point(0));
-      await tester.pumpAndSettle();
-      expect(find.text('−16.67%'), findsNothing);
+      expect(find.text('+50%'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('two phone taps compare and clear a subject range', (
+    testWidgets('a subject range stays until the next one-finger gesture', (
       tester,
     ) async {
       final point = await pumpSubjectChart(tester, const Size(320, 740));
-      expect(find.text('Tap two points to compare dates.'), findsOneWidget);
-      await tester.tapAt(point(2));
-      await tester.pumpAndSettle();
+      expect(
+        find.text('Hold two fingers to compare dates. Tap the chart to clear.'),
+        findsOneWidget,
+      );
+      final first = await tester.startGesture(point(2));
+      await tester.pump();
       expect(find.text('−16.67%'), findsNothing);
-      await tester.tapAt(point(1));
-      await tester.pumpAndSettle();
-      expect(find.text('−16.67%'), findsOneWidget);
+      final second = await tester.startGesture(point(1));
+      await tester.pump();
+      final loss = tester.widget<Text>(find.text('−16.67%'));
+      expect(loss.style!.color, const WebPalette(Brightness.light).bad);
       expect(find.text('50% → 33.3%'), findsOneWidget);
 
-      await tester.tapAt(point(2));
+      await second.cancel();
+      await tester.pump();
+      expect(find.text('−16.67%'), findsOneWidget);
+      await first.up();
       await tester.pumpAndSettle();
+      expect(find.text('−16.67%'), findsOneWidget);
+      expect(find.text('Running'), findsNothing);
+
+      await tester.dragFrom(point(0), point(1) - point(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Running'), findsOneWidget);
+      expect(find.text('50.0%'), findsOneWidget);
       expect(find.text('−16.67%'), findsNothing);
+      expect(find.text('+50%'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
       expect(tester.takeException(), isNull);
     });
 

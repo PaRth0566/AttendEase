@@ -169,8 +169,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
     );
     if (!_editing) return page;
 
-    // Pinned over the page so Save is always in reach. On a phone the shell's
-    // tab bar floats over the body, so sit above it.
+    // Pinned to the bottom of the page body, above the shell's navigation dock.
     return Stack(
       children: [
         page,

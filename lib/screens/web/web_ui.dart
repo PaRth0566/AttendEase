@@ -856,15 +856,15 @@ class WebThemeToggle extends StatelessWidget {
         child: AnimatedSwitcher(
           duration: reduceMotion
               ? Duration.zero
-              : const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
+              : const Duration(milliseconds: 720),
+          switchInCurve: Curves.easeInOutCubic,
+          switchOutCurve: Curves.easeInOutCubic,
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
             child: RotationTransition(
-              turns: Tween(begin: -0.08, end: 0.0).animate(animation),
+              turns: Tween(begin: -0.12, end: 0.0).animate(animation),
               child: ScaleTransition(
-                scale: Tween(begin: 0.72, end: 1.0).animate(animation),
+                scale: Tween(begin: 0.76, end: 1.0).animate(animation),
                 child: child,
               ),
             ),
@@ -872,7 +872,6 @@ class WebThemeToggle extends StatelessWidget {
           child: Icon(
             p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             key: ValueKey(p.dark),
-            color: p.ink,
             size: 20,
           ),
         ),

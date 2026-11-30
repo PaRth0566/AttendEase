@@ -314,16 +314,24 @@ class WebHomeInsights extends StatelessWidget {
               key: const ValueKey('home-forecast-preview'),
               title: 'Where you’ll finish',
               description: narrow
-                  ? 'Compare term-end scenarios or tap two points on So far to see what changed between dates.'
-                  : 'Compare term-end scenarios or drag across So far to see what changed between dates.',
+                  ? 'Hold two fingers on So far to compare dates. Tap the chart to clear.'
+                  : 'Drag across So far to compare dates. Click to clear.',
+              fillHeight: true,
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   WebProjectionLegend(projection: _projection),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 206,
-                    child: WebProjectionChart(projection: _projection),
+                  Flexible(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SizedBox(
+                        height: constraints.hasBoundedHeight
+                            ? constraints.maxHeight
+                            : 206,
+                        child: WebProjectionChart(projection: _projection),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -364,11 +372,13 @@ class _InsightPreview extends StatelessWidget {
     required this.title,
     required this.description,
     required this.child,
+    this.fillHeight = false,
   });
 
   final String title;
   final String description;
   final Widget child;
+  final bool fillHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -376,13 +386,14 @@ class _InsightPreview extends StatelessWidget {
     return WebPanel(
       padding: EdgeInsets.all(webNarrow(context) ? 15 : 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(title, style: display(20, p.ink, weight: FontWeight.w700)),
           const SizedBox(height: 6),
           Text(description, style: sans(13, p.muted, height: 1.45)),
           const SizedBox(height: 16),
-          child,
+          if (fillHeight) Flexible(child: child) else child,
         ],
       ),
     );

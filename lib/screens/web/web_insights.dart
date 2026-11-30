@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
@@ -446,15 +447,37 @@ class WebTermHeatmap extends StatefulWidget {
   State<WebTermHeatmap> createState() => _WebTermHeatmapState();
 }
 
+typedef _HeatmapData = ({
+  Map<DateTime, _Day> days,
+  Map<DateTime, bool> upcoming,
+  DateTime start,
+  DateTime last,
+  DateTime end,
+  int weeks,
+  int rows,
+  List<(String, bool)> phrase,
+});
+
 class _WebTermHeatmapState extends State<WebTermHeatmap> {
+  final _gridScrollController = ScrollController();
   DateTime? _hover;
   DateTime? _selectedDay;
   final _dayDetailsKey = GlobalKey();
   Timer? _dismissTimer;
+  late _HeatmapData? _data = _prepareData(widget.report);
+
+  @override
+  void didUpdateWidget(WebTermHeatmap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) {
+      _data = _prepareData(widget.report);
+    }
+  }
 
   @override
   void dispose() {
     _dismissTimer?.cancel();
+    _gridScrollController.dispose();
     super.dispose();
   }
 
@@ -486,11 +509,13 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
       final details = _dayDetailsKey.currentContext;
       final box = details?.findRenderObject();
       if (details == null || box is! RenderBox || !box.hasSize) return;
-      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-      final visibleBottom =
-          MediaQuery.sizeOf(details).height -
-          MediaQuery.paddingOf(details).bottom;
-      if (bottom > visibleBottom) {
+      final RenderObject? viewport = RenderAbstractViewport.maybeOf(box);
+      if (viewport is! RenderBox) return;
+      final bottom = box.localToGlobal(
+        Offset(0, box.size.height),
+        ancestor: viewport,
+      ).dy;
+      if (bottom > viewport.size.height) {
         Scrollable.ensureVisible(
           details,
           alignment: 0.8,
@@ -503,17 +528,9 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
     });
   }
 
-  static const _gap = 3.0;
-  static const _left = 32.0;
-  static const _top = 18.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final narrow = webNarrow(context);
-    final r = widget.report;
+  static _HeatmapData? _prepareData(WebReport r) {
     final days = _daysOf(r);
-    if (days.isEmpty) return const SizedBox.shrink();
+    if (days.isEmpty) return null;
     final first = (days.keys.toList()..sort()).first;
     final start = first.subtract(Duration(days: first.weekday - 1));
     final last = _lastMarked(r)!;
@@ -526,6 +543,10 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
         l.day!: true,
     };
     final weeks = end.difference(start).inDays ~/ 7 + 1;
+    final hasSaturday = days.keys.followedBy(upcoming.keys).any(
+      (day) => day.weekday == DateTime.saturday,
+    );
+    final rows = hasSaturday ? 6 : 5;
 
     // Takeaway.
     final counted = days.values.where((d) => d.total > 0).toList()
@@ -557,6 +578,17 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
         ),
       ],
     ];
+    return (days: days, upcoming: upcoming, start: start, last: last,
+        end: end, weeks: weeks, rows: rows, phrase: phrase);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _data;
+    if (data == null) return const SizedBox.shrink();
+    final (:days, :upcoming, :start, :last, :end, :weeks, :rows, :phrase) = data;
+    final p = WebPalette.of(context);
+    final narrow = webNarrow(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,16 +638,17 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
         const SizedBox(height: 14),
         LayoutBuilder(
           builder: (context, c) {
-            final cell = ((c.maxWidth - _left - (weeks - 1) * _gap) / weeks)
-                .floorToDouble()
-                .clamp(9.0, widget.compact ? 27.0 : 40.0);
-            final width = _left + weeks * (cell + _gap) - _gap;
-            final height = _top + 6 * (cell + _gap);
-            final scrollable = narrow && width > c.maxWidth;
+            final geometry = _HeatmapGeometry.fit(
+              width: c.maxWidth,
+              weeks: weeks,
+              rows: rows,
+            );
+            final size = geometry.size;
+            final scrollable = size.width - c.maxWidth > 0.5;
             DateTime? dayAt(Offset o) {
-              final col = ((o.dx - _left) / (cell + _gap)).floor();
-              final row = ((o.dy - _top) / (cell + _gap)).floor();
-              if (col < 0 || col >= weeks || row < 0 || row > 5) return null;
+              final slot = geometry.slotAt(o);
+              if (slot == null) return null;
+              final (col, row) = slot;
               final day = DateTime(
                 start.year,
                 start.month,
@@ -655,12 +688,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                         )
                         .inDays ~/
                     7;
-                final anchor = Rect.fromLTWH(
-                  _left + col * (cell + _gap),
-                  _top + (h.weekday - 1) * (cell + _gap),
-                  cell,
-                  cell,
-                );
+                final anchor = geometry.rectFor(col, h.weekday - 1);
                 tip = Positioned.fill(
                   child: CustomSingleChildLayout(
                     delegate: _HeatmapTipLayout(anchor),
@@ -676,7 +704,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
             }
 
             final grid = SizedBox(
-              height: height,
+              height: size.height,
               child: MouseRegion(
                 onHover: narrow
                     ? null
@@ -700,7 +728,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                       _scheduleDismiss();
                     }
                   },
-                  onHorizontalDragUpdate: narrow
+                  onHorizontalDragUpdate: narrow || scrollable
                       ? null
                       : (e) {
                           _cancelDismiss();
@@ -708,20 +736,21 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                           if (d != null && d != _hover)
                             setState(() => _hover = d);
                         },
-                  onHorizontalDragEnd: narrow
+                  onHorizontalDragEnd: narrow || scrollable
                       ? null
                       : (_) => _scheduleDismiss(),
-                  onHorizontalDragCancel: narrow ? null : _scheduleDismiss,
+                  onHorizontalDragCancel: narrow || scrollable
+                      ? null
+                      : _scheduleDismiss,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
                       CustomPaint(
                         key: const ValueKey('term-attendance-grid'),
-                        size: Size(width, height),
+                        size: size,
                         painter: _HeatmapPainter(
                           start: start,
-                          weeks: weeks,
-                          cell: cell,
+                          geometry: geometry,
                           days: days,
                           upcoming: upcoming,
                           last: last,
@@ -741,12 +770,30 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (scrollable)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(width: width, child: grid),
+                  RawScrollbar(
+                    controller: _gridScrollController,
+                    thumbVisibility: true,
+                    scrollbarOrientation: ScrollbarOrientation.bottom,
+                    thumbColor: p.faint,
+                    thickness: 6,
+                    radius: const Radius.circular(3),
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(
+                        context,
+                      ).copyWith(scrollbars: false),
+                      child: SingleChildScrollView(
+                        controller: _gridScrollController,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: SizedBox(width: size.width, child: grid),
+                      ),
+                    ),
                   )
                 else
-                  grid,
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(width: size.width, child: grid),
+                  ),
                 if (details != null) ...[const SizedBox(height: 10), details],
               ],
             );
@@ -921,10 +968,52 @@ class _Swatch extends StatelessWidget {
   }
 }
 
+class _HeatmapGeometry {
+  const _HeatmapGeometry(this.weeks, this.rows, this.side);
+
+  factory _HeatmapGeometry.fit({
+    required double width,
+    required int weeks,
+    required int rows,
+  }) {
+    final fittedSide = (width - left - (weeks - 1) * gap) / weeks;
+    final side = fittedSide.clamp(22.0, 60.0).floorToDouble();
+    return _HeatmapGeometry(weeks, rows, side);
+  }
+
+  static const gap = 3.0;
+  static const left = 32.0;
+  static const top = 18.0;
+
+  final int weeks;
+  final int rows;
+  final double side;
+
+  double get _pitch => side + gap;
+
+  Size get size => Size(
+    left + weeks * _pitch - gap,
+    top + rows * _pitch - gap,
+  );
+
+  Rect rectFor(int column, int row) => Rect.fromLTWH(
+    left + column * _pitch,
+    top + row * _pitch,
+    side,
+    side,
+  );
+
+  (int, int)? slotAt(Offset position) {
+    final column = ((position.dx - left) / _pitch).floor();
+    final row = ((position.dy - top) / _pitch).floor();
+    if (column < 0 || column >= weeks || row < 0 || row >= rows) return null;
+    return rectFor(column, row).contains(position) ? (column, row) : null;
+  }
+}
+
 class _HeatmapPainter extends CustomPainter {
   final DateTime start;
-  final int weeks;
-  final double cell;
+  final _HeatmapGeometry geometry;
   final Map<DateTime, _Day> days;
   final Map<DateTime, bool> upcoming;
   final DateTime last;
@@ -934,8 +1023,7 @@ class _HeatmapPainter extends CustomPainter {
 
   _HeatmapPainter({
     required this.start,
-    required this.weeks,
-    required this.cell,
+    required this.geometry,
     required this.days,
     required this.upcoming,
     required this.last,
@@ -946,40 +1034,34 @@ class _HeatmapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const gap = _WebTermHeatmapState._gap;
-    const left = _WebTermHeatmapState._left;
-    const top = _WebTermHeatmapState._top;
     final p = palette;
 
-    for (final (row, name) in const [(0, 'Mon'), (2, 'Wed'), (4, 'Fri')]) {
+    for (final (row, name) in [
+      (0, 'Mon'),
+      (2, 'Wed'),
+      (4, 'Fri'),
+      if (geometry.rows == 6) (5, 'Sat'),
+    ]) {
       final tp = _label(name, p.faint);
-      tp.paint(
-        canvas,
-        Offset(0, top + row * (cell + gap) + (cell - tp.height) / 2),
-      );
+      tp.paint(canvas, Offset(0, geometry.rectFor(0, row).center.dy - tp.height / 2));
     }
 
     var lastMonth = -1;
-    for (var col = 0; col < weeks; col++) {
+    for (var col = 0; col < geometry.weeks; col++) {
       final monday = DateTime(start.year, start.month, start.day + col * 7);
       // Label a month over the first week that holds its 1st.
       final sunday = DateTime(monday.year, monday.month, monday.day + 6);
       final m = sunday.day <= 7 ? sunday.month : (col == 0 ? monday.month : -1);
       if (m != -1 && m != lastMonth) {
         _label(DateFormat('MMM').format(DateTime(2000, m)), p.faint)
-            .paint(canvas, Offset(left + col * (cell + gap), 0));
+            .paint(canvas, Offset(geometry.rectFor(col, 0).left, 0));
         lastMonth = m;
       }
-      for (var row = 0; row < 6; row++) {
+      for (var row = 0; row < geometry.rows; row++) {
         final day = DateTime(monday.year, monday.month, monday.day + row);
         if (day.isAfter(end)) continue;
         final rect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            left + col * (cell + gap),
-            top + row * (cell + gap),
-            cell,
-            cell,
-          ),
+          geometry.rectFor(col, row),
           const Radius.circular(3),
         );
         final d = days[day];
@@ -1029,7 +1111,7 @@ class _HeatmapPainter extends CustomPainter {
         }
         if (day == last || day == hover) {
           canvas.drawRRect(
-            rect.inflate(1.5),
+            rect.deflate(0.75),
             Paint()
               ..color = p.ink
               ..style = PaintingStyle.stroke
@@ -1043,7 +1125,9 @@ class _HeatmapPainter extends CustomPainter {
   @override
   bool shouldRepaint(_HeatmapPainter old) =>
       old.hover != hover ||
-      old.cell != cell ||
+      old.geometry.side != geometry.side ||
+      old.geometry.weeks != geometry.weeks ||
+      old.geometry.rows != geometry.rows ||
       old.days != days ||
       old.palette.dark != palette.dark ||
       old.end != end;
@@ -1084,8 +1168,8 @@ class WebSubjectTrend extends StatelessWidget {
       children: [
         Text(
           narrow
-              ? 'Tap two points to compare dates.'
-              : 'Drag across the line to compare dates. Click to clear.',
+              ? 'Hold two fingers to compare dates. Tap the chart to clear.'
+              : 'Drag across the chart to compare dates. Click to clear.',
           style: sans(12, p.muted, height: 1.4),
         ),
         const SizedBox(height: 6),
@@ -1138,13 +1222,13 @@ class _MiniTrend extends StatelessWidget {
         return WebHistoryChart(
           history: points,
           geometry: g,
-          chart: (hover, selection) => _MiniPainter(
+          chart: (hover, range) => _MiniPainter(
             points: points,
             target: target,
             geometry: g,
             palette: p,
             hover: hover,
-            selection: selection,
+            range: range,
           ),
           hoverTip: (day, dismiss) {
             final point = points.firstWhere((point) => point.day == day);
@@ -1178,7 +1262,7 @@ class _MiniPainter extends CustomPainter {
   final AttendanceChartGeometry geometry;
   final WebPalette palette;
   final DateTime? hover;
-  final HistorySelection selection;
+  final HistoryRange? range;
 
   _MiniPainter({
     required this.points,
@@ -1186,7 +1270,7 @@ class _MiniPainter extends CustomPainter {
     required this.geometry,
     required this.palette,
     required this.hover,
-    required this.selection,
+    required this.range,
   });
 
   @override
@@ -1229,7 +1313,7 @@ class _MiniPainter extends CustomPainter {
 
     final highlight = HistoryRangeHighlight(
       history: points,
-      selection: selection,
+      range: range,
       geometry: g,
       palette: p,
     );
@@ -1282,7 +1366,7 @@ class _MiniPainter extends CustomPainter {
   bool shouldRepaint(_MiniPainter old) =>
       old.points != points ||
       old.hover != hover ||
-      old.selection != selection ||
+      old.range != range ||
       old.target != target ||
       old.geometry.plot != geometry.plot ||
       old.palette.dark != palette.dark;

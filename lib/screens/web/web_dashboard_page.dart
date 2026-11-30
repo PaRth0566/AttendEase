@@ -412,25 +412,17 @@ class _WeekSection extends StatelessWidget {
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                if (constraints.maxWidth < 540) {
-                  return WebGrid(
-                    columns: constraints.maxWidth < 300 ? 3 : 4,
-                    gap: 0,
-                    children: [
-                      for (final day in plan.days) _Day(day: day, report: report),
-                    ],
-                  );
-                }
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < plan.days.length; i++) ...[
-                        if (i > 0) const Hairline(vertical: true),
-                        Expanded(child: _Day(day: plan.days[i], report: report)),
-                      ],
-                    ],
-                  ),
+                final compact = constraints.maxWidth < 540;
+                return Table(
+                  key: const ValueKey('web-week-strip'),
+                  defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+                  border: TableBorder(verticalInside: BorderSide(color: p.rule)),
+                  children: [
+                    TableRow(children: [
+                      for (final day in plan.days)
+                        _Day(day: day, report: report, compact: compact),
+                    ]),
+                  ],
                 );
               },
             ),
@@ -451,12 +443,12 @@ class _WeekSection extends StatelessWidget {
 class _Day extends StatelessWidget {
   final WeekSkipDay day;
   final WebReport report;
-  const _Day({required this.day, required this.report});
+  final bool compact;
+  const _Day({required this.day, required this.report, required this.compact});
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final narrow = AppBreakpoints.isWebMobile(context);
     final now = DateTime.now();
     final isToday =
         day.date.year == now.year &&
@@ -493,37 +485,40 @@ class _Day extends StatelessWidget {
     final col = Container(
       color: isToday ? p.sunken : null,
       padding: EdgeInsets.symmetric(
-        vertical: narrow ? 10 : 16,
-        horizontal: narrow ? 4 : 14,
+        vertical: compact ? 10 : 16,
+        horizontal: compact ? 2 : 14,
       ),
       child: Column(
-        crossAxisAlignment: narrow
+        crossAxisAlignment: compact
             ? CrossAxisAlignment.center
             : CrossAxisAlignment.start,
         children: [
-          Text(
-            // A phone column is too narrow for "TODAY"; the shaded cell and
-            // ink weekday already mark it there.
-            isToday && !narrow
-                ? 'TODAY'
-                : DateFormat('EEE').format(day.date).toUpperCase(),
-            style: caps(isToday ? p.ink : p.faint),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              isToday && !compact
+                  ? 'TODAY'
+                  : DateFormat('EEE').format(day.date).toUpperCase(),
+              style: caps(isToday ? p.ink : p.faint),
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             '${day.date.day}',
             style: display(
-              narrow ? 22 : 28,
+              compact ? 20 : 28,
               past ? p.faint : p.ink,
               weight: FontWeight.w600,
               height: 1,
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            narrow ? short : word,
-            textAlign: narrow ? TextAlign.center : TextAlign.start,
-            style: sans(narrow ? 11.5 : 13, color, weight: FontWeight.w600),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              compact ? short : word,
+              style: sans(compact ? 10.5 : 13, color, weight: FontWeight.w600),
+            ),
           ),
         ],
       ),

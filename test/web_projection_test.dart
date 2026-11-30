@@ -1,6 +1,8 @@
 // "Where you'll finish" on the web dashboard: the projection maths, the
 // saved term end, and that the controls drive the third line.
 import 'package:attend_ease/models/subject.dart';
+import 'package:attend_ease/screens/web/web_history_chart.dart';
+import 'package:attend_ease/screens/web/web_home_demo.dart';
 import 'package:attend_ease/screens/web/web_projection.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
@@ -311,7 +313,12 @@ void main() {
         },
         lectures: [
           for (final (i, date) in dates.indexed)
-            WebLecture(date: date, subjectId: 1, time: '9:00 AM', status: i == 1 ? 'A' : 'P'),
+            WebLecture(
+              date: date,
+              subjectId: 1,
+              time: '9:00 AM',
+              status: i == 1 ? 'A' : 'P',
+            ),
         ],
       );
       final projection = Projection.build(
@@ -319,37 +326,49 @@ void main() {
         target: 75,
         end: DateTime(2026, 9, 25),
       )!;
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: Center(child: SizedBox(
-          width: 340,
-          height: 260,
-          child: WebProjectionChart(projection: projection),
-        ))),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 340,
+                height: 260,
+                child: WebProjectionChart(projection: projection),
+              ),
+            ),
+          ),
+        ),
+      );
       final chart = tester.getRect(find.byType(WebProjectionChart));
       // Four days on the x-axis, from the first record to the end date.
       final dayWidth = (chart.width - 42 - 8) / 4;
       return (index) => chart.topLeft + Offset(42.0 + index * dayWidth, 125);
     }
 
-    testWidgets('dragging across history compares both directions by date', (tester) async {
+    testWidgets('one finger scrubs the overall chart one date at a time', (
+      tester,
+    ) async {
       final point = await pumpRangeChart(tester);
-      await tester.dragFrom(point(0), point(1) - point(0));
+      final finger = await tester.startGesture(point(0));
+      await finger.moveTo(point(1));
       await tester.pumpAndSettle();
-      expect(find.text('−50%'), findsOneWidget);
-      expect(find.text('100% → 50%'), findsOneWidget);
+      expect(find.text('Tue 22 Sep'), findsOneWidget);
+      expect(find.text('50.0%'), findsOneWidget);
+      expect(find.text('−50%'), findsNothing);
 
-      await tester.dragFrom(point(2), point(1) - point(2));
+      await finger.moveTo(point(2));
       await tester.pumpAndSettle();
-      expect(find.text('+16.67%'), findsOneWidget);
-      expect(find.text('22 Sep – 23 Sep'), findsOneWidget);
-      await tester.tapAt(point(0));
-      await tester.pumpAndSettle();
+      expect(find.text('Wed 23 Sep'), findsOneWidget);
+      expect(find.text('66.7%'), findsOneWidget);
       expect(find.text('+16.67%'), findsNothing);
+      await finger.up();
+      await tester.pump(const Duration(seconds: 3));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('two phone taps compare historical points in date order', (tester) async {
+    testWidgets('two fingers keep the historical range until the next touch', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 780);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -360,25 +379,90 @@ void main() {
       expect(find.text('+16.67%'), findsNothing);
       await tester.tapAt(point(1));
       await tester.pumpAndSettle();
+      expect(find.text('Tue 22 Sep'), findsOneWidget);
+      expect(find.text('+16.67%'), findsNothing);
+
+      final first = await tester.startGesture(point(2));
+      final second = await tester.startGesture(point(1));
+      await tester.pump();
       expect(find.text('+16.67%'), findsOneWidget);
       expect(find.text('50% → 66.7%'), findsOneWidget);
       expect(find.text('22 Sep – 23 Sep'), findsOneWidget);
 
-      await tester.tapAt(point(0));
-      await tester.pumpAndSettle();
+      await first.moveTo(point(0));
+      await tester.pump();
       expect(find.text('+16.67%'), findsNothing);
-      await tester.tapAt(point(1));
-      await tester.pumpAndSettle();
+      expect(find.text('−50%'), findsOneWidget);
+      expect(find.text('100% → 50%'), findsOneWidget);
+
+      await first.up();
+      await tester.pump();
+      expect(find.text('−50%'), findsOneWidget);
+      await second.up();
+      await tester.pump(const Duration(seconds: 3));
       expect(find.text('−50%'), findsOneWidget);
 
-      await tester.tapAt(point(1));
-      await tester.pumpAndSettle();
+      final single = await tester.startGesture(point(4));
+      await tester.pump();
       expect(find.text('−50%'), findsNothing);
-      await tester.tapAt(point(4));
+      await single.up();
       await tester.pumpAndSettle();
       expect(find.textContaining('projected'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('landing preview uses the same touch gestures', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Center(
+                child: SizedBox(width: 440, child: WebHomeInsights()),
+              ),
+            ),
+          ),
+        ),
+      );
+      final finder = find.byType(WebHistoryChart);
+      final chart = tester.widget<WebHistoryChart>(finder);
+      final origin = tester.getTopLeft(finder);
+      final firstDay = chart.history.first.day;
+      final lastDay = chart.history.last.day;
+      Offset position(DateTime day) =>
+          origin + Offset(chart.geometry.x(day), 90);
+      final format = DateFormat('d MMM');
+      final range = find.text(
+        '${format.format(firstDay)} – ${format.format(lastDay)}',
+      );
+
+      await tester.dragFrom(
+        position(firstDay),
+        position(lastDay) - position(firstDay),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(DateFormat('EEE d MMM').format(lastDay)),
+        findsOneWidget,
+      );
+      expect(range, findsNothing);
+
+      final first = await tester.startGesture(position(firstDay));
+      final second = await tester.startGesture(position(lastDay));
+      await tester.pump();
+      expect(range, findsOneWidget);
+      await second.up();
+      await first.up();
+      await tester.pump();
+      expect(range, findsOneWidget);
+
+      final scrollable = find.byType(Scrollable).first;
+      final scrollPosition = tester.state<ScrollableState>(scrollable).position;
+      await tester.dragFrom(position(firstDay), const Offset(0, -80));
+      await tester.pumpAndSettle();
+      expect(scrollPosition.pixels, greaterThan(0));
+      expect(range, findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

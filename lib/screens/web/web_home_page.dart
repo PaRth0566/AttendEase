@@ -1,22 +1,14 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../theme/app_breakpoints.dart';
+import 'web_account_navigation.dart';
 import 'web_home_demo.dart';
 import 'web_links.dart';
 import 'web_platform.dart';
 import 'web_share.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
-
-bool webSignedIn() {
-  try {
-    return FirebaseAuth.instance.currentUser != null;
-  } catch (_) {
-    return false;
-  }
-}
 
 class WebHomePage extends StatelessWidget {
   const WebHomePage({super.key});
@@ -25,7 +17,6 @@ class WebHomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final gutter = AppBreakpoints.webGutter(context);
-    final signedIn = webSignedIn();
     return Scaffold(
       backgroundColor: p.paper,
       appBar: PreferredSize(
@@ -49,15 +40,7 @@ class WebHomePage extends StatelessWidget {
                             child: Text('FAQ', style: sans(14, p.muted)),
                           ),
                         const WebThemeToggle(),
-                        TextButton(
-                          onPressed: () => context.go(
-                            signedIn ? '/app/dashboard' : '/login',
-                          ),
-                          child: Text(
-                            signedIn ? 'My account' : 'Log in',
-                            style: sans(14, p.ink, weight: FontWeight.w600),
-                          ),
-                        ),
+                        const WebAccountButton(),
                       ],
                     ),
                   ),

@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:attend_ease/models/subject.dart';
 import 'package:attend_ease/router/web_routes.dart';
+import 'package:attend_ease/screens/web/web_account_navigation.dart';
+import 'package:attend_ease/screens/web/web_app_shell.dart' show WebPageScaffold;
 import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_day_planner.dart';
@@ -13,6 +15,7 @@ import 'package:attend_ease/screens/web/web_faq_page.dart';
 import 'package:attend_ease/screens/web/web_home_page.dart';
 import 'package:attend_ease/screens/web/web_links.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
+import 'package:attend_ease/screens/web/web_projection.dart' show WebProjectionChart;
 import 'package:attend_ease/screens/web/web_pull_to_refresh.dart';
 import 'package:attend_ease/screens/web/web_share.dart';
 import 'package:attend_ease/screens/web/web_terms_page.dart';
@@ -21,6 +24,7 @@ import 'package:attend_ease/screens/web/web_ui.dart'
     show WebThemeToggle, WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
+import 'package:attend_ease/services/auth_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/theme_provider.dart';
 import 'package:attend_ease/widgets/theme_crossfade.dart';
@@ -141,6 +145,23 @@ void main() {
     await WebReportStore.instance.clear();
   });
 
+  test('web startup restores the account route or the local website', () async {
+    String? accountRoute(String path, {required bool signedIn}) =>
+        WebRoutes.accountRedirect(path, signedIn: signedIn);
+
+    expect(accountRoute('/', signedIn: false), WebRoutes.home);
+    expect(accountRoute('/', signedIn: true), WebRoutes.accountDashboard);
+    expect(accountRoute('/login', signedIn: false), isNull);
+    expect(accountRoute('/login', signedIn: true), WebRoutes.accountDashboard);
+
+    await WebReportStore.instance.save(sampleReport());
+    expect(accountRoute('/', signedIn: true), WebRoutes.accountDashboard);
+    expect(accountRoute('/', signedIn: false), WebRoutes.dashboard);
+    expect(accountRoute('/app/profile', signedIn: false), WebRoutes.dashboard);
+    expect(accountRoute('/setup', signedIn: false), WebRoutes.dashboard);
+    expect(WebRoutes.webRedirect('/web'), WebRoutes.dashboard);
+  });
+
   test('WhatsApp uses the public links and the right device endpoint', () {
     for (final platform in TargetPlatform.values) {
       final url = attendEaseWhatsAppLink(platform);
@@ -217,21 +238,42 @@ void main() {
           final origin = tester.getCenter(toggle) - tester.getTopLeft(reveal);
           final path = clip.getClip(size);
           expect(path.contains(origin), isFalse);
-          expect(path.contains(origin - const Offset(32, 0)), isTrue);
+          expect(path.contains(origin - const Offset(18, 0)), isFalse);
           expect(path.contains(const Offset(12, 12)), isTrue);
           expect(path.contains(Offset(12, size.height - 12)), isTrue);
           expect(find.byIcon(incoming), findsOneWidget);
           expect(find.byIcon(outgoing), findsOneWidget);
           await tester.pump(const Duration(milliseconds: 200));
+          expect(find.byIcon(incoming), findsOneWidget);
+          expect(find.byIcon(outgoing), findsOneWidget);
           expect(
             clip.getClip(size).contains(origin - const Offset(90, 0)),
             isFalse,
           );
+          if (next == ThemeMode.light) {
+            await tester.pump(const Duration(milliseconds: 430));
+            expect(reveal, findsOneWidget);
+            await tester.pump(const Duration(milliseconds: 90));
+            expect(reveal, findsNothing);
+          }
         }
         await tester.pumpAndSettle();
         expect(reveal, findsNothing);
         expect(find.byIcon(incoming), findsOneWidget);
         expect(find.byIcon(outgoing), findsNothing);
+      }
+      if (!reduceMotion) {
+        await tester.tap(toggle);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(reveal, findsOneWidget);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        expect(reveal, findsNothing);
+        expect(themeProvider.themeMode, ThemeMode.dark);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(themeProvider.themeMode, ThemeMode.light);
       }
       expect(tester.takeException(), isNull);
     });
@@ -513,15 +555,27 @@ void main() {
       Size size = const Size(1440, 1000),
       ThemeMode mode = ThemeMode.light,
       RefreshCallback? onRefresh,
+      double bottomInset = 0,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
+      tester.view.padding = FakeViewPadding(bottom: bottomInset);
       addTearDown(tester.view.reset);
       // Mirrors how AppRouter mounts the web routes, without pulling in the
       // mobile app (and its Firebase/Play plugins) through app_router.dart.
       router = GoRouter(
         initialLocation: location,
-        routes: WebRoutes.routes,
+        routes: [
+          ...WebRoutes.routes,
+          GoRoute(
+            path: '/login',
+            builder: (_, _) => Scaffold(appBar: AppBar(actions: const [WebsiteButton()])),
+          ),
+          GoRoute(
+            path: WebRoutes.accountDashboard,
+            builder: (_, _) => Scaffold(appBar: AppBar(actions: const [WebsiteButton()])),
+          ),
+        ],
         redirect: (context, state) =>
             WebRoutes.webRedirect(state.matchedLocation),
       );
@@ -546,6 +600,48 @@ void main() {
       expect(find.byType(WebHomePage), findsOneWidget);
       await pumpAt(tester, '/web/upload');
       expect(find.byType(WebHomePage), findsOneWidget);
+    });
+
+    testWidgets('the report header opens login and can return to the saved report', (
+      tester,
+    ) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, WebRoutes.dashboard, size: const Size(320, 700));
+
+      await tester.tap(find.widgetWithText(TextButton, 'Log in'));
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/login');
+
+      await tester.tap(find.widgetWithText(TextButton, 'Back to website'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+      expect(WebReportStore.instance.hasReport, isTrue);
+    });
+
+    testWidgets('the account switch opens the website with or without a report', (
+      tester,
+    ) async {
+      await pumpAt(tester, WebRoutes.accountDashboard);
+      final switchButton = find.widgetWithText(TextButton, 'Back to website');
+      await tester.tap(switchButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(WebHomePage), findsOneWidget);
+
+      final store = WebReportStore.instance;
+      await store.save(sampleReport());
+      await store.setOverallTarget(83);
+      router.go(WebRoutes.accountDashboard);
+      await tester.pumpAndSettle();
+      await tester.tap(switchButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+
+      final prefs = await SharedPreferences.getInstance();
+      await AuthService.clearAccountPreferences(prefs, preserveBrowserPreferences: true);
+      await prefs.reload();
+      await store.load();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('83% overall target'), findsOneWidget);
     });
 
     testWidgets('pulling down refreshes every phone web page', (tester) async {
@@ -682,14 +778,36 @@ void main() {
 
     testWidgets('phone: bottom tabs switch screens', (tester) async {
       await WebReportStore.instance.save(sampleReport());
-      await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
-      expect(find.byType(BackdropFilter), findsOneWidget);
+      const size = Size(390, 844);
+      await pumpAt(tester, '/web/dashboard', size: size, bottomInset: 24);
+      final dock = find.byKey(const ValueKey('web-phone-nav-dock'));
+      final bounds = tester.getRect(dock);
+      expect(bounds.center.dx, closeTo(size.width / 2, 1));
+      expect(bounds.bottom, lessThanOrEqualTo(size.height - 24));
+      expect(
+        tester.getRect(find.byType(WebPageScaffold)).bottom,
+        lessThan(bounds.top),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(WebCalendarPage), findsOneWidget);
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
       expect(find.byType(WebProfilePage), findsOneWidget);
+    });
+
+    testWidgets('phone: seven planner days fit in one row at 320 px', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/dashboard', size: const Size(320, 700));
+      final strip = find.byKey(const ValueKey('web-week-strip'));
+      final row = tester.widget<Table>(strip).children.single.children;
+      expect(row, hasLength(7));
+      final cells = row.map((cell) => tester.getRect(find.byWidget(cell))).toList();
+      expect(cells.map((cell) => cell.top).toSet(), hasLength(1));
+      expect(cells.first.left, closeTo(tester.getRect(strip).left, 0.5));
+      expect(cells.last.right, closeTo(tester.getRect(strip).right, 0.5));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('phone: horizontal swipes follow the order of the tabs', (tester) async {
@@ -827,11 +945,11 @@ void main() {
     testWidgets('phone: top bar hides while scrolling down', (tester) async {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
-      double barTop() => tester
-          .getTopLeft(find.byType(AnimatedSlide))
-          .dy;
-      Offset slide() =>
-          tester.widget<AnimatedSlide>(find.byType(AnimatedSlide)).offset;
+      final topBarSlide = find.ancestor(
+        of: find.byType(WebThemeToggle),
+        matching: find.byType(AnimatedSlide),
+      );
+      Offset slide() => tester.widget<AnimatedSlide>(topBarSlide).offset;
       expect(slide(), Offset.zero);
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -400));
       await tester.pumpAndSettle();
@@ -839,7 +957,7 @@ void main() {
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, 120));
       await tester.pumpAndSettle();
       expect(slide(), Offset.zero);
-      expect(barTop(), 0);
+      expect(tester.getTopLeft(topBarSlide).dy, 0);
     });
 
     testWidgets('a future day offers a simulation that reaches the dashboard', (
@@ -920,12 +1038,33 @@ void main() {
           final grid = tester.getRect(
             find.byKey(const ValueKey('home-attendance-grid-preview')),
           );
+          final heatmap = find.byKey(const ValueKey('term-attendance-grid'));
+          final paintedGrid = tester.getRect(heatmap);
+          final inset = size.width < 768 ? 15.0 : 20.0;
+          final givenWidth = (grid.width - inset * 2).clamp(0.0, 533.0);
+          expect(paintedGrid.width, closeTo(givenWidth, 8));
+          expect(paintedGrid.center.dx, closeTo(grid.center.dx, 0.5));
+          final cellWidth = (paintedGrid.width - 32 - 7 * 3) / 8;
+          final cellHeight = (paintedGrid.height - 18 - 4 * 3) / 5;
+          expect(cellWidth, closeTo(cellHeight, 0.01));
           if (size.width == 1440) {
             expect(forecast.top, grid.top);
             expect(forecast.bottom, grid.bottom);
+            final chart = tester.getRect(find.byType(WebProjectionChart));
+            expect(forecast.bottom - chart.bottom, closeTo(20, 1));
+            expect(chart.height, greaterThan(206));
             expect(grid.left, greaterThan(forecast.right));
+            expect(grid.bottom - paintedGrid.bottom, lessThan(40));
           } else {
             expect(grid.top, greaterThan(forecast.bottom));
+          }
+          if (size.width == 320 && mode == ThemeMode.light) {
+            await tester.ensureVisible(heatmap);
+            await tester.pumpAndSettle();
+            await tester.tapAt(tester.getTopLeft(heatmap) + const Offset(44, 31));
+            await tester.pumpAndSettle();
+            expect(find.text('Monday 2 Feb'), findsOneWidget);
+            expect(find.text('Attended 3 of 3 lectures'), findsOneWidget);
           }
           expect(tester.takeException(), isNull);
         });
@@ -934,6 +1073,7 @@ void main() {
           await WebReportStore.instance.save(sampleReport());
           await pumpAt(tester, '/web/dashboard', size: size, mode: mode);
           expect(find.byType(WebDashboardPage), findsOneWidget);
+          expect(find.widgetWithText(TextButton, 'Log in'), findsOneWidget);
           expect(shareButton, findsOneWidget);
           if (size.width == 320) {
             expectShareBeside(tester, find.text('Attendance overview'));

@@ -612,8 +612,8 @@ class _WebProjectionState extends State<WebProjection> {
         if (pr.history.length > 1)
           Text(
             webNarrow(context)
-                ? 'Tap two points on the So far line to compare dates.'
-                : 'Drag across the So far line to compare dates. Tap to clear.',
+                ? 'Hold two fingers on So far to compare dates. Tap the chart to clear.'
+                : 'Drag across So far to compare dates. Click to clear.',
             style: sans(12, p.muted, height: 1.4),
           ),
         const SizedBox(height: 8),
@@ -1070,13 +1070,13 @@ class WebProjectionChart extends StatelessWidget {
           projectedDays: pr.lines.first.points
               .skip(1)
               .map((point) => point.day),
-          chart: (hover, selection) => _ProjectionPainter(
+          chart: (hover, range) => _ProjectionPainter(
             projection: pr,
             geometry: g,
             colors: colors,
             palette: p,
             hover: hover,
-            selection: selection,
+            range: range,
             endLabels: size.width >= 560,
           ),
           hoverTip: (hover, dismiss) {
@@ -1151,7 +1151,7 @@ class _ProjectionPainter extends CustomPainter {
   final List<Color> colors;
   final WebPalette palette;
   final DateTime? hover;
-  final HistorySelection selection;
+  final HistoryRange? range;
   final bool endLabels;
 
   _ProjectionPainter({
@@ -1160,7 +1160,7 @@ class _ProjectionPainter extends CustomPainter {
     required this.colors,
     required this.palette,
     required this.hover,
-    required this.selection,
+    required this.range,
     required this.endLabels,
   });
 
@@ -1279,7 +1279,7 @@ class _ProjectionPainter extends CustomPainter {
     );
     final highlight = HistoryRangeHighlight(
       history: pr.history,
-      selection: selection,
+      range: range,
       geometry: g,
       palette: p,
     );
@@ -1378,7 +1378,7 @@ class _ProjectionPainter extends CustomPainter {
   bool shouldRepaint(_ProjectionPainter old) =>
       old.projection != projection ||
       old.hover != hover ||
-      old.selection != selection ||
+      old.range != range ||
       old.palette.dark != palette.dark ||
       old.geometry.plot != geometry.plot ||
       old.endLabels != endLabels;
