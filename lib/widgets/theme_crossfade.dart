@@ -104,7 +104,7 @@ abstract class ThemeCrossfadeController {
 }
 
 class _ThemeCrossfadeState extends State<ThemeCrossfade>
-    with SingleTickerProviderStateMixin
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver
     implements ThemeCrossfadeController {
   /// Wraps the live child so [RenderRepaintBoundary.toImage] has an isolated
   /// layer to photograph.
@@ -125,13 +125,39 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _snapshot?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.radialReveal) return;
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        if (_revealStart != null) {
+          _controller.reset();
+          _disposeSnapshot();
+        }
+      case AppLifecycleState.resumed:
+        // Mobile browsers can discard the canvas frame while in the background.
+        // Repaint the live view on return even if the UI itself did not change.
+        final boundary = _boundaryKey.currentContext?.findRenderObject();
+        if (boundary is RenderRepaintBoundary && boundary.attached) {
+          boundary.markNeedsPaint();
+          WidgetsBinding.instance.scheduleForcedFrame();
+        }
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   @override
@@ -223,10 +249,19 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
               trigger.size.center(Offset.zero),
               ancestor: boundary,
             ),
-            radius: trigger.size.shortestSide / 2,
+            radius: trigger.size.center(Offset.zero).distance + 1,
           )
         : (center: boundary.size.center(Offset.zero), radius: 22.0);
-    final pixelRatio = math.min(MediaQuery.devicePixelRatioOf(context), 1.5);
+    // A screen-sized snapshot only needs enough pixels for the outgoing frame.
+    // Cap the raster area on high-DPI desktop and mobile displays.
+    final size = boundary.size;
+    final pixelRatio = math.min(
+      MediaQuery.devicePixelRatioOf(context),
+      math.min(1.25, math.sqrt(1800000 / (size.width * size.height))),
+    );
+    final duration = Theme.of(context).brightness == Brightness.dark
+        ? const Duration(milliseconds: 750)
+        : const Duration(milliseconds: 1100);
     final ui.Image image;
     try {
       image = boundary.toImageSync(pixelRatio: pixelRatio);
@@ -243,13 +278,16 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     try {
       applyThemeChange();
       onMidpoint?.call();
-      await _controller
-          .animateTo(1, duration: const Duration(milliseconds: 560))
-          .orCancel;
+      // Paint the new palette and start the live icon transition before the
+      // reveal starts travelling. The toggle is visible from the first frame.
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && identical(_snapshot, image)) {
+        await _controller.animateTo(1, duration: duration).orCancel;
+      }
     } on TickerCanceled {
       // The screen was removed while the animation was running.
     } finally {
-      if (mounted) {
+      if (mounted && identical(_snapshot, image)) {
         _disposeSnapshot();
         _controller.reset();
       }
@@ -341,8 +379,6 @@ class _ThemeRevealClipper extends CustomClipper<Path> {
   _ThemeRevealClipper(this.origin, this.buttonRadius, this.animation)
     : super(reclip: animation);
 
-  static const _buttonPhase = 0.14;
-  static const _spread = Cubic(0.44, 0, 0.2, 1);
   final Offset origin;
   final double buttonRadius;
   final Animation<double> animation;
@@ -356,17 +392,11 @@ class _ThemeRevealClipper extends CustomClipper<Path> {
           math.max(origin.dy.abs(), (size.height - origin.dy).abs()),
         ).distance;
     final startRadius = math.min(buttonRadius, endRadius);
-    final value = animation.value;
-    // Start within the control even when the far corner is very far away.
-    final radius = value <= _buttonPhase
-        ? 3 +
-              (startRadius - 3) *
-                  Curves.easeOutCubic.transform(value / _buttonPhase)
-        : ui.lerpDouble(
-            startRadius,
-            endRadius,
-            _spread.transform((value - _buttonPhase) / (1 - _buttonPhase)),
-          )!;
+    final radius = ui.lerpDouble(
+      startRadius,
+      endRadius,
+      Curves.easeInOutSine.transform(animation.value),
+    )!;
     return Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)

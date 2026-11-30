@@ -4,6 +4,7 @@
   const key = 'flutter.themeMode';
   let mode = 'system';
   let switching = false;
+  let activeTransition;
 
   function savedMode() {
     try {
@@ -56,14 +57,15 @@
       Math.max(Math.abs(y), Math.abs(window.innerHeight - y))
     ) + 1;
     root.style.setProperty('--theme-origin', `${x}px ${y}px`);
-    root.style.setProperty('--theme-button-radius', `${Math.min(button.width, button.height) / 2}px`);
+    root.style.setProperty('--theme-button-radius', `${Math.hypot(button.width, button.height) / 2 + 1}px`);
     root.style.setProperty('--theme-radius', `${radius}px`);
+    root.style.setProperty('--theme-duration', next === 'light' ? '750ms' : '1100ms');
     root.classList.add('is-theme-revealing');
 
     try {
-      const transition = document.startViewTransition(() => select(next));
-      transition.ready.catch(() => {});
-      await transition.finished;
+      activeTransition = document.startViewTransition(() => select(next));
+      activeTransition.ready.catch(() => {});
+      await activeTransition.finished;
     } catch {
       if (mode !== next) select(next);
     } finally {
@@ -71,6 +73,8 @@
       root.style.removeProperty('--theme-origin');
       root.style.removeProperty('--theme-button-radius');
       root.style.removeProperty('--theme-radius');
+      root.style.removeProperty('--theme-duration');
+      activeTransition = undefined;
       switching = false;
     }
   }
@@ -83,6 +87,9 @@
   });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) restore();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) activeTransition?.skipTransition?.();
   });
   document.addEventListener('DOMContentLoaded', () => {
     const button = document.querySelector('[data-toggle-theme]');
