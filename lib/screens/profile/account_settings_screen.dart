@@ -1,11 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/auth_service.dart';
+import '../../router/web_routes.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
@@ -462,7 +464,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       await _authService.signOut();
 
       if (mounted) {
-        context.go('/login');
+        context.go(kIsWeb ? WebRoutes.start : '/login');
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => _isLoading = false);

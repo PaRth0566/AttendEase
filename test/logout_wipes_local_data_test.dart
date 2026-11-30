@@ -24,7 +24,9 @@
 // try/catch there is deliberate and logs.
 import 'dart:io';
 
+import 'package:attend_ease/services/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The body of `AuthService.signOut()`, from its signature to the router-cache
 /// invalidation that closes it, **with line comments stripped**.
@@ -98,7 +100,7 @@ void main() {
 
     expect(
       code,
-      contains('prefs.clear()'),
+      contains('clearAccountPreferences(prefs)'),
       reason:
           'SharedPreferences still holds the previous account\'s setup '
           'flags and target percentage',
@@ -129,4 +131,29 @@ void main() {
           'pages until VACUUM rewrites it',
     );
   });
+
+  test(
+    'web sign-out preserves site preferences and clears account preferences',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'web_report_v1': 'uploaded report',
+        'themeMode': 'dark',
+        'web_android_prompt_dismissed_at': 1,
+        'full_name': 'Account name',
+        'is_setup_complete': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await AuthService.clearAccountPreferences(
+        prefs,
+        preserveBrowserPreferences: true,
+      );
+      await prefs.reload();
+
+      expect(prefs.getString('web_report_v1'), 'uploaded report');
+      expect(prefs.getString('themeMode'), 'dark');
+      expect(prefs.getInt('web_android_prompt_dismissed_at'), 1);
+      expect(prefs.containsKey('full_name'), isFalse);
+      expect(prefs.containsKey('is_setup_complete'), isFalse);
+    },
+  );
 }

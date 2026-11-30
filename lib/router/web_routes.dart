@@ -10,10 +10,7 @@ import '../screens/web/web_terms_page.dart';
 import '../screens/web/web_timetable_page.dart';
 import '../services/web_report_store.dart';
 
-/// The browser experience's routes, kept apart from the mobile app's so the
-/// web flow (localStorage only, no Firebase) can be reasoned about — and
-/// tested — on its own. [AppRouter] mounts these and delegates to
-/// [webRedirect] for anything under `/web`.
+/// Routes for the browser's local report workspace and its account entry point.
 class WebRoutes {
   WebRoutes._();
 
@@ -21,6 +18,7 @@ class WebRoutes {
   static const dashboard = '/web/dashboard';
   static const terms = '/web/terms';
   static const faq = '/web/faq';
+  static const accountDashboard = '/app/dashboard';
 
   static const _gated = {
     '/web/dashboard',
@@ -32,6 +30,19 @@ class WebRoutes {
   /// The start page: straight into the dashboard for a returning visitor.
   static String get start =>
       WebReportStore.instance.hasReport ? dashboard : home;
+
+  /// The site root opens the signed-in workspace for a returning account.
+  /// Explicit `/web` URLs always open the local report experience.
+  static String? accountRedirect(String location, {required bool signedIn}) {
+    if (location == '/') return signedIn ? accountDashboard : start;
+    if (isAuthLocation(location)) return signedIn ? accountDashboard : null;
+    return signedIn ? null : start;
+  }
+
+  static bool isAuthLocation(String location) =>
+      location == '/login' ||
+      location == '/signup' ||
+      location == '/forgot-password';
 
   /// Where a browser visitor belongs, decided purely by whether a report is
   /// saved locally — the web flow has no account. Null means "stay".

@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/db_helper.dart'; // Ensure this path matches your project!
 import 'attendance_preferences_service.dart';
+import 'web_report_store.dart';
 import '../utils/db_utils.dart';
 
 /// Thrown inside the backup transaction to abort it when the cloud copy is
@@ -176,6 +177,8 @@ class CloudSyncService {
           .doc(user.uid)
           .get();
 
+      if (_auth.currentUser?.uid != user.uid) return false;
+
       // If no document exists, they are a brand new user
       if (!docSnapshot.exists || docSnapshot.data() == null) {
         debugPrint('☁️ [Sync] Restore skipped: No cloud document found.');
@@ -215,7 +218,10 @@ class CloudSyncService {
           if (value == null) continue;
 
           // Skip protected keys — handled separately below
-          if (skipKeys.contains(key)) continue;
+          if (skipKeys.contains(key) ||
+              (kIsWeb && WebReportStore.browserPreferenceKeys.contains(key))) {
+            continue;
+          }
 
           if (value is String) {
             await prefs.setString(key, value);

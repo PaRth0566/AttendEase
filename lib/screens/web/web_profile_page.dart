@@ -6,7 +6,6 @@ import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'web_app_shell.dart';
-import 'web_home_page.dart' show webSignedIn;
 import 'web_links.dart';
 import 'web_share.dart';
 import 'web_ui.dart';
@@ -530,14 +529,7 @@ class _Links extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final signedIn = webSignedIn();
     final links = [
-      _ProfileActionRow(
-        title: signedIn ? 'My account' : 'Log in',
-        description: 'Open your AttendEase account.',
-        icon: const Icon(Icons.person_outline_rounded),
-        onTap: () => context.go(signedIn ? '/app/dashboard' : '/login'),
-      ),
       _ProfileActionRow(
         title: 'Android app',
         description: 'Track your attendance daily with the app.',

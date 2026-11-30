@@ -161,7 +161,7 @@ class WebReport {
   /// means every count here is short of the portal's.
   final int skippedRows;
 
-  const WebReport({
+  WebReport({
     required this.studentName,
     required this.program,
     required this.semester,
@@ -173,15 +173,24 @@ class WebReport {
     required this.uploadedAt,
     required this.source,
     required this.overallTarget,
-    required this.subjects,
-    required this.lectures,
-    required this.fixedStats,
+    required List<Subject> subjects,
+    required List<WebLecture> lectures,
+    required Map<int, Map<String, int>> fixedStats,
     this.termEnd = '',
-    this.customTimetable = const {},
+    Map<int, List<TimetableSlot>> customTimetable = const {},
     this.skippedRows = 0,
-  });
+  }) : subjects = List.unmodifiable(subjects),
+       lectures = List.unmodifiable(lectures),
+       fixedStats = Map.unmodifiable({
+         for (final entry in fixedStats.entries)
+           entry.key: Map<String, int>.unmodifiable(entry.value),
+       }),
+       customTimetable = Map.unmodifiable({
+         for (final entry in customTimetable.entries)
+           entry.key: List<TimetableSlot>.unmodifiable(entry.value),
+       });
 
-  DateTime? get termEndDay => DateTime.tryParse(termEnd);
+  late final DateTime? termEndDay = DateTime.tryParse(termEnd);
 
   bool get isJunior => collegeType == 'junior';
 
@@ -202,7 +211,9 @@ class WebReport {
   int get simulatedCount => lectures.where((l) => l.simulated).length;
 
   /// The last day the report itself covers. Days after it can be simulated.
-  DateTime? get lastRecordedDay {
+  late final DateTime? lastRecordedDay = _findLastRecordedDay();
+
+  DateTime? _findLastRecordedDay() {
     DateTime? last;
     for (final l in lectures) {
       if (l.simulated) continue;
@@ -263,7 +274,9 @@ class WebReport {
       hasCustomTimetable ? customTimetable : inferredSlots;
 
   /// The timetable the parser reconstructs from the report's own lectures.
-  Map<int, List<TimetableSlot>> get inferredSlots {
+  late final Map<int, List<TimetableSlot>> inferredSlots = _inferSlots();
+
+  Map<int, List<TimetableSlot>> _inferSlots() {
     final weekly = LocalPdfParser.inferWeeklySlots([
       for (final l in lectures)
         if (!l.simulated)
@@ -275,13 +288,13 @@ class WebReport {
           },
     ]);
     final idByName = {for (final s in subjects) s.name: s.id!};
-    return {
+    return Map.unmodifiable({
       for (final e in weekly.entries)
-        e.key: [
+        e.key: List<TimetableSlot>.unmodifiable([
           for (final s in e.value)
             if (idByName[s.subject] case final id?) TimetableSlot(id, s.time),
-        ],
-    };
+        ]),
+    });
   }
 
   /// Unmarked placeholders for [day] from [weekly]. A subject held twice that
@@ -312,14 +325,19 @@ class WebReport {
   }
 
   String subjectName(int id) =>
-      subjects.firstWhere((s) => s.id == id, orElse: () => _unknown).name;
+      _subjectNames[id] ?? 'Unknown';
 
-  static final _unknown = Subject(name: 'Unknown', requiredPercent: 0, semester: 1);
+  late final Map<int, String> _subjectNames = {
+    for (final s in subjects.reversed)
+      if (s.id case final id?) id: s.name,
+  };
 
   /// subjectId -> {attended, total}. Derived from [lectures] when present so a
   /// calendar edit flows straight into the dashboard; only `P` and `A` count,
   /// matching the mobile app.
-  Map<int, Map<String, int>> get stats {
+  late final Map<int, Map<String, int>> stats = _calculateStats();
+
+  Map<int, Map<String, int>> _calculateStats() {
     if (!hasDailyRecords) return fixedStats;
     final out = {
       for (final s in subjects) s.id!: {'attended': 0, 'total': 0},
@@ -330,17 +348,28 @@ class WebReport {
       s['total'] = s['total']! + 1;
       if (l.status == 'P') s['attended'] = s['attended']! + 1;
     }
-    return out;
+    return Map.unmodifiable({
+      for (final entry in out.entries)
+        entry.key: Map<String, int>.unmodifiable(entry.value),
+    });
   }
 
   /// subjectId -> records in the `{date, status}` shape `calculation_utils`
   /// consumes.
-  Map<int, List<Map<String, dynamic>>> get history {
+  late final Map<int, List<Map<String, dynamic>>> history = _indexHistory();
+
+  Map<int, List<Map<String, dynamic>>> _indexHistory() {
     final out = <int, List<Map<String, dynamic>>>{};
     for (final l in lectures) {
-      (out[l.subjectId] ??= []).add({'date': l.date, 'status': l.status});
+      (out[l.subjectId] ??= []).add(Map.unmodifiable({
+        'date': l.date,
+        'status': l.status,
+      }));
     }
-    return out;
+    return Map.unmodifiable({
+      for (final entry in out.entries)
+        entry.key: List<Map<String, dynamic>>.unmodifiable(entry.value),
+    });
   }
 
   WebReport copyWith({
@@ -447,6 +476,12 @@ class WebReportStore extends ChangeNotifier {
   static final WebReportStore instance = WebReportStore._();
 
   static const _storageKey = 'web_report_v1';
+
+  static const browserPreferenceKeys = {
+    _storageKey,
+    'themeMode',
+    'web_android_prompt_dismissed_at',
+  };
 
   WebReport? _report;
   bool _loaded = false;

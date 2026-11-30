@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
-import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
@@ -94,7 +93,11 @@ class _SignupScreenState extends State<SignupScreen> {
                 ),
                 onPressed: () {
                   context.pop(); // Close dialog
-                  context.go(kIsWeb ? WebRoutes.start : '/setup');
+                  if (kIsWeb) {
+                    Router.neglect(context, () => context.go('/setup'));
+                  } else {
+                    context.go('/setup');
+                  }
                 },
                 child: const Text('I Understand'),
               ),

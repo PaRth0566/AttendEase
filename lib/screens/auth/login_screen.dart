@@ -18,6 +18,7 @@ import '../../utils/db_utils.dart';
 import '../../widgets/terms_notice.dart';
 import 'package:go_router/go_router.dart';
 import '../../widgets/app_tooltip.dart';
+import '../web/web_account_navigation.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
 /// spinner to the button the user actually pressed, and to disable the other
@@ -121,16 +122,6 @@ class _LoginScreenState extends State<LoginScreen> {
               .delete();
           await user.delete();
           await _authService.signOut();
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.clear();
-
-          if (!kIsWeb) {
-            final db = await DBHelper.instance.database;
-            await db.delete('attendance_records');
-            await db.delete('timetable');
-            await db.delete('subjects');
-          }
         } catch (_) {}
 
         if (!mounted) return;
@@ -139,7 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'Guest session expired (>30 days). Your local data was deleted.',
+                'Guest session expired (>30 days). Your guest app data was deleted.',
               ),
               duration: Duration(seconds: 4),
             ),
@@ -151,8 +142,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (kIsWeb) {
       if (!mounted) return;
-      setState(() => _loadingAction = null);
-      context.go(WebRoutes.start);
+      Router.neglect(context, () => context.go(WebRoutes.accountDashboard));
       return;
     }
 
@@ -458,6 +448,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: kIsWeb
+          ? AppBar(actions: [WebsiteButton(enabled: !_isLoading)])
+          : null,
       body: SafeArea(
         child: Stack(
           children: [

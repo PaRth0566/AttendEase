@@ -27,7 +27,9 @@ import '../screens/report/subject_detail_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
 import '../models/subject.dart';
 import '../database/db_helper.dart';
+import '../services/auth_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/web_account_session.dart';
 import 'web_routes.dart';
 
 class AppRouter {
@@ -54,11 +56,43 @@ class AppRouter {
   /// the router can skip the lookup entirely and let /app/* through.
   static void markSetupComplete() => _hasDataCache = true;
 
-  static String get _webStart => WebRoutes.start;
+  /// An account can sign out in another tab while this one is still open.
+  static Future<void> watchWebSession() async {
+    final auth = await WebAccountSession.ready;
+    if (auth == null) return;
+    var uid = auth.currentUser?.uid;
+    auth.authStateChanges().listen((user) {
+      if (user?.uid == uid) return;
+      final hadSession = uid != null;
+      uid = user?.uid;
+      invalidateDataCache();
+      if (!hadSession || AuthService.isSigningOut) return;
+
+      final path = router.routeInformationProvider.value.uri.path;
+      if (path.startsWith('/app/') ||
+          path == '/setup' ||
+          path.startsWith('/setup/')) {
+        router.go(WebRoutes.start);
+      }
+    });
+  }
+
+  static Future<bool> _hasSetupData() async {
+    if (_hasDataCache != null) return _hasDataCache!;
+    try {
+      final db = await DBHelper.instance.database;
+      final subjects = await db.query('subjects', limit: 1);
+      return _hasDataCache =
+          subjects.isNotEmpty ||
+          await CloudSyncService().restoreDataFromCloud();
+    } catch (_) {
+      return _hasDataCache = false;
+    }
+  }
 
   static final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: kIsWeb ? _webStart : '/',
+    initialLocation: '/',
     // Never strand the user on go_router's Page Not Found screen.
     //
     // The case this exists for: a PDF opened from another app arrives as an
@@ -72,10 +106,9 @@ class AppRouter {
     // and the PDF is delivered separately over the incoming_pdf channel.
     onException: (context, state, router) {
       debugPrint('Unroutable location ignored: ${state.uri}');
-      router.go(kIsWeb ? _webStart : '/');
+      router.go('/');
     },
     redirect: (context, state) async {
-      if (kIsWeb && state.matchedLocation == '/') return _webStart;
       if (state.matchedLocation == '/terms' ||
           state.matchedLocation == '/terms-and-conditions') {
         return WebRoutes.terms;
@@ -92,75 +125,46 @@ class AppRouter {
         return WebRoutes.webRedirect(state.matchedLocation);
       }
 
-      final user = FirebaseAuth.instance.currentUser;
-      final bool isLoggingIn =
-          state.matchedLocation == '/login' ||
-          state.matchedLocation == '/signup' ||
-          state.matchedLocation == '/forgot-password';
-      final bool isAppRoute = state.matchedLocation.startsWith('/app');
-      final bool isSetupRoute = state.matchedLocation.startsWith('/setup');
+      if (kIsWeb) await AuthService.waitForSignOut();
+      final auth = kIsWeb ? await WebAccountSession.ready : FirebaseAuth.instance;
+      if (auth == null) return WebRoutes.start;
+      final user = auth.currentUser;
+      final location = state.matchedLocation;
+      final isLoggingIn = WebRoutes.isAuthLocation(location);
+
+      if (kIsWeb) {
+        final destination = WebRoutes.accountRedirect(
+          location,
+          signedIn: user != null,
+        );
+        if (destination != null) return destination;
+      }
 
       // ── 1. NOT LOGGED IN ──────────────────────────────────────
       if (user == null) {
         // Auth pages are always accessible
         if (isLoggingIn) return null;
 
-        // /app/* and /setup/* require login
-        if (isAppRoute || isSetupRoute) {
-          return kIsWeb ? _webStart : '/login';
-        }
-
-        // Fallback: send to login or the web start page
-        return kIsWeb ? _webStart : '/login';
+        return '/login';
       }
 
       // ── 2. LOGGED IN ──────────────────────────────────────────
 
-      // The browser planner and the signed-in Android workspace have
-      // independent start pages.
       if (isLoggingIn) {
-        return kIsWeb ? _webStart : '/app/dashboard';
+        return '/app/dashboard';
       }
 
       // /app/* routes require setup completion (subjects must exist)
-      if (isAppRoute) {
-        if (_hasDataCache == null) {
-          try {
-            final db = await DBHelper.instance.database;
-            final subjects = await db.query('subjects', limit: 1);
-            if (subjects.isNotEmpty) {
-              _hasDataCache = true;
-            } else {
-              _hasDataCache = await CloudSyncService().restoreDataFromCloud();
-            }
-          } catch (_) {
-            _hasDataCache = false;
-          }
+      if (location.startsWith('/app')) {
+        final hasSetupData = await _hasSetupData();
+        if (kIsWeb && auth.currentUser?.uid != user.uid) {
+          return WebRoutes.start;
         }
-
-        if (!(_hasDataCache ?? false)) {
-          return '/setup';
-        }
-        return null; // allow — user has auth + data
+        return hasSetupData ? null : '/setup';
       }
 
-      // If they hit the root domain '/', send them to the appropriate start page
-      if (state.matchedLocation == '/') {
-        if (_hasDataCache == null) {
-          try {
-            final db = await DBHelper.instance.database;
-            final subjects = await db.query('subjects', limit: 1);
-            if (subjects.isNotEmpty) {
-              _hasDataCache = true;
-            } else {
-              _hasDataCache = await CloudSyncService().restoreDataFromCloud();
-            }
-          } catch (_) {
-            _hasDataCache = false;
-          }
-        }
-
-        return (_hasDataCache ?? false) ? '/app/dashboard' : '/setup';
+      if (location == '/') {
+        return await _hasSetupData() ? '/app/dashboard' : '/setup';
       }
 
       // Allow everything else (/setup/*)

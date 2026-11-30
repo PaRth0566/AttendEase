@@ -33,13 +33,7 @@ void main() async {
   // page before the first frame paints, so on web we do as little as possible
   // here and move the rest off the critical path.
   if (kIsWeb) {
-    // Firebase is still awaited: the router's redirect reads
-    // `FirebaseAuth.instance.currentUser` on the very first navigation, so
-    // starting without it would flash the logged-out landing page at a
-    // signed-in user. It is a local SDK init, not a round-trip.
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    unawaited(AppRouter.watchWebSession());
 
     // The shader warm-up is deliberately NOT awaited on web. It exists to stop
     // the glass nav bar flashing white on its first paint, and that bar is
@@ -308,7 +302,9 @@ class _AttendEaseAppState extends State<AttendEaseApp>
               // so nothing further down the tree is reliably alive to catch it.
               child: Theme(
                 data: overlayTheme,
-                child: IncomingPdfHandler(child: ThemeCrossfade(child: content)),
+                child: kIsWeb
+                    ? ThemeCrossfade(child: content)
+                    : IncomingPdfHandler(child: ThemeCrossfade(child: content)),
               ),
             );
           },

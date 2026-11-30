@@ -11,6 +11,7 @@ import '../router/app_router.dart';
 import 'notification_service.dart';
 import 'portal/portal_credentials_store.dart';
 import 'scheduled_fetch_service.dart';
+import 'web_report_store.dart';
 
 /// A sign-in failure with a message that is safe to show to the user directly.
 ///
@@ -55,6 +56,18 @@ class AuthService {
   /// Sentinel used to signal "the user backed out of the Google chooser".
   /// This is not an error and must not surface a message.
   static const cancelledCode = 'cancelled';
+
+  static Future<void>? _activeSignOut;
+
+  static bool get isSigningOut => _activeSignOut != null;
+
+  static Future<void> waitForSignOut() async {
+    try {
+      await _activeSignOut;
+    } catch (_) {
+      // The caller that initiated sign-out handles provider errors.
+    }
+  }
 
   // 1. SIGN IN WITH GOOGLE
   Future<User?> signInWithGoogle() async {
@@ -260,11 +273,24 @@ class AuthService {
   /// them before calling this.
   ///
   /// Everything this device holds for the account goes: the SQLite database
-  /// (rows and the freed pages they leave behind), every preference, the SVKM
+  /// (rows and the freed pages they leave behind), account preferences, the SVKM
   /// portal id + password in the keystore, the nightly fetch job, posted
   /// notifications and any PDF copies in the cache. A guest's anonymous
   /// Firebase account is deleted as well, since nothing can sign back into it.
   Future<void> signOut() async {
+    final pending = _activeSignOut;
+    if (pending != null) return pending;
+
+    final operation = _signOutAccount();
+    _activeSignOut = operation;
+    try {
+      await operation;
+    } finally {
+      _activeSignOut = null;
+    }
+  }
+
+  Future<void> _signOutAccount() async {
     final user = _auth.currentUser;
     final isGuest = user?.isAnonymous ?? false;
 
@@ -291,7 +317,7 @@ class AuthService {
     await _auth.signOut().timeout(const Duration(seconds: 10));
 
     // Stop the nightly SAP fetch before the credentials go, so a run can't
-    // start in between. Done before `prefs.clear()` below because disable()
+    // start in between. Done before clearing preferences because disable()
     // writes its own flag.
     try {
       await ScheduledFetchService.disable().timeout(const Duration(seconds: 5));
@@ -300,7 +326,7 @@ class AuthService {
     }
 
     // The SVKM portal id + password live in the keystore, which
-    // `prefs.clear()` doesn't reach. Auto-refresh treats "a password is saved"
+    // clearing preferences doesn't reach. Auto-refresh treats "a password is saved"
     // as "turned on", so leaving them meant the next account to finish setup
     // here would silently fetch with the previous person's SAP login.
     try {
@@ -308,7 +334,9 @@ class AuthService {
         const Duration(seconds: 5),
       );
     } catch (e) {
-      debugPrint('Failed to wipe portal credentials on logout: ${e.runtimeType}');
+      debugPrint(
+        'Failed to wipe portal credentials on logout: ${e.runtimeType}',
+      );
     }
 
     // ── WIPE LOCAL DATA TO PREVENT LEAKING BETWEEN ACCOUNTS ──
@@ -351,7 +379,7 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance().timeout(
         const Duration(seconds: 5),
       );
-      await prefs.clear().timeout(const Duration(seconds: 5));
+      await clearAccountPreferences(prefs).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('Failed to clear preferences on logout: ${e.runtimeType}');
     }
@@ -370,6 +398,21 @@ class AuthService {
     AppRouter.invalidateDataCache();
   }
 
+  static Future<void> clearAccountPreferences(
+    SharedPreferences prefs, {
+    bool preserveBrowserPreferences = kIsWeb,
+  }) async {
+    if (!preserveBrowserPreferences) {
+      await prefs.clear();
+      return;
+    }
+    await prefs.reload();
+    final accountKeys = prefs.getKeys().difference(
+      WebReportStore.browserPreferenceKeys,
+    );
+    await Future.wait(accountKeys.map(prefs.remove));
+  }
+
   /// Deletes attendance PDFs left in the app's cache: copies made for the
   /// share sheet, files the picker copied in, and shared-in reports. Only
   /// `.pdf` files, so caches other plugins rely on are left alone. Reports the
@@ -378,7 +421,10 @@ class AuthService {
     if (kIsWeb) return;
     try {
       final dir = await getTemporaryDirectory();
-      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      await for (final entity in dir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File && entity.path.toLowerCase().endsWith('.pdf')) {
           try {
             await entity.delete();

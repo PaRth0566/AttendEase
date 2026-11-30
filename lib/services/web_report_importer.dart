@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../models/subject.dart';
 import 'local_pdf_parser.dart';
+import 'web_account_session.dart';
 import 'web_report_store.dart';
 
 /// A failure worth showing to the user verbatim.
@@ -49,12 +50,12 @@ class WebReportImporter {
       data = await LocalPdfParser.extractAttendanceFromPdf(bytes);
     } catch (e) {
       debugPrint('Local parse failed: $e');
-      throw WebImportNeedsAi(canUseAi: _signedInUser != null);
+      throw WebImportNeedsAi(canUseAi: await _signedInUser() != null);
     }
 
     final names = data['subjects'];
     if (names is! List || names.isEmpty) {
-      throw WebImportNeedsAi(canUseAi: _signedInUser != null);
+      throw WebImportNeedsAi(canUseAi: await _signedInUser() != null);
     }
 
     final subjects = <Subject>[];
@@ -111,7 +112,7 @@ class WebReportImporter {
     required double overallTarget,
     required double subjectTarget,
   }) async {
-    final user = _signedInUser;
+    final user = await _signedInUser();
     final token = await user?.getIdToken();
     if (token == null || token.isEmpty) {
       throw const WebImportException(
@@ -211,7 +212,8 @@ class WebReportImporter {
 
   /// The current Firebase user, if any. Guarded because tests and some web
   /// hosts run without Firebase initialised.
-  static User? get _signedInUser {
+  static Future<User?> _signedInUser() async {
+    if (kIsWeb) return (await WebAccountSession.ready)?.currentUser;
     try {
       return FirebaseAuth.instance.currentUser;
     } catch (_) {

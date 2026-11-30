@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'android_app_prompt.dart';
+import 'web_account_navigation.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
@@ -29,10 +28,8 @@ const double _phoneBarHeight = 57;
 
 /// Frame around the post-upload screens.
 ///
-/// Wide windows get one ruled, frosted header with text tabs. Phones get a
-/// slim frosted top bar that slides away while you read and returns when you
-/// scroll back up, plus a frosted tab bar at the bottom within thumb reach.
-/// Both bars float over the page so content blurs as it passes beneath them.
+/// Wide windows get a ruled header with text tabs. Phones get a sliding top
+/// bar and a bottom navigation dock with its own space below the page.
 class WebAppShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -43,7 +40,7 @@ class WebAppShell extends StatefulWidget {
 }
 
 class _WebAppShellState extends State<WebAppShell> {
-  bool _barVisible = true;
+  final _barVisible = ValueNotifier(true);
 
   @override
   void initState() {
@@ -60,13 +57,14 @@ class _WebAppShellState extends State<WebAppShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.navigationShell.currentIndex !=
         widget.navigationShell.currentIndex) {
-      _barVisible = true;
+      _barVisible.value = true;
     }
   }
 
   @override
   void dispose() {
     WebReportStore.instance.removeListener(_onStoreChanged);
+    _barVisible.dispose();
     super.dispose();
   }
 
@@ -78,7 +76,7 @@ class _WebAppShellState extends State<WebAppShell> {
   }
 
   void _go(int i) {
-    setState(() => _barVisible = true);
+    _barVisible.value = true;
     widget.navigationShell.goBranch(
       i,
       initialLocation: i == widget.navigationShell.currentIndex,
@@ -97,7 +95,7 @@ class _WebAppShellState extends State<WebAppShell> {
       return false;
     }
     final delta = n.scrollDelta ?? 0;
-    var visible = _barVisible;
+    var visible = _barVisible.value;
     if (n.metrics.pixels <= 8) {
       visible = true;
     } else if (delta > 2) {
@@ -105,7 +103,7 @@ class _WebAppShellState extends State<WebAppShell> {
     } else if (delta < -2) {
       visible = true;
     }
-    if (visible != _barVisible) setState(() => _barVisible = visible);
+    _barVisible.value = visible;
     return false;
   }
 
@@ -130,21 +128,28 @@ class _WebAppShellState extends State<WebAppShell> {
     return Scaffold(
       backgroundColor: p.paper,
       extendBodyBehindAppBar: true,
-      extendBody: true,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(_phoneBarHeight),
-        child: AnimatedSlide(
-          offset: _barVisible ? Offset.zero : const Offset(0, -1),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+        child: ValueListenableBuilder(
+          valueListenable: _barVisible,
           child: _PhoneTopBar(onBrandTap: () => _go(0)),
+          builder: (context, visible, child) => AnimatedSlide(
+            offset: visible ? Offset.zero : const Offset(0, -1),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: child,
+          ),
         ),
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: widget.navigationShell,
       ),
-      bottomNavigationBar: _PhoneTabBar(index: index, onSelect: _go),
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : _PhoneTabBar(index: index, onSelect: _go),
     );
   }
 }
@@ -263,7 +268,7 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
                                   : 0,
                               0,
                             ),
-                            child: page,
+                            child: RepaintBoundary(child: page),
                           ),
                         ),
                       ),
@@ -362,6 +367,7 @@ class _WideHeader extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   const Center(child: WebThemeToggle()),
+                  const Center(child: WebAccountButton()),
                 ],
               ),
             ),
@@ -456,6 +462,7 @@ class _PhoneTopBar extends StatelessWidget {
                   icon: const Icon(Icons.upload_file_outlined, size: 21),
                 ),
                 const WebThemeToggle(),
+                const WebAccountButton(),
               ],
             ),
           ),
@@ -476,100 +483,78 @@ class _PhoneTabBar extends StatelessWidget {
     final motion = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 240);
-    const radius = BorderRadius.all(Radius.circular(36));
+    const radius = BorderRadius.all(Radius.circular(26));
+    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
       child: Align(
         alignment: Alignment.bottomCenter,
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 464),
           child: DecoratedBox(
+            key: const ValueKey('web-phone-nav-dock'),
             decoration: BoxDecoration(
+              color: p.raised,
               borderRadius: radius,
+              border: Border.all(color: p.ruleStrong),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: p.dark ? 0.40 : 0.14),
-                  blurRadius: 24,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withValues(alpha: p.dark ? 0.28 : 0.12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
-            child: ClipRRect(
+            child: Material(
+              type: MaterialType.transparency,
               borderRadius: radius,
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: p.dark ? Colors.white24 : Colors.white,
-                    ),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        p.raised.withValues(alpha: p.dark ? 0.82 : 0.87),
-                        p.raised.withValues(alpha: p.dark ? 0.64 : 0.60),
-                      ],
-                    ),
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: SizedBox(
-                        height: 51,
-                        child: LayoutBuilder(
-                          builder: (context, bounds) {
-                            final slot = bounds.maxWidth / _dests.length;
-                            return Stack(
-                              children: [
-                                AnimatedPositionedDirectional(
-                                  duration: motion,
-                                  curve: Curves.easeOutCubic,
-                                  start: slot * index + 2,
-                                  width: slot - 4,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          p.accentSoft,
-                                          p.accentSoft.withValues(alpha: 0.70),
-                                        ],
-                                      ),
-                                      border: Border.all(
-                                        color: p.accent.withValues(alpha: 0.16),
-                                      ),
-                                      borderRadius: BorderRadius.circular(28),
-                                    ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: SizedBox(
+                  height: 52,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: FractionallySizedBox(
+                            alignment: AlignmentDirectional.centerStart,
+                            widthFactor: 1 / _dests.length,
+                            heightFactor: 1,
+                            child: AnimatedSlide(
+                              duration: motion,
+                              curve: Curves.easeOutCubic,
+                              offset: Offset(index.toDouble() * direction, 0),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: p.accentSoft,
+                                    borderRadius: BorderRadius.circular(22),
                                   ),
                                 ),
-                                Row(
-                                  children: [
-                                    for (var i = 0; i < _dests.length; i++)
-                                      Expanded(
-                                        child: _PhoneTab(
-                                          key: ValueKey(_dests[i].label),
-                                          dest: _dests[i],
-                                          selected: i == index,
-                                          onTap: () => onSelect(i),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            );
-                          },
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      Row(
+                        children: [
+                          for (var i = 0; i < _dests.length; i++)
+                            Expanded(
+                              child: _PhoneTab(
+                                key: ValueKey(_dests[i].label),
+                                dest: _dests[i],
+                                selected: i == index,
+                                onTap: () => onSelect(i),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -604,7 +589,7 @@ class _PhoneTab extends StatelessWidget {
       onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(22),
           onTap: onTap,
           child: SizedBox.expand(
             child: Column(
@@ -637,9 +622,8 @@ class _PhoneTab extends StatelessWidget {
 
 /// Scrollable, width-capped page body shared by the three screens.
 ///
-/// The bars float over the page, so the Scaffold reports their height through
-/// MediaQuery padding; adding it here keeps the first and last lines clear of
-/// them while letting everything in between scroll underneath the blur.
+/// The top bar can slide over the page. The Scaffold reserves the space for
+/// the bottom dock, and editors can request extra padding for pinned actions.
 class WebPageScaffold extends StatelessWidget {
   final List<Widget> children;
   final double maxWidth;
