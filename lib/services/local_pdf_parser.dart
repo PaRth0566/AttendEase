@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:syncfusion_flutter_pdf/pdf.dart';
+import 'pdf_text_reader.dart'
+    if (dart.library.js_interop) 'pdf_text_reader_web.dart' as pdf;
 
 /// One recurring lecture in an inferred weekly timetable.
 typedef InferredSlot = ({String subject, String time, int minute});
@@ -285,10 +286,7 @@ class LocalPdfParser {
 
   // ── Core parsing ──────────────────────────────────────────────────────
 
-  static Map<String, dynamic> _parse(Uint8List bytes) {
-    final document = PdfDocument(inputBytes: bytes);
-    final extractor = PdfTextExtractor(document);
-
+  static Future<Map<String, dynamic>> _parse(Uint8List bytes) async {
     final records = <Map<String, String>>[];
     final stats = <String, Map<String, int>>{};
     final subjects = <String>{};
@@ -305,232 +303,214 @@ class LocalPdfParser {
 
     var text = '';
 
-    try {
-      final pageCount = document.pages.count;
-      debugPrint('[Parser] $pageCount page(s)');
+    final rawText = await pdf.readPdfText(bytes);
 
-      // Step 1: Extract all text
-      final buf = StringBuffer();
-      for (int p = 0; p < pageCount; p++) {
-        try {
-          buf.write(extractor.extractText(startPageIndex: p, endPageIndex: p));
-          buf.write(' ');
-        } catch (e) {
-          debugPrint('[Parser] extractText failed on page $p: $e');
-        }
-      }
-      final rawText = buf.toString();
+    // Collapse all whitespace to single spaces
+    text = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
+    debugPrint('[Parser] Collapsed text length: ${text.length}');
+    debugPrint(
+      '[Parser] First 500 chars: ${text.substring(0, text.length.clamp(0, 500))}',
+    );
 
-      // Collapse all whitespace to single spaces
-      text = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
-      debugPrint('[Parser] Collapsed text length: ${text.length}');
-      debugPrint(
-        '[Parser] First 500 chars: ${text.substring(0, text.length.clamp(0, 500))}',
-      );
+    // ══════════════════════════════════════════════════════════════════
+    // Step 2: Extract metadata using VALUE patterns (not label-based)
+    // ══════════════════════════════════════════════════════════════════
 
-      // ══════════════════════════════════════════════════════════════════
-      // Step 2: Extract metadata using VALUE patterns (not label-based)
-      // ══════════════════════════════════════════════════════════════════
-
-      // Student name: Match between "Attendance Report" and "Student Name"
-      final nameExact = RegExp(
-        r'Attendance Report\s+(.+?)Student Name',
-        caseSensitive: false,
+    // Student name: Match between "Attendance Report" and "Student Name"
+    final nameExact = RegExp(
+      r'Attendance Report\s+(.+?)Student Name',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (nameExact != null) {
+      studentName = nameExact.group(1)!.trim();
+    } else {
+      // Fallback: consecutive UPPERCASE words
+      final nameMatch = RegExp(
+        r'\b([A-Z][A-Z]+(?:\s+[A-Z][A-Z]+)+)\b',
       ).firstMatch(text);
-      if (nameExact != null) {
-        studentName = nameExact.group(1)!.trim();
-      } else {
-        // Fallback: consecutive UPPERCASE words
-        final nameMatch = RegExp(
-          r'\b([A-Z][A-Z]+(?:\s+[A-Z][A-Z]+)+)\b',
-        ).firstMatch(text);
-        if (nameMatch != null) studentName = nameMatch.group(1)!.trim();
-      }
-
-      // Academic year: YYYY-YYYY
-      final yearMatch = RegExp(r'(\d{4}\s*-\s*\d{4})').firstMatch(text);
-      if (yearMatch != null) year = yearMatch.group(1)!.replaceAll(' ', '');
-
-      final juniorTerm = extractJuniorCollegeTerm(text);
-      semesterNumber = extractSemesterNumber(text);
-
-      if (juniorTerm != null) {
-        collegeType = 'junior';
-        term = juniorTerm;
-        semester = '';
-        semesterNumber = null;
-      } else if (semesterNumber != null) {
-        collegeType = 'degree';
-        term = null;
-        semester = 'Semester $semesterNumber';
-      } else if (_hscRe.hasMatch(text)) {
-        collegeType = 'junior';
-        term = null;
-        semester = '';
-        semesterNumber = null;
-      } else {
-        collegeType = null;
-        term = null;
-        semester = '';
-      }
-
-      // Program: Match between "Academic Session" and "Program Name"
-      final progExact = RegExp(
-        r'Academic Session\s+(.+?)Program Name',
-        caseSensitive: false,
-      ).firstMatch(text);
-      if (progExact != null) {
-        course = progExact.group(1)!.trim();
-      } else {
-        // Fallback: Check for standard degree degrees or H.S.C junior college programs
-        // Word-bounded so "M" + "E" inside "Name" is not read as M.E.
-        final progMatch = RegExp(
-          r'\b((?:Bachelor|Master|B\.?\s*(?:Sc|Tech|E|A|Com)\b|M\.?\s*(?:Sc|Tech|E|A|Com)\b|H\.?\s*S\.?\s*C\.?[^,\n\r]*?)'
-          r'(?:\w|\s)*?(?:\([^)]+\))?)',
-          caseSensitive: false,
-        ).firstMatch(text);
-        if (progMatch != null) {
-          course = progMatch.group(1)!.trim();
-        } else {
-          // Secondary fallback: Match after "Program Name" label if header layout varies
-          final progAfterLabel = RegExp(
-            r'Program Name\s+([A-Za-z0-9 .+#&()\-/,’]+?)(?=\s*(?:Attendance Report Duration|From|\d{2}[\.\-\/]\d{2}[\.\-\/]\d{4}|$))',
-            caseSensitive: false,
-          ).firstMatch(text);
-          if (progAfterLabel != null) course = progAfterLabel.group(1)!.trim();
-        }
-      }
-
-      // Start / End Date Extract: "From 01.11.2025 to 25.02.2026"
-      final dateSpanMatch = RegExp(
-        r'From\s+(\d{2})[\.\-\/](\d{2})[\.\-\/](\d{4})\s+to\s+(\d{2})[\.\-\/](\d{2})[\.\-\/](\d{4})',
-        caseSensitive: false,
-      ).firstMatch(text);
-      if (dateSpanMatch != null) {
-        // Convert to ISO 8601 (yyyy-mm-dd)
-        startDate =
-            '${dateSpanMatch.group(3)}-${dateSpanMatch.group(2)}-${dateSpanMatch.group(1)}';
-        endDate =
-            '${dateSpanMatch.group(6)}-${dateSpanMatch.group(5)}-${dateSpanMatch.group(4)}';
-      }
-
-      debugPrint(
-        '[Parser] Metadata: name="$studentName" year="$year" sem="$semester" course="$course" dates="$startDate to $endDate"',
-      );
-      if (semesterNumber == null) {
-        debugPrint(
-          '[Parser] No semester in header — the import will keep the '
-          'semester the user already has open.',
-        );
-      }
-
-      // ══════════════════════════════════════════════════════════════════
-      // Step 3: Extract attendance records
-      // Strategy: find each DATE+TIMES+STATUS pattern, then look at the
-      // text BETWEEN the previous match's end and this match's start
-      // to find the Sr No. + Course Name.
-      // ══════════════════════════════════════════════════════════════════
-
-      final allMatches = _dateTimeStatusRe.allMatches(text).toList();
-      debugPrint(
-        '[Parser] Found ${allMatches.length} date+time+status matches',
-      );
-
-      int lastEnd = 0;
-      final seenKeys = <String>{};
-      final dateCounts = <String, int>{};
-      final courseNames = <String, String>{};
-      // Rows whose status matched but whose subject or date could not be
-      // read, plus rows whose status never matched at all.
-      skippedRows =
-          (_rowShapeRe.allMatches(text).length - allMatches.length).clamp(
-            0,
-            1 << 30,
-          );
-
-      for (final m in allMatches) {
-        final dateStr = m.group(1)!.trim();
-        final timeStr = m.group(2)!.trim();
-        final rawStatus = m.group(3)!.toUpperCase().replaceAll(
-          RegExp(r'\s+'),
-          ' ',
-        );
-        final status = switch (rawStatus) {
-          'AG' || 'ATTENDANCE GRANTED' || 'PRESENT' => 'P',
-          'ABSENT' => 'A',
-          'CANCELLED' || 'NOT CONDUCTED' => 'NC',
-          _ => rawStatus,
-        };
-        if (!const {'P', 'A', 'NU', 'NC'}.contains(status)) continue;
-
-        // Text between previous match end and current match start
-        final between = text.substring(lastEnd, m.start).trim();
-        lastEnd = m.end;
-
-        // The name is the tail after the row's Sr No. Resolved right-to-left so
-        // a page-break banner before the row cannot be absorbed into it.
-        final rawCourseName = _courseNameFrom(between);
-        if (rawCourseName == null) {
-          skippedRows++;
-          debugPrint(
-            '[Parser] No course found in between text: "${between.length > 100 ? between.substring(between.length - 100) : between}"',
-          );
-          continue;
-        }
-
-        final isoDate = _toIsoDate(dateStr);
-        if (isoDate == null) {
-          skippedRows++;
-          debugPrint('[Parser] Bad date: "$dateStr"');
-          continue;
-        }
-
-        // Use one subject identity before deduplicating or assigning date suffixes.
-        // Keep the first spelling for display.
-        final courseKey = subjectNameKey(rawCourseName);
-        final courseName = courseNames.putIfAbsent(
-          courseKey,
-          () => rawCourseName,
-        );
-        if (!seenKeys.add('$courseKey|$isoDate|$timeStr')) continue;
-
-        // Track how many lectures for this subject on this date have been seen.
-        // If > 1, append an index (e.g., "2025-11-05_2").
-        // This stops SQLite from overwriting the first lecture on the same day.
-        final dateCountKey = '$courseKey|$isoDate';
-        dateCounts[dateCountKey] = (dateCounts[dateCountKey] ?? 0) + 1;
-        final count = dateCounts[dateCountKey]!;
-        final finalDate = count > 1 ? '${isoDate}_$count' : isoDate;
-
-        subjects.add(courseName);
-        records.add({
-          'date': finalDate,
-          'subject': courseName,
-          'status': status,
-          'time': timeStr,
-        });
-        // Pending and not-conducted records don't count toward P/A stats.
-        if (status == 'P' || status == 'A') {
-          stats.putIfAbsent(courseName, () => {'attended': 0, 'total': 0});
-          stats[courseName]!['total'] = stats[courseName]!['total']! + 1;
-          if (status == 'P') {
-            stats[courseName]!['attended'] =
-                stats[courseName]!['attended']! + 1;
-          }
-        }
-      }
-
-      debugPrint(
-        '[Parser] Parsed ${records.length} records, ${subjects.length} '
-        'subjects, $skippedRows row(s) skipped',
-      );
-      if (subjects.isNotEmpty) {
-        debugPrint('[Parser] Subjects: ${subjects.join(', ')}');
-      }
-    } finally {
-      document.dispose();
+      if (nameMatch != null) studentName = nameMatch.group(1)!.trim();
     }
 
+    // Academic year: YYYY-YYYY
+    final yearMatch = RegExp(r'(\d{4}\s*-\s*\d{4})').firstMatch(text);
+    if (yearMatch != null) year = yearMatch.group(1)!.replaceAll(' ', '');
+
+    final juniorTerm = extractJuniorCollegeTerm(text);
+    semesterNumber = extractSemesterNumber(text);
+
+    if (juniorTerm != null) {
+      collegeType = 'junior';
+      term = juniorTerm;
+      semester = '';
+      semesterNumber = null;
+    } else if (semesterNumber != null) {
+      collegeType = 'degree';
+      term = null;
+      semester = 'Semester $semesterNumber';
+    } else if (_hscRe.hasMatch(text)) {
+      collegeType = 'junior';
+      term = null;
+      semester = '';
+      semesterNumber = null;
+    } else {
+      collegeType = null;
+      term = null;
+      semester = '';
+    }
+
+    // Program: Match between "Academic Session" and "Program Name"
+    final progExact = RegExp(
+      r'Academic Session\s+(.+?)Program Name',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (progExact != null) {
+      course = progExact.group(1)!.trim();
+    } else {
+      // Fallback: Check for standard degree degrees or H.S.C junior college programs
+      // Word-bounded so "M" + "E" inside "Name" is not read as M.E.
+      final progMatch = RegExp(
+        r'\b((?:Bachelor|Master|B\.?\s*(?:Sc|Tech|E|A|Com)\b|M\.?\s*(?:Sc|Tech|E|A|Com)\b|H\.?\s*S\.?\s*C\.?[^,\n\r]*?)'
+        r'(?:\w|\s)*?(?:\([^)]+\))?)',
+        caseSensitive: false,
+      ).firstMatch(text);
+      if (progMatch != null) {
+        course = progMatch.group(1)!.trim();
+      } else {
+        // Secondary fallback: Match after "Program Name" label if header layout varies
+        final progAfterLabel = RegExp(
+          r'Program Name\s+([A-Za-z0-9 .+#&()\-/,’]+?)(?=\s*(?:Attendance Report Duration|From|\d{2}[\.\-\/]\d{2}[\.\-\/]\d{4}|$))',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (progAfterLabel != null) course = progAfterLabel.group(1)!.trim();
+      }
+    }
+
+    // Start / End Date Extract: "From 01.11.2025 to 25.02.2026"
+    final dateSpanMatch = RegExp(
+      r'From\s+(\d{2})[\.\-\/](\d{2})[\.\-\/](\d{4})\s+to\s+(\d{2})[\.\-\/](\d{2})[\.\-\/](\d{4})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (dateSpanMatch != null) {
+      // Convert to ISO 8601 (yyyy-mm-dd)
+      startDate =
+          '${dateSpanMatch.group(3)}-${dateSpanMatch.group(2)}-${dateSpanMatch.group(1)}';
+      endDate =
+          '${dateSpanMatch.group(6)}-${dateSpanMatch.group(5)}-${dateSpanMatch.group(4)}';
+    }
+
+    debugPrint(
+      '[Parser] Metadata: name="$studentName" year="$year" sem="$semester" course="$course" dates="$startDate to $endDate"',
+    );
+    if (semesterNumber == null) {
+      debugPrint(
+        '[Parser] No semester in header — the import will keep the '
+        'semester the user already has open.',
+      );
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // Step 3: Extract attendance records
+    // Strategy: find each DATE+TIMES+STATUS pattern, then look at the
+    // text BETWEEN the previous match's end and this match's start
+    // to find the Sr No. + Course Name.
+    // ══════════════════════════════════════════════════════════════════
+
+    final allMatches = _dateTimeStatusRe.allMatches(text).toList();
+    debugPrint(
+      '[Parser] Found ${allMatches.length} date+time+status matches',
+    );
+
+    int lastEnd = 0;
+    final seenKeys = <String>{};
+    final dateCounts = <String, int>{};
+    final courseNames = <String, String>{};
+    // Rows whose status matched but whose subject or date could not be
+    // read, plus rows whose status never matched at all.
+    skippedRows =
+        (_rowShapeRe.allMatches(text).length - allMatches.length).clamp(
+          0,
+          1 << 30,
+        );
+
+    for (final m in allMatches) {
+      final dateStr = m.group(1)!.trim();
+      final timeStr = m.group(2)!.trim();
+      final rawStatus = m.group(3)!.toUpperCase().replaceAll(
+        RegExp(r'\s+'),
+        ' ',
+      );
+      final status = switch (rawStatus) {
+        'AG' || 'ATTENDANCE GRANTED' || 'PRESENT' => 'P',
+        'ABSENT' => 'A',
+        'CANCELLED' || 'NOT CONDUCTED' => 'NC',
+        _ => rawStatus,
+      };
+      if (!const {'P', 'A', 'NU', 'NC'}.contains(status)) continue;
+
+      // Text between previous match end and current match start
+      final between = text.substring(lastEnd, m.start).trim();
+      lastEnd = m.end;
+
+      // The name is the tail after the row's Sr No. Resolved right-to-left so
+      // a page-break banner before the row cannot be absorbed into it.
+      final rawCourseName = _courseNameFrom(between);
+      if (rawCourseName == null) {
+        skippedRows++;
+        debugPrint(
+          '[Parser] No course found in between text: "${between.length > 100 ? between.substring(between.length - 100) : between}"',
+        );
+        continue;
+      }
+
+      final isoDate = _toIsoDate(dateStr);
+      if (isoDate == null) {
+        skippedRows++;
+        debugPrint('[Parser] Bad date: "$dateStr"');
+        continue;
+      }
+
+      // Use one subject identity before deduplicating or assigning date suffixes.
+      // Keep the first spelling for display.
+      final courseKey = subjectNameKey(rawCourseName);
+      final courseName = courseNames.putIfAbsent(
+        courseKey,
+        () => rawCourseName,
+      );
+      if (!seenKeys.add('$courseKey|$isoDate|$timeStr')) continue;
+
+      // Track how many lectures for this subject on this date have been seen.
+      // If > 1, append an index (e.g., "2025-11-05_2").
+      // This stops SQLite from overwriting the first lecture on the same day.
+      final dateCountKey = '$courseKey|$isoDate';
+      dateCounts[dateCountKey] = (dateCounts[dateCountKey] ?? 0) + 1;
+      final count = dateCounts[dateCountKey]!;
+      final finalDate = count > 1 ? '${isoDate}_$count' : isoDate;
+
+      subjects.add(courseName);
+      records.add({
+        'date': finalDate,
+        'subject': courseName,
+        'status': status,
+        'time': timeStr,
+      });
+      // Pending and not-conducted records don't count toward P/A stats.
+      if (status == 'P' || status == 'A') {
+        stats.putIfAbsent(courseName, () => {'attended': 0, 'total': 0});
+        stats[courseName]!['total'] = stats[courseName]!['total']! + 1;
+        if (status == 'P') {
+          stats[courseName]!['attended'] =
+              stats[courseName]!['attended']! + 1;
+        }
+      }
+    }
+
+    debugPrint(
+      '[Parser] Parsed ${records.length} records, ${subjects.length} '
+      'subjects, $skippedRows row(s) skipped',
+    );
+    if (subjects.isNotEmpty) {
+      debugPrint('[Parser] Subjects: ${subjects.join(', ')}');
+    }
     final inferredTimetable = inferWeeklyTimetable(records);
 
     if (records.isEmpty) {
