@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +26,7 @@ import '../../widgets/calendar_day_header.dart';
 import '../../widgets/callout_box.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tooltip.dart';
+import '../web/web_account_navigation.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -1387,7 +1389,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Calendar'), elevation: 0),
+      appBar: AppBar(
+        title: const Text('Calendar'),
+        elevation: 0,
+        actions: const [if (kIsWeb) WebsiteButton()],
+      ),
       // The pill appears and disappears as the selection moves between valid
       // days, and Scaffold's default animator scale-rotates it in every time.
       // That made day-tapping feel like it was launching something rather than
@@ -1460,6 +1466,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                     description:
                         'Each day is colour-coded by attendance. Tap a day to see '
                         'or add what was marked.',
+                    autoScroll: true,
                     child: Container(
                       margin: _calendarMargin,
                       padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
@@ -1801,11 +1808,22 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                   // Selected day label, with the day's two bulk-mark pills on
                   // the same line.
                   if (_selectedDay != null)
-                    CalendarDayHeader(
-                      day: _selectedDay!,
-                      showBulkActions: canBulkMark,
-                      onMarkAllPresent: () => _markWholeDay('P'),
-                      onMarkAllAbsent: () => _markWholeDay('A'),
+                    AppTour.step(
+                      context,
+                      key: AppTour.calEdit,
+                      title: 'Correct an attendance mark',
+                      description:
+                          'Select the date, then tap Present or Absent beside '
+                          'the lecture below to switch its mark.',
+                      above: true,
+                      autoScroll: true,
+                      targetInsets: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                      child: CalendarDayHeader(
+                        day: _selectedDay!,
+                        showBulkActions: canBulkMark,
+                        onMarkAllPresent: () => _markWholeDay('P'),
+                        onMarkAllAbsent: () => _markWholeDay('A'),
+                      ),
                     ),
 
                   // Records list. Flows within the page scroll (no Expanded):

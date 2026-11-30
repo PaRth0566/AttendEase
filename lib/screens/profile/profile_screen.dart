@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../router/app_router.dart';
+import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
@@ -26,6 +27,7 @@ import '../../widgets/pressable.dart';
 import '../../widgets/smooth_theme_switch.dart';
 import '../../widgets/terms_notice.dart';
 import '../root/tab_page_state.dart';
+import '../web/web_account_navigation.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -490,7 +492,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     Object? logoutError;
     try {
-      await AuthService().signOut().timeout(const Duration(seconds: 20));
+      final signOut = AuthService().signOut();
+      await (kIsWeb ? signOut : signOut.timeout(const Duration(seconds: 20)));
     } catch (e) {
       logoutError = e;
       debugPrint('Logout failed: $e');
@@ -502,7 +505,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     // auth state before reporting a failure or deciding where to navigate.
     if (FirebaseAuth.instance.currentUser == null) {
       if (rootContext.mounted) {
-        rootContext.go(kIsWeb ? '/web/home' : '/login');
+        rootContext.go(kIsWeb ? WebRoutes.start : '/login');
       }
       return;
     }
@@ -523,10 +526,20 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     super.build(context); // required by AutomaticKeepAliveClientMixin
     // Allows us to grab the current theme colors dynamically
     final theme = Theme.of(context);
+    const reportsTitle = 'Reports & Analytics';
+    const autoRefreshTitle = 'Auto-Refresh from SAP';
+    final reportsTile = _profileTile(
+      icon: Icons.bar_chart_rounded,
+      title: reportsTitle,
+      onTap: () => context.go('/app/profile/report'),
+    );
 
     return Scaffold(
       // ✅ Removed hardcoded Colors.white
-      appBar: AppBar(title: const Text('Profile')),
+      appBar: AppBar(
+        title: const Text('Profile'),
+        actions: const [if (kIsWeb) WebsiteButton()],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Center(
@@ -582,32 +595,32 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           onTap: () => context.go('/app/profile/criteria'),
                         ),
 
+                        if (!kIsWeb) reportsTile,
+
+                        // SAP auto-refresh runs on-device. The browser tour
+                        // still highlights reports in this slot.
                         AppTour.step(
                           context,
-                          key: AppTour.profReports,
+                          key: AppTour.profAttendance,
                           targetRadius: AppDimens.radiusMd,
                           targetInsets: _tileGap,
-                          title: 'Reports & Analytics',
-                          description:
-                              'Generate an attendance report for any date range '
-                              'and see per-subject breakdowns.',
+                          title: kIsWeb ? reportsTitle : autoRefreshTitle,
+                          description: kIsWeb
+                              ? 'Generate an attendance report for any date range '
+                                    'and see per-subject breakdowns.'
+                              : 'Connect your SVKM account to refresh attendance '
+                                    'automatically. Turn on Nightly fetch to set '
+                                    'a time for updates.',
                           autoScroll: true,
-                          child: _profileTile(
-                            icon: Icons.bar_chart_rounded,
-                            title: 'Reports & Analytics',
-                            onTap: () => context.go('/app/profile/report'),
-                          ),
+                          child: kIsWeb
+                              ? reportsTile
+                              : _profileTile(
+                                  icon: Icons.update_rounded,
+                                  title: autoRefreshTitle,
+                                  onTap: () =>
+                                      context.go('/app/profile/auto-refresh'),
+                                ),
                         ),
-
-                        // On-device auto-refresh works for everyone (even guest
-                        // accounts) since it needs no server — but only on
-                        // mobile; the web build can't cross-origin the portal.
-                        if (!kIsWeb)
-                          _profileTile(
-                            icon: Icons.update_rounded,
-                            title: 'Auto-Refresh from SAP',
-                            onTap: () => context.go('/app/profile/auto-refresh'),
-                          ),
 
                         AppTour.step(
                           context,
@@ -635,7 +648,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                           key: AppTour.profAccount,
                           targetRadius: AppDimens.radiusMd,
                           targetInsets: _tileGap,
-                          title: 'Account & SAP settings',
+                          title: 'Account Settings',
                           description:
                               'Link a Google account, change your password, and '
                               'manage other account details here.',

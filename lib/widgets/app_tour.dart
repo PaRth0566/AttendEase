@@ -16,7 +16,7 @@ import 'package:showcaseview/showcaseview.dart';
 /// orchestrate anything.
 ///
 /// The look is the "minimal bubble": a compact card with a pointer at the
-/// target, a step counter and Skip / Next, over a dimmed
+/// target, a step counter and navigation buttons, over a dimmed
 /// screen with a rounded cut-out and a softly pulsing ring around the target.
 /// A welcome card opens the tour and a finish card closes it ([showCard]).
 class AppTour extends ChangeNotifier {
@@ -26,6 +26,9 @@ class AppTour extends ChangeNotifier {
   /// Ask [RootScreen] to (re)play the tour from the start. Fired by the
   /// "Take a tour" tile in Profile.
   void requestStart() => notifyListeners();
+
+  /// RootScreen handles Back so it can return to the previous tab if needed.
+  VoidCallback? onBack;
 
   /// The step on screen right now, or null between and outside steps. Set by
   /// [RootScreen] from the controller's start / finish / dismiss callbacks;
@@ -45,7 +48,6 @@ class AppTour extends ChangeNotifier {
   static final GlobalKey dashOverall = GlobalKey();
   static final GlobalKey dashFetch = GlobalKey();
   static final GlobalKey dashPortal = GlobalKey();
-  static final GlobalKey dashUpload = GlobalKey();
   static final GlobalKey navBar = GlobalKey();
 
   /// The nav bar's step points at this marker, not at the bar's layout box.
@@ -57,24 +59,22 @@ class AppTour extends ChangeNotifier {
   /// would float that much higher than the pill it points at.
   static final GlobalKey navBarTarget = GlobalKey();
   static final GlobalKey calCalendar = GlobalKey();
-  static final GlobalKey profReports = GlobalKey();
+  static final GlobalKey calEdit = GlobalKey();
+  static final GlobalKey profAttendance = GlobalKey();
   static final GlobalKey profSync = GlobalKey();
   static final GlobalKey profAccount = GlobalKey();
   static final GlobalKey profTour = GlobalKey();
 
-  /// Every step in the order the tour plays them, for the "3 of 10"
-  /// counter. Must match RootScreen's segments.
+  /// Targets grouped by the tab RootScreen must show for each segment.
+  static final List<({int tab, List<GlobalKey> keys})> segments = [
+    (tab: 0, keys: [dashOverall, dashFetch, dashPortal, navBar]),
+    (tab: 1, keys: [calCalendar, calEdit]),
+    (tab: 2, keys: [profAttendance, profSync, profAccount, profTour]),
+  ];
+
+  /// Every step in the order the tour plays them, for the "3 of 10" counter.
   static final List<GlobalKey> order = [
-    dashOverall,
-    dashFetch,
-    dashPortal,
-    dashUpload,
-    navBar,
-    calCalendar,
-    profReports,
-    profSync,
-    profAccount,
-    profTour,
+    for (final segment in segments) ...segment.keys,
   ];
 
   /// Space between the target and the edge of its cut-out.
@@ -167,9 +167,8 @@ class AppTour extends ChangeNotifier {
     // which scrolls *every* scrollable ancestor — including that PageView — to
     // centre the target. For a small, off-centre target (an AppBar button, the
     // nav bar) that lurches the page sideways and snaps back on every step.
-    // Enable it only for targets that sit below the fold in a vertical list
-    // (Profile), where the target is full-width so the PageView never moves and
-    // only the list scrolls.
+    // Enable it for full-width targets in the Calendar and Profile scroll views
+    // so returning to a step can reveal it without moving the PageView.
     bool autoScroll = false,
   }) {
     final index = order.indexOf(key);
@@ -183,6 +182,7 @@ class AppTour extends ChangeNotifier {
         counter: index < 0 ? null : '${index + 1} of ${order.length}',
         pointer: above ? TourPointer.down : TourPointer.up,
         targetKey: key,
+        onBack: index > 0 ? () => instance.onBack?.call() : null,
         onNext: () => ShowcaseView.get().next(),
         onSkip: () => ShowcaseView.get().dismiss(),
       ),
@@ -306,7 +306,7 @@ class TourPalette {
 }
 
 /// The minimal tour bubble: optional eyebrow, title, body, and
-/// a footer with the step counter, Skip and Next. Tapping the text also moves
+/// a footer with the step counter and navigation buttons. Tapping the text also moves
 /// on, like the dimmed area around it.
 class TourBubble extends StatefulWidget {
   const TourBubble({
@@ -314,6 +314,7 @@ class TourBubble extends StatefulWidget {
     required this.title,
     required this.body,
     required this.onNext,
+    this.onBack,
     this.onSkip,
     this.eyebrow,
     this.counter,
@@ -326,6 +327,7 @@ class TourBubble extends StatefulWidget {
   final String title;
   final String body;
   final VoidCallback onNext;
+  final VoidCallback? onBack;
   final VoidCallback? onSkip;
   final String? eyebrow;
 
@@ -458,20 +460,32 @@ class _TourBubbleState extends State<TourBubble> {
                     children: [
                       if (widget.counter != null)
                         Text(widget.counter!, style: TextStyle(fontSize: 12, color: p.muted)),
-                      const Spacer(),
-                      if (widget.onSkip != null)
-                        _FooterButton(
-                          label: 'Skip',
-                          color: p.muted,
-                          onTap: widget.onSkip!,
+                      Expanded(
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 4,
+                          children: [
+                            if (widget.onSkip != null)
+                              _FooterButton(
+                                label: 'Skip',
+                                color: p.muted,
+                                onTap: widget.onSkip!,
+                              ),
+                            if (widget.onBack != null)
+                              _FooterButton(
+                                label: 'Back',
+                                color: p.muted,
+                                onTap: widget.onBack!,
+                              ),
+                            _FooterButton(
+                              label: widget.primaryLabel,
+                              color: widget.primaryFilled ? Colors.white : p.accent,
+                              background: widget.primaryFilled ? p.accent : null,
+                              bold: true,
+                              onTap: widget.onNext,
+                            ),
+                          ],
                         ),
-                      const SizedBox(width: 4),
-                      _FooterButton(
-                        label: widget.primaryLabel,
-                        color: widget.primaryFilled ? Colors.white : p.accent,
-                        background: widget.primaryFilled ? p.accent : null,
-                        bold: true,
-                        onTap: widget.onNext,
                       ),
                     ],
                   ),

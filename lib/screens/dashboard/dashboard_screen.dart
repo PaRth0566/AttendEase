@@ -13,6 +13,7 @@ import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/portal/portal_credentials_store.dart';
+import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
@@ -28,6 +29,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/sap_portal_button.dart';
 import '../../widgets/sync_report_button.dart';
+import '../web/web_account_navigation.dart';
 
 /// Whether the dashboard's progress sweeps — the overall ring and every subject
 /// bar — have already played in this process.
@@ -464,7 +466,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     if (_loading) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Dashboard')),
+        appBar: AppBar(
+          title: const Text('Dashboard'),
+          actions: const [if (kIsWeb) WebsiteButton()],
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -490,7 +495,6 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         // portal in a browser, or upload a PDF. All refresh every tab through
         // [AppRefreshBus], so `_loadDashboardData` here is not what updates the
         // screen — this page is reloaded along with the others.
-        // Each is wrapped as a step of the app-wide tour (see AppTour).
         actions: [
           AppTour.step(
             context,
@@ -514,17 +518,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                 'rather download the report yourself.',
             child: const SapPortalAction(),
           ),
-          AppTour.step(
-            context,
-            key: AppTour.dashUpload,
-            targetRadius: 20,
-            targetInsets: SyncReportAction.paddingOf(context),
-            title: 'Upload a report',
-            description:
-                'Already have the attendance PDF? Import it here to update '
-                'your records.',
-            child: const SyncReportAction(),
-          ),
+          const SyncReportAction(),
+          if (kIsWeb) WebsiteButton(compact: AppBreakpoints.isMobile(context)),
         ],
       ),
       body: Center(

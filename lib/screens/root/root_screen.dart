@@ -33,7 +33,6 @@ class RootScreen extends StatefulWidget {
 
 class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
-  bool _isSyncing = kIsWeb; // Only sync on start for Web
 
   /// Owns the physics of the sliding strip.
   late final PageController _pageController;
@@ -105,29 +104,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   // this screen switches tabs between them (showcaseview can only highlight
   // widgets that are mounted and on-screen).
   late final ShowcaseView _tour;
-  int _tourSegment = -1; // -1 = idle, else index into [_tourSegments].
-  static final List<({int tab, List<GlobalKey> keys})> _tourSegments = [
-    (
-      tab: 0,
-      keys: [
-        AppTour.dashOverall,
-        AppTour.dashFetch,
-        AppTour.dashPortal,
-        AppTour.dashUpload,
-        AppTour.navBar,
-      ],
-    ),
-    (tab: 1, keys: [AppTour.calCalendar]),
-    (
-      tab: 2,
-      keys: [
-        AppTour.profReports,
-        AppTour.profSync,
-        AppTour.profAccount,
-        AppTour.profTour,
-      ],
-    ),
-  ];
+  int _tourSegment = -1; // -1 = idle, else index into AppTour.segments.
+  int _tourFirstStep = 0;
+  bool _tourRewinding = false;
 
   @override
   void initState() {
@@ -159,16 +138,18 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       // Skip lives in the tour bubble; it dismisses, which ends the tour.
       onDismiss: (_) {
         AppTour.instance.active.value = null;
-        _finishTour(markSeen: true);
+        if (!_tourRewinding) _finishTour(markSeen: true);
       },
     );
     AppTour.instance.addListener(_startTour);
+    AppTour.instance.onBack = _backTour;
     // Past the launch frames and the dashboard's first-open progress sweeps
     // (600 ms), so building the other two tabs lands on a still screen.
     _prebuildTimer = Timer(const Duration(seconds: 2), () {
       if (mounted && !_prebuildPages) setState(() => _prebuildPages = true);
     });
-    _initialSync();
+    // The router restores missing account data before this screen opens.
+    if (kIsWeb) unawaited(_performSilentSync());
     // First-run: play the tour once after setup, on mobile. (Web users land in
     // a desktop viewport where the SAP steps don't apply; they can still replay
     // it from Profile.)
@@ -235,19 +216,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _initialSync() async {
-    // Web restores cloud data on open and gates the body until it lands. Mobile
-    // has nothing to do here — attendance is fetched manually from the
-    // dashboard header, never automatically on open.
-    if (!kIsWeb) return;
-    await CloudSyncService().restoreDataFromCloud();
-    if (mounted) {
-      // No page refresh needed: `_isSyncing` gates the body, so the pages are
-      // built for the first time here, after the restore has landed.
-      setState(() => _isSyncing = false);
-    }
-  }
-
   // ── Tour orchestration ──────────────────────────────────────────────────
 
   /// Plays the whole tour: a welcome card, then every segment from the first.
@@ -278,20 +246,49 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// Switches to this segment's tab, waits for its first target to actually
   /// mount (the destination page builds lazily, and the dashboard may still be
   /// loading), then highlights the segment's targets in order.
-  Future<void> _runTourSegment() async {
-    final seg = _tourSegments[_tourSegment];
+  Future<void> _runTourSegment({int startAt = 0}) async {
+    final segment = _tourSegment;
+    final seg = AppTour.segments[segment];
     if (_currentIndex != seg.tab) _onTabSelected(seg.tab);
     // Let the slide settle before measuring/highlighting.
     await Future<void>.delayed(_pillSettleDelay);
-    if (!mounted || _tourSegment == -1) return;
-    final ready = await _waitForTarget(seg.keys.first);
-    if (!mounted || _tourSegment == -1) return;
+    if (!mounted || _tourSegment != segment) return;
+    final ready = await _waitForTarget(seg.keys[startAt]);
+    if (!mounted || _tourSegment != segment) return;
     if (ready) {
-      _tour.startShowCase(seg.keys);
+      _tourFirstStep = startAt;
+      _tour.startShowCase(seg.keys.sublist(startAt));
     } else {
       // Target never showed (shouldn't happen) — don't stall the tour.
       _onTourSegmentFinished();
     }
+  }
+
+  void _backTour() {
+    final active = _tour.getActiveShowcaseKey;
+    if (_tourSegment == -1 || active == null) return;
+    final segments = AppTour.segments;
+    final index = segments[_tourSegment].keys.indexOf(active);
+    if (index < _tourFirstStep) return;
+    if (index > _tourFirstStep) {
+      _tour.previous();
+      return;
+    }
+    if (index == 0 && _tourSegment == 0) return;
+
+    // Restart from the previous key when it is outside the current showcase run.
+    final previousSegment = index == 0 ? _tourSegment - 1 : _tourSegment;
+    final previousStep = index == 0
+        ? segments[previousSegment].keys.length - 1
+        : index - 1;
+    _tourRewinding = true;
+    try {
+      _tour.dismiss();
+    } finally {
+      _tourRewinding = false;
+    }
+    _tourSegment = previousSegment;
+    _runTourSegment(startAt: previousStep);
   }
 
   /// Called by the controller when a segment's showcase finishes; advances to
@@ -299,7 +296,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   void _onTourSegmentFinished() {
     if (_tourSegment == -1) return;
     _tourSegment++;
-    if (_tourSegment >= _tourSegments.length) {
+    if (_tourSegment >= AppTour.segments.length) {
       _finishTour(markSeen: true, keepSpotlight: true);
       _showTourComplete();
     } else {
@@ -355,6 +352,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   void dispose() {
     AppRefreshBus.instance.removeListener(_reloadAllPages);
     AppTour.instance.removeListener(_startTour);
+    if (AppTour.instance.onBack == _backTour) AppTour.instance.onBack = null;
     _tour.unregister();
     _pageController.removeListener(_onPageScroll);
     _pageController.dispose();
@@ -554,15 +552,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         ? GlassNavTheme.webLightSettings()
         : GlassNavTheme.settings(brightness);
     final Color unselectedContent = GlassNavTheme.unselectedContent(brightness);
-
-    if (_isSyncing) {
-      return Scaffold(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        body: Center(
-          child: CircularProgressIndicator(color: theme.colorScheme.primary),
-        ),
-      );
-    }
 
     return PopScope(
       canPop: false,

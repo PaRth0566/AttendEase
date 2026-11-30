@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'dart:ui';
+import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../theme/container_transform.dart';
 import '../../widgets/app_tooltip.dart';
+import '../web/web_account_navigation.dart';
 
 class SetupChoiceScreen extends StatelessWidget {
   const SetupChoiceScreen({super.key});
@@ -20,23 +22,25 @@ class SetupChoiceScreen extends StatelessWidget {
         elevation: 0,
         automaticallyImplyLeading: false,
         actions: [
+          if (kIsWeb) const WebsiteButton(),
           AppTooltipIconButton(
             icon: const Icon(Icons.logout_rounded),
             tooltip: 'Log Out',
             onPressed: () async {
               final authService = AuthService();
               try {
-                await authService.signOut().timeout(
-                  const Duration(seconds: 20),
-                );
+                final signOut = authService.signOut();
+                await (kIsWeb
+                    ? signOut
+                    : signOut.timeout(const Duration(seconds: 20)));
                 if (context.mounted) {
-                  context.go(kIsWeb ? '/web/home' : '/login');
+                  context.go(kIsWeb ? WebRoutes.start : '/login');
                 }
               } catch (e) {
                 // Local cleanup may time out after Firebase already signed out.
                 if (authService.currentUser == null) {
                   if (context.mounted) {
-                    context.go(kIsWeb ? '/web/home' : '/login');
+                    context.go(kIsWeb ? WebRoutes.start : '/login');
                   }
                   return;
                 }
