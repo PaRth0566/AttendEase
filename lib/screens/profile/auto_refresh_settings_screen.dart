@@ -6,6 +6,7 @@ import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
@@ -101,7 +102,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
   /// reports.
   Future<void> _pickNightlyTime() async {
-    final picked = await showTimePicker(
+    final picked = await showAppTimePicker(
       context: context,
       initialTime: _nightly.time,
       helpText: 'Fetch every night at (6 PM – 7 AM)',

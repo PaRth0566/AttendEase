@@ -11,6 +11,7 @@ import '../../services/portal/portal_scraper.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
@@ -123,7 +124,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
   /// reports.
   Future<void> _pickNightlyTime() async {
-    final picked = await showTimePicker(
+    final picked = await showAppTimePicker(
       context: context,
       initialTime: _nightlyTime,
       helpText: 'Fetch every night at (6 PM – 7 AM)',

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
+import '../../widgets/app_time_picker.dart';
 import 'web_app_shell.dart';
 import 'web_ui.dart';
 
@@ -511,7 +512,7 @@ class _EditorState extends State<_Editor> {
 
   Future<void> _pickTime(int wd, int i) async {
     final slot = _draft[wd]![i];
-    final picked = await showTimePicker(
+    final picked = await showAppTimePicker(
       context: context,
       initialTime: _parseTime(slot.time) ?? const TimeOfDay(hour: 9, minute: 0),
     );
