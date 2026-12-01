@@ -83,18 +83,31 @@ VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) {
     }
   }).toJS;
   web.window.addEventListener('attendease-external-mode', listener);
-  return () => web.window.removeEventListener('attendease-external-mode', listener);
+  return () =>
+      web.window.removeEventListener('attendease-external-mode', listener);
 }
 
 /// A tab can become visible or be restored without receiving window focus.
 VoidCallback watchWebViewRestored(VoidCallback onRestored) {
   final listener = ((web.Event _) => onRestored()).toJS;
   web.window.addEventListener('attendease-view-restored', listener);
-  return () => web.window.removeEventListener('attendease-view-restored', listener);
+  return () =>
+      web.window.removeEventListener('attendease-view-restored', listener);
 }
 
 void notifyWebViewReady() {
   web.window.dispatchEvent(web.Event('attendease-view-ready'));
+}
+
+bool prefersLightweightWebEffects() =>
+    web.document.documentElement?.getAttribute('data-attendease-effects') ==
+    'lightweight';
+
+VoidCallback watchWebEffects(VoidCallback onChanged) {
+  final listener = ((web.Event _) => onChanged()).toJS;
+  web.window.addEventListener('attendease-effects-changed', listener);
+  return () =>
+      web.window.removeEventListener('attendease-effects-changed', listener);
 }
 
 /// Synchronizes a Flutter modal/bottom-sheet with the browser history stack.

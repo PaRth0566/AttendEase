@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/painting.dart' show positionDependentBox;
 
 import '../screens/web/web_palette.dart';
+import '../screens/web/web_rendering.dart';
 
 const _radius = BorderRadius.all(Radius.circular(12));
 const _show = Duration(milliseconds: 170);
@@ -61,6 +62,16 @@ class GlassTooltipSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = WebPalette.of(context);
+    if (WebRendering.lightweightOf(context)) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.raised,
+          borderRadius: _radius,
+          border: Border.all(color: palette.ruleStrong),
+        ),
+        child: Padding(padding: _padding, child: child),
+      );
+    }
     final decoration = glassTooltipDecoration(palette, frosted: true);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -99,7 +110,9 @@ class GlassTooltipLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final reducedMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        WebRendering.lightweightOf(context);
     return AnimatedSwitcher(
       duration: reducedMotion ? Duration.zero : _show,
       reverseDuration: reducedMotion ? Duration.zero : _hide,
@@ -152,7 +165,9 @@ class AppTooltip extends StatelessWidget {
       );
     }
     if (message.isEmpty || !TooltipVisibility.of(context)) return child;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final reducedMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        WebRendering.lightweightOf(context);
     return RawTooltip(
       semanticsTooltip: message,
       hoverDelay: const Duration(milliseconds: 270),

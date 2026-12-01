@@ -12,6 +12,7 @@ import '../../widgets/app_tooltip.dart';
 import '../../widgets/theme_crossfade.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
+import 'web_rendering.dart';
 
 export 'web_palette.dart';
 export '../../widgets/app_tooltip.dart';
@@ -657,8 +658,11 @@ class WebMeter extends StatelessWidget {
         children: [
           Container(height: 3, color: p.rule),
           TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: value.clamp(0.0, 1.0)),
-            duration: const Duration(milliseconds: 600),
+            tween: Tween(end: value.clamp(0.0, 1.0)),
+            duration: WebRendering.duration(
+              context,
+              const Duration(milliseconds: 300),
+            ),
             curve: Curves.easeOutCubic,
             builder: (context, v, _) => FractionallySizedBox(
               widthFactor: v,
@@ -829,7 +833,10 @@ class WebThemeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final motion = WebRendering.duration(
+      context,
+      const Duration(milliseconds: 300),
+    );
     return AppTooltipIconButton(
       glass: true,
       tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
@@ -854,9 +861,7 @@ class WebThemeToggle extends StatelessWidget {
       icon: SizedBox.square(
         dimension: 20,
         child: AnimatedSwitcher(
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 300),
+          duration: motion,
           switchInCurve: Curves.easeInOutCubic,
           switchOutCurve: Curves.easeInOutCubic,
           transitionBuilder: (child, animation) => FadeTransition(

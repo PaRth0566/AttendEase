@@ -684,6 +684,12 @@ void main() {
 
     testWidgets('sample timetable updates without creating a report', (tester) async {
       await pumpAt(tester, '/web/home', size: const Size(320, 700));
+      expect(find.text('Dashboard preview', skipOffstage: false), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('82.8%'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('82.8%'), findsOneWidget);
       expect(
         find.text('Computer Networks drops to 71.4%, below its 75% target.'),
@@ -691,6 +697,7 @@ void main() {
       );
       final networks = find.text('Computer Networks');
       await tester.ensureVisible(networks);
+      await tester.pumpAndSettle();
       await tester.tap(networks);
       await tester.pumpAndSettle();
       expect(find.text('84.5%'), findsOneWidget);
@@ -783,7 +790,12 @@ void main() {
       const size = Size(480, 844);
       await pumpAt(tester, '/web/dashboard', size: size, bottomInset: 24);
       final dock = find.byKey(const ValueKey('web-phone-nav-dock'));
+      final capsule = tester.widget<Material>(dock);
+      expect(capsule.shape, isA<StadiumBorder>());
       final bounds = tester.getRect(dock);
+      final backing = find.ancestor(of: dock, matching: find.byType(ColoredBox)).first;
+      expect(tester.widget<ColoredBox>(backing).color, capsule.color);
+      expect(tester.getRect(backing), bounds);
       expect(bounds.left, 0);
       expect(bounds.right, size.width);
       expect(bounds.bottom, size.height);
@@ -791,11 +803,8 @@ void main() {
         tester.getRect(find.byType(WebPageScaffold)).bottom,
         bounds.top,
       );
-      final tabContent = find.descendant(
-        of: dock,
-        matching: find.byType(Material),
-      );
-      expect(tester.getRect(tabContent).bottom, size.height - 24);
+      final dashboardTab = find.byKey(const ValueKey('Dashboard'));
+      expect(tester.getRect(dashboardTab).bottom, lessThan(size.height - 24));
       expect(find.byType(BackdropFilter), findsNothing);
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
@@ -822,10 +831,17 @@ void main() {
       await WebReportStore.instance.save(sampleReport());
       await pumpAt(tester, '/web/dashboard', size: const Size(390, 844));
 
+      final calendar = find.byType(WebCalendarPage);
+      expect(find.byType(WebCalendarPage, skipOffstage: false), findsNothing);
+      await tester.dragFrom(const Offset(308, 135), const Offset(-220, 0));
+      await tester.pumpAndSettle();
+      expect(calendar, findsOneWidget);
+      await tester.tap(find.text('Dashboard'));
+      await tester.pumpAndSettle();
+
       final gesture = await tester.startGesture(const Offset(308, 135));
       await gesture.moveBy(const Offset(-48, 0));
       await tester.pump();
-      final calendar = find.byType(WebCalendarPage);
       expect(calendar, findsOneWidget);
       expect(tester.getTopLeft(calendar).dx, closeTo(342, 1));
       expect(router.routeInformationProvider.value.uri.path, '/web/dashboard');
@@ -1058,9 +1074,21 @@ void main() {
 
           final share = tester.getRect(shareButton);
           final importButton = tester.getRect(find.text('Import attendance PDF'));
-          final dashboard = tester.getRect(find.text('Dashboard preview'));
+          final dashboard = find.text('Dashboard preview');
           expect(share.top, greaterThan(importButton.bottom));
-          expect(share.bottom, lessThan(dashboard.top));
+          final scrollable = find.byType(Scrollable).first;
+          final scroll = tester.state<ScrollableState>(scrollable).position;
+          if (dashboard.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              dashboard,
+              150,
+              scrollable: scrollable,
+            );
+          }
+          expect(
+            share.bottom,
+            lessThan(tester.getRect(dashboard).top + scroll.pixels),
+          );
 
           final forecast = tester.getRect(
             find.byKey(const ValueKey('home-forecast-preview')),

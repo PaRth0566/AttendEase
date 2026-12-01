@@ -52,65 +52,73 @@ class WebHomePage extends StatelessWidget {
       ),
       body: LayoutBuilder(
         builder: (context, viewport) {
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: 1120,
-                  // A phone requesting the desktop site can report a desktop
-                  // width and a very tall viewport. Keep that layout without
-                  // stretching the gaps between sections to fill the screen.
-                  minHeight: viewport.biggest.shortestSide,
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LayoutBuilder(
-                      builder: (context, bounds) {
-                        final wide = bounds.maxWidth >= 820;
-                        final intro = _Intro(wide: wide);
-                        return Padding(
+          final wide = viewport.maxWidth - gutter * 2 >= 820;
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: gutter),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate(
+                    [
+                      _homeSection(
+                        Padding(
                           padding: EdgeInsets.symmetric(
                             vertical: wide ? 52 : 26,
                           ),
                           child: wide
-                              ? Row(
+                              ? const Row(
                                   children: [
-                                    Expanded(flex: 10, child: intro),
-                                    const SizedBox(width: 56),
-                                    const Expanded(
-                                      flex: 10,
-                                      child: WebSamplePlanner(),
-                                    ),
+                                    Expanded(child: _Intro(wide: true)),
+                                    SizedBox(width: 56),
+                                    Expanded(child: WebSamplePlanner()),
                                   ],
                                 )
-                              : Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    intro,
-                                    const SizedBox(height: 30),
-                                    const WebSamplePlanner(),
-                                  ],
-                                ),
-                        );
-                      },
-                    ),
-                    const WebHomeInsights(),
-                    const SizedBox(height: 36),
-                    const _Footer(),
-                  ],
+                              : const _Intro(wide: false),
+                        ),
+                      ),
+                      if (!wide)
+                        _homeSection(
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4, bottom: 26),
+                            child: WebSamplePlanner(),
+                          ),
+                        ),
+                      _homeSection(const WebHomeInsights()),
+                      _homeSection(
+                        const Padding(
+                          padding: EdgeInsets.only(top: 36),
+                          child: _Footer(),
+                        ),
+                      ),
+                    ],
+                    addAutomaticKeepAlives: false,
+                    addRepaintBoundaries: false,
+                    addSemanticIndexes: false,
+                  ),
                 ),
               ),
-            ),
+            ],
           );
         },
       ),
     );
   }
 }
+
+// Build sections as they approach the viewport and retain interactive state
+// after they scroll away, including any in-progress upload.
+Widget _homeSection(Widget child) => KeepAlive(
+  keepAlive: true,
+  child: RepaintBoundary(
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    ),
+  ),
+);
 
 class _Intro extends StatelessWidget {
   const _Intro({required this.wide});

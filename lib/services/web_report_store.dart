@@ -497,11 +497,11 @@ class WebReportStore extends ChangeNotifier {
 
   /// Reads the saved report. Cheap (localStorage, no network) so the web
   /// startup awaits it before the router's first redirect runs.
-  Future<void> load() async {
+  Future<void> load({bool refresh = true}) async {
     await _pendingWrite;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.reload();
+      if (refresh) await prefs.reload();
       final raw = prefs.getString(_storageKey);
       _report = raw == null
           ? null

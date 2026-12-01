@@ -81,7 +81,6 @@ class WebRoutes {
           WebSwipeTabs(navigationShell: shell, children: children),
       branches: [
         StatefulShellBranch(
-          preload: true,
           routes: [
             GoRoute(
               path: dashboard,
@@ -90,7 +89,6 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
-          preload: true,
           routes: [
             GoRoute(
               path: '/web/calendar',
@@ -99,7 +97,6 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
-          preload: true,
           routes: [
             GoRoute(
               path: '/web/timetable',
@@ -108,7 +105,6 @@ class WebRoutes {
           ],
         ),
         StatefulShellBranch(
-          preload: true,
           routes: [
             GoRoute(
               path: '/web/profile',

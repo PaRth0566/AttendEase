@@ -20,7 +20,7 @@ class WebAccountButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<FirebaseAuth?>(
-    future: kIsWeb ? WebAccountSession.ready : null,
+    future: kIsWeb ? WebAccountSession.afterStartup : null,
     builder: (context, session) =>
         _buildButton(context, kIsWeb ? session.data : _auth),
   );

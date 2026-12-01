@@ -24,6 +24,10 @@ VoidCallback watchWebViewRestored(VoidCallback onRestored) => () {};
 
 void notifyWebViewReady() {}
 
+bool prefersLightweightWebEffects() => false;
+
+VoidCallback watchWebEffects(VoidCallback onChanged) => () {};
+
 /// No-op outside the browser. See `web_platform_web.dart`.
 class WebModalHistory {
   WebModalHistory(VoidCallback closeModal);

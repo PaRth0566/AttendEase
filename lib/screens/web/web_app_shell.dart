@@ -6,6 +6,7 @@ import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'android_app_prompt.dart';
 import 'web_account_navigation.dart';
+import 'web_rendering.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
@@ -135,9 +136,10 @@ class _WebAppShellState extends State<WebAppShell> {
           child: _PhoneTopBar(onBrandTap: () => _go(0)),
           builder: (context, visible, child) => AnimatedSlide(
             offset: visible ? Offset.zero : const Offset(0, -1),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 220),
+            duration: WebRendering.duration(
+              context,
+              const Duration(milliseconds: 220),
+            ),
             curve: Curves.easeOutCubic,
             child: child,
           ),
@@ -172,6 +174,7 @@ class WebSwipeTabs extends StatefulWidget {
 class _WebSwipeTabsState extends State<WebSwipeTabs>
     with SingleTickerProviderStateMixin {
   late final _offset = AnimationController.unbounded(vsync: this);
+  final _openedTabs = <int>{};
   bool _settling = false;
 
   int get _index => widget.navigationShell.currentIndex;
@@ -214,17 +217,24 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
                 velocity.sign == offset.sign * _direction));
     _settling = true;
     try {
+      final adjacent = index - offset.sign.toInt();
+      final showPreview =
+          _openedTabs.contains(adjacent) &&
+          !WebRendering.lightweightOf(context);
       await _offset
           .animateTo(
-            commit ? offset.sign : 0,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 210),
+            commit && showPreview ? offset.sign : 0,
+            duration: showPreview
+                ? WebRendering.duration(
+                    context,
+                    const Duration(milliseconds: 210),
+                  )
+                : Duration.zero,
             curve: Curves.easeOutCubic,
           )
           .orCancel;
       if (mounted && commit && _index == index) {
-        widget.navigationShell.goBranch(index - offset.sign.toInt());
+        widget.navigationShell.goBranch(adjacent);
       }
     } on TickerCanceled {
       // A tab click or route change superseded the gesture.
@@ -237,46 +247,55 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
   Widget build(BuildContext context) {
     final narrow = AppBreakpoints.isWebMobile(context);
     final direction = _direction;
+    final lightweight = WebRendering.lightweightOf(context);
+    _openedTabs.add(_index);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final pages = AnimatedBuilder(
           animation: _offset,
-          builder: (context, _) => ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final (index, page) in widget.children.indexed)
-                  Offstage(
-                    offstage:
-                        index != _index &&
-                        (!narrow ||
-                            (index - _index) * _offset.value >= 0 ||
-                            (index - _index).abs() != 1),
-                    child: TickerMode(
-                      enabled: index == _index,
-                      child: IgnorePointer(
-                        ignoring: index != _index || _offset.value != 0,
-                        child: ExcludeSemantics(
-                          excluding: index != _index,
-                          child: Transform.translate(
-                            offset: Offset(
-                              narrow
-                                  ? (index - _index + _offset.value) *
-                                        width *
-                                        direction
-                                  : 0,
-                              0,
+          builder: (context, _) {
+            final offset = _offset.value;
+            final adjacent = _index - offset.sign.toInt();
+            // An unopened tab has no page to paint during the swipe.
+            final preview =
+                narrow &&
+                !lightweight &&
+                offset != 0 &&
+                _openedTabs.contains(adjacent);
+            return ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final (index, page) in widget.children.indexed)
+                    Offstage(
+                      offstage:
+                          index != _index && (!preview || index != adjacent),
+                      child: TickerMode(
+                        enabled: index == _index,
+                        child: IgnorePointer(
+                          ignoring: index != _index || _offset.value != 0,
+                          child: ExcludeSemantics(
+                            excluding: index != _index,
+                            child: Transform.translate(
+                              offset: Offset(
+                                preview
+                                    ? (index - _index + offset) *
+                                          width *
+                                          direction
+                                    : 0,
+                                0,
+                              ),
+                              child: RepaintBoundary(child: page),
                             ),
-                            child: RepaintBoundary(child: page),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         );
         if (!narrow) return pages;
         return GestureDetector(
@@ -480,22 +499,22 @@ class _PhoneTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final motion = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 240);
+    final motion = WebRendering.duration(
+      context,
+      const Duration(milliseconds: 240),
+    );
     const capsule = StadiumBorder();
     final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
-    return DecoratedBox(
-      key: const ValueKey('web-phone-nav-dock'),
-      decoration: BoxDecoration(
+    return ColoredBox(
+      color: p.raised,
+      child: Material(
+        key: const ValueKey('web-phone-nav-dock'),
         color: p.raised,
-        border: Border(top: BorderSide(color: p.rule)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Material(
-          type: MaterialType.transparency,
+        shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: SizedBox(
@@ -513,9 +532,7 @@ class _PhoneTabBar extends StatelessWidget {
                           curve: Curves.easeOutCubic,
                           offset: Offset(index.toDouble() * direction, 0),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 2,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
                             child: DecoratedBox(
                               decoration: ShapeDecoration(
                                 color: p.accentSoft,

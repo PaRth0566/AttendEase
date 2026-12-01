@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../screens/web/web_platform.dart';
+import '../screens/web/web_rendering.dart';
 
 /// Crossfades the app theme and supports a circular reveal for website toggles.
 ///
@@ -178,6 +179,11 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     BorderRadius? maskBorderRadius,
     BuildContext? triggerContext,
   }) async {
+    if (WebRendering.lightweightOf(context)) {
+      applyThemeChange();
+      onMidpoint?.call();
+      return;
+    }
     if (widget.radialReveal && triggerContext != null) {
       await _reveal(applyThemeChange, onMidpoint, triggerContext);
       return;

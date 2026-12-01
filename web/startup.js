@@ -16,9 +16,80 @@
     }
   }
 
-  window.attendEaseRendererConfig = usingSoftware()
-    ? { renderer: 'canvaskit', canvasKitForceCpuOnly: true }
-    : {};
+  const software = usingSoftware();
+  window.attendEaseRendererConfig = {
+    canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).href,
+    ...(software && { renderer: 'canvaskit', canvasKitForceCpuOnly: true }),
+  };
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const modestDevice = software ||
+    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
+    (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2);
+  const effects = document.documentElement.dataset;
+  let frameSample;
+  let nextSample = 0;
+  let slowRendering = false;
+  let smoothSamples = 0;
+
+  function updateEffects() {
+    const next = modestDevice || reducedMotion.matches || slowRendering
+      ? 'lightweight'
+      : 'full';
+    if (effects.attendeaseEffects === next) return;
+    effects.attendeaseEffects = next;
+    window.dispatchEvent(new Event('attendease-effects-changed'));
+  }
+
+  // A short visible-tab sample captures the cadence the browser can actually
+  // deliver, including OS/browser throttling and dropped frames. Sample only
+  // after paint, on resume, or during interaction, with no idle frame loop.
+  function sampleFrames() {
+    if (!firstFrame || document.hidden || graphicsLost || modestDevice ||
+        reducedMotion.matches || frameSample !== undefined ||
+        performance.now() < nextSample) return;
+    const intervals = [];
+    let previous;
+
+    function measure(now) {
+      if (previous !== undefined) intervals.push(now - previous);
+      previous = now;
+      if (intervals.length < 20) {
+        frameSample = requestAnimationFrame(measure);
+        return;
+      }
+      frameSample = undefined;
+      nextSample = performance.now() + 3000;
+      intervals.sort((a, b) => a - b);
+      const cadence = intervals[4];
+      const missedFrames = intervals.filter(ms => ms > cadence * 1.65).length;
+      if (cadence > 22 || missedFrames >= 5) {
+        slowRendering = true;
+        smoothSamples = 0;
+      } else if (slowRendering && ++smoothSamples >= 2) {
+        slowRendering = false;
+      }
+      updateEffects();
+    }
+
+    frameSample = requestAnimationFrame(measure);
+  }
+
+  function resetFrameSample() {
+    if (frameSample !== undefined) cancelAnimationFrame(frameSample);
+    frameSample = undefined;
+    nextSample = 0;
+    sampleFrames();
+  }
+
+  updateEffects();
+  reducedMotion.addEventListener('change', () => {
+    updateEffects();
+    resetFrameSample();
+  });
+  for (const event of ['pointerdown', 'wheel', 'resize']) {
+    window.addEventListener(event, sampleFrames, { passive: true });
+  }
 
   function showRetry(text) {
     message.textContent = text;
@@ -55,6 +126,7 @@
     const canvas = event.currentTarget;
     if (graphicsLost || (canvas.width <= 1 && canvas.height <= 1)) return;
     graphicsLost = true;
+    resetFrameSample();
     clearTimeout(startupTimer);
     fallback.hidden = true;
     loader.setAttribute('aria-label', 'Restoring AttendEase');
@@ -91,9 +163,13 @@
   document.addEventListener('visibilitychange', () => {
     waitForFirstFrame();
     resumeView();
+    resetFrameSample();
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) resumeView();
+    if (event.persisted) {
+      resumeView();
+      resetFrameSample();
+    }
   });
   window.addEventListener('attendease-view-ready', () => {
     firstFrame = true;
@@ -101,6 +177,8 @@
     if (!graphicsLost) {
       loader.hidden = true;
       fallback.hidden = true;
+      performance.mark('attendease-view-ready');
+      sampleFrames();
     }
   }, { once: true });
   waitForFirstFrame();

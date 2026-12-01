@@ -13,11 +13,13 @@ import 'firebase_options.dart';
 import 'router/app_router.dart';
 import 'screens/web/web_platform.dart';
 import 'screens/web/web_pull_to_refresh.dart';
+import 'screens/web/web_rendering.dart';
 import 'screens/web/website_theme.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
 import 'services/scheduled_fetch_service.dart';
+import 'services/web_account_session.dart';
 import 'services/web_report_store.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/theme_crossfade.dart';
@@ -32,7 +34,9 @@ void main() async {
   // page before the first frame paints, so on web we do as little as possible
   // here and move the rest off the critical path.
   if (kIsWeb) {
-    unawaited(AppRouter.watchWebSession());
+    final path = Uri.base.path;
+    final opensPublicWebsite = path == '/web' || path.startsWith('/web/');
+    if (!opensPublicWebsite) unawaited(AppRouter.watchWebSession());
 
     // The shader warm-up is deliberately NOT awaited on web. It exists to stop
     // the glass nav bar flashing white on its first paint, and that bar is
@@ -58,13 +62,26 @@ void main() async {
     // The web dashboard/calendar/profile read a report saved in localStorage
     // (never Firebase). Loaded before the first frame because the router's
     // redirect and start page both depend on whether one exists.
-    await WebReportStore.instance.load();
+    await WebReportStore.instance.load(refresh: false);
 
     // Keep the HTML loader visible until the initial route has painted.
     AppRouter.deferWebFirstFrame();
     runApp(const AttendEaseApp());
     await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
     notifyWebViewReady();
+    if (opensPublicWebsite) {
+      unawaited(
+        Future<void>.delayed(
+          const Duration(milliseconds: 750),
+          () async {
+            WebAccountSession.finishStartup();
+            await AppRouter.watchWebSession();
+          },
+        ),
+      );
+    } else {
+      WebAccountSession.finishStartup();
+    }
     return;
   }
 
@@ -275,7 +292,7 @@ class _AttendEaseAppState extends State<AttendEaseApp>
               child: Theme(
                 data: overlayTheme,
                 child: kIsWeb
-                    ? ThemeCrossfade(child: content)
+                    ? WebRendering(child: ThemeCrossfade(child: content))
                     : IncomingPdfHandler(child: ThemeCrossfade(child: content)),
               ),
             );

@@ -10,6 +10,7 @@ import 'web_day_planner.dart';
 import 'web_insights.dart';
 import 'web_lecture_budget.dart';
 import 'web_projection.dart';
+import 'web_rendering.dart';
 import 'web_share.dart';
 import 'web_ui.dart';
 
@@ -716,9 +717,10 @@ class _LedgerRow extends StatelessWidget {
       color: toneColor,
       target: r.isJunior ? null : s.requiredPercent / 100,
     );
-    final animationDuration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 180);
+    final animationDuration = WebRendering.duration(
+      context,
+      const Duration(milliseconds: 180),
+    );
     final chevron = AnimatedRotation(
       turns: open ? 0.25 : 0,
       duration: animationDuration,
