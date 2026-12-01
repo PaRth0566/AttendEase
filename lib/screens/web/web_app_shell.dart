@@ -506,8 +506,9 @@ class _PhoneTabBar extends StatelessWidget {
     const capsule = StadiumBorder();
     final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
-    return ColoredBox(
-      color: p.raised,
+    return FractionallySizedBox(
+      widthFactor: 0.82,
+      alignment: Alignment.bottomCenter,
       child: Material(
         key: const ValueKey('web-phone-nav-dock'),
         color: p.raised,

@@ -793,11 +793,17 @@ void main() {
       final capsule = tester.widget<Material>(dock);
       expect(capsule.shape, isA<StadiumBorder>());
       final bounds = tester.getRect(dock);
-      final backing = find.ancestor(of: dock, matching: find.byType(ColoredBox)).first;
-      expect(tester.widget<ColoredBox>(backing).color, capsule.color);
-      expect(tester.getRect(backing), bounds);
-      expect(bounds.left, 0);
-      expect(bounds.right, size.width);
+      expect(
+        find.ancestor(
+          of: dock,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ColoredBox && identical(widget.child, capsule),
+          ),
+        ),
+        findsNothing,
+      );
+      expect(bounds.width, closeTo(size.width * 0.82, 0.01));
+      expect(bounds.center.dx, closeTo(size.width / 2, 0.01));
       expect(bounds.bottom, size.height);
       expect(
         tester.getRect(find.byType(WebPageScaffold)).bottom,
