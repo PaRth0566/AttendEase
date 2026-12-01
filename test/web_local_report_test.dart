@@ -780,16 +780,22 @@ void main() {
 
     testWidgets('phone: bottom tabs switch screens', (tester) async {
       await WebReportStore.instance.save(sampleReport());
-      const size = Size(390, 844);
+      const size = Size(480, 844);
       await pumpAt(tester, '/web/dashboard', size: size, bottomInset: 24);
       final dock = find.byKey(const ValueKey('web-phone-nav-dock'));
       final bounds = tester.getRect(dock);
-      expect(bounds.center.dx, closeTo(size.width / 2, 1));
-      expect(bounds.bottom, lessThanOrEqualTo(size.height - 24));
+      expect(bounds.left, 0);
+      expect(bounds.right, size.width);
+      expect(bounds.bottom, size.height);
       expect(
         tester.getRect(find.byType(WebPageScaffold)).bottom,
-        lessThan(bounds.top),
+        bounds.top,
       );
+      final tabContent = find.descendant(
+        of: dock,
+        matching: find.byType(Material),
+      );
+      expect(tester.getRect(tabContent).bottom, size.height - 24);
       expect(find.byType(BackdropFilter), findsNothing);
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();

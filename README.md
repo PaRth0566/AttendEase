@@ -1,7 +1,7 @@
 <div align="center">
   <h1>AttendEase</h1>
   <img src="assets/icon/app_icon2.png" alt="Attend Ease Logo" width="120" height="120" /><br /><br />
-<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" width="315" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app/web/home"><img src="https://img.shields.io/badge/Open_it_on-Web_App-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open it on Web App" width="298" height="40" hspace="8" vspace="4" /></a><br><br>
+<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" width="315" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app/web/home"><img src="https://img.shields.io/badge/Open_the-Website-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open the AttendEase website" width="298" height="40" hspace="8" vspace="4" /></a><br><br>
 <a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.3-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.3" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Dart-3.10.7%2B-40C4FF?labelColor=333333&logo=dart&logoColor=40C4FF" alt="Dart 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
 </div>
 
@@ -12,7 +12,11 @@
 
 **AttendEase** helps SVKM students answer *can I skip this lecture and still meet my attendance targets?* Import a detailed SAP attendance PDF to see your overall and subject attendance, look back at individual lectures, and plan what to attend next. AttendEase supports Degree College and Junior College (FYJC and SYJC).
 
-The Android app tracks attendance and fetches reports directly from SAP. The browser planner works with a detailed SAP PDF and opens without an account.
+### Where to use AttendEase
+
+- **Android app** offers manual attendance tracking, SAP PDF import, and direct SAP fetching with optional auto-refresh. [Get AttendEase on Google Play](https://play.google.com/store/apps/details?id=com.parthm.attendease)
+- **Public website** opens without an account. Try the sample dashboard or import a detailed SAP PDF to use the browser planner. [Open the website](https://attendease-cbc6f.web.app/web/home)
+- **Signed-in web app** opens from **Log in** or **Web app** in the website header. It includes the account dashboard, calendar, profile, and cloud backup and restore. Download PDFs manually using the SAP Portal link and import them into the app.
 
 > [!IMPORTANT]
 > Verify your attendance against official college records before acting on a projection. Forecasts use your report, attendance targets, and weekly timetable.
@@ -39,9 +43,9 @@ The Android app tracks attendance and fetches reports directly from SAP. The bro
 
 #### 📥 Getting your data in
 
-- **On-device PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
+- **Local PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
 - **Semester-based SAP fetch on Android** downloads the current semester’s report. Switch semesters under **Profile → Active Semester** to fetch a past report, or choose **Fetch all missing semesters** to retrieve them together.
-- **Optional Android auto-refresh** fetches the current semester when you open the app and SAP downloads are available. If you opt in, your portal login is stored in your phone’s encrypted keystore.
+- **Optional Android auto-refresh** checks for a newer current-semester report when you open the app. You can also enable a nightly fetch and pause or resume auto-refresh from **Profile → Auto-Refresh from SAP**. Your portal credentials stay in encrypted storage on the phone.
 - **Android re-import and manual setup** let you refresh an existing report, or add subjects and a timetable yourself. The app asks before replacing data when a report belongs to a different student or course.
 
 #### 📊 Making sense of it
@@ -55,14 +59,16 @@ The Android app tracks attendance and fetches reports directly from SAP. The bro
 
 #### 🔐 Platform & privacy
 
-- **Browser storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. Returning visitors go straight to their saved dashboard. Replacing the report replaces its saved edits.
+- **Public website storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. Returning visitors can reopen the saved dashboard. Replacing the report replaces its saved edits.
 - **Optional web analysis** is available to signed-in users for other PDF formats. The browser sends the PDF to the analysis service only after consent. This returns subject totals. The calendar and timetable-based insights use detailed SAP reports.
-- **Android account and Play features** include optional Firebase cloud backup, in-app updates for Google Play installs, and an interactive feature tour.
+- **Account features** include Firebase sign-in and optional attendance backup and restore across Android and the signed-in web app. The public website’s saved report and simulations stay in the browser.
+- **Android features** include an interactive feature tour and in-app updates for Google Play installs.
 
 #### 🎨 Look and feel
 
 - **Android** uses liquid glass navigation, swipeable tabs, and expanding page transitions.
-- **Web** uses a single light/dark toggle, responsive layouts, consistent AttendEase branding, and animated frosted glass tooltips for controls and charts.
+- **Public website** uses a responsive layout with edge-to-edge bottom navigation on phones and a circular light/dark reveal that takes 450 ms in either direction.
+- **Signed-in web app** uses the app’s original light and dark palettes and a 300 ms crossfade. During browser startup or graphics recovery, AttendEase keeps a loading screen visible while the page reopens.
 
 ---
 
@@ -127,7 +133,7 @@ The local SAP PDF workflow runs without the analysis backend. See the [backend g
 **Backend**: Express 4, `firebase-admin` (ID-token verification), `express-rate-limit`, `multer` (in-memory), `file-type` (magic-byte PDF validation).
 
 > [!NOTE]
-> **Vendored dependency**: `third_party/liquid_glass_widgets/` is a patched copy of `liquid_glass_widgets` 0.18.4, wired in via `dependency_overrides`. Upstream squashes the nav pill *along* its direction of travel — the inverse of squash-and-stretch — which necked the pill to ~0.6× width on a full-width trip so it read as vanishing rather than sliding. The driving constants are literals with no parameter reaching them, so the fix required owning the source. Every edit is tagged `AttendEase patch` and pinned by tests. Read `third_party/liquid_glass_widgets/README.attendease.md` before upgrading.
+> The project uses a vendored copy of `liquid_glass_widgets` 0.18.4 through `dependency_overrides`. Its patches cover the animated navigation indicator and clipping for the lightweight glass blur. [Vendored dependency notes](third_party/liquid_glass_widgets/README.attendease.md)
 
 ---
 
@@ -162,7 +168,7 @@ flutter analyze
 flutter test
 ```
 
-The suite covers PDF parsing and semester routing, Degree and Junior College attendance rules, lecture budgets and skip projections, report storage and restore, and responsive web layouts and tooltips.
+The suite covers PDF parsing and semester routing, Degree and Junior College attendance rules, lecture budgets and skip projections, report storage and restore, and responsive web layouts. It also checks the separate website and app palettes, theme switching, and mobile tab navigation.
 
 ---
 

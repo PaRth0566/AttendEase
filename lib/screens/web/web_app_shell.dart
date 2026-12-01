@@ -486,78 +486,61 @@ class _PhoneTabBar extends StatelessWidget {
     const capsule = StadiumBorder();
     final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: DecoratedBox(
-            key: const ValueKey('web-phone-nav-dock'),
-            decoration: ShapeDecoration(
-              color: p.raised,
-              shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
-              shadows: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: p.dark ? 0.28 : 0.12),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              shape: capsule,
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: SizedBox(
-                  height: 52,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: FractionallySizedBox(
-                            alignment: AlignmentDirectional.centerStart,
-                            widthFactor: 1 / _dests.length,
-                            heightFactor: 1,
-                            child: AnimatedSlide(
-                              duration: motion,
-                              curve: Curves.easeOutCubic,
-                              offset: Offset(index.toDouble() * direction, 0),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    color: p.accentSoft,
-                                    shape: capsule,
-                                  ),
-                                ),
+    return DecoratedBox(
+      key: const ValueKey('web-phone-nav-dock'),
+      decoration: BoxDecoration(
+        color: p.raised,
+        border: Border(top: BorderSide(color: p.rule)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: SizedBox(
+              height: 52,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: FractionallySizedBox(
+                        alignment: AlignmentDirectional.centerStart,
+                        widthFactor: 1 / _dests.length,
+                        heightFactor: 1,
+                        child: AnimatedSlide(
+                          duration: motion,
+                          curve: Curves.easeOutCubic,
+                          offset: Offset(index.toDouble() * direction, 0),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 2,
+                            ),
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: p.accentSoft,
+                                shape: capsule,
                               ),
                             ),
                           ),
                         ),
                       ),
-                      Row(
-                        children: [
-                          for (var i = 0; i < _dests.length; i++)
-                            Expanded(
-                              child: _PhoneTab(
-                                key: ValueKey(_dests[i].label),
-                                dest: _dests[i],
-                                selected: i == index,
-                                onTap: () => onSelect(i),
-                              ),
-                            ),
-                        ],
-                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _dests.length; i++)
+                        Expanded(
+                          child: _PhoneTab(
+                            key: ValueKey(_dests[i].label),
+                            dest: _dests[i],
+                            selected: i == index,
+                            onTap: () => onSelect(i),
+                          ),
+                        ),
                     ],
                   ),
-                ),
+                ],
               ),
             ),
           ),
