@@ -33,10 +33,7 @@ test('parses rows, stats and metadata', () => {
   assert.equal(r.name, 'HARDIK RATHOD');
   assert.equal(r.semester, 'Semester 5');
   assert.equal(r.semesterNumber, 5);
-  // On this label-first header shape the "between Academic Session and
-  // Program Name" rule captures the session tail — the Dart parser's exact
-  // behaviour on the same input, which is what this port promises.
-  assert.equal(r.course, '2026-2027, Semester V');
+  assert.equal(r.course, 'Bachelor of Science (Computer Science)');
   assert.equal(r.startDate, '2026-07-01');
   assert.equal(r.endDate, '2026-10-07');
   assert.equal(r.year, '2026-2027');
@@ -70,6 +67,7 @@ test('junior college FYJC routing', () => {
   const r = parseReportText(text);
   assert.equal(r.collegeType, 'junior');
   assert.equal(r.term, 'FYJC');
+  assert.equal(r.course, 'H.S.C (Science)');
   assert.equal(r.semester, '');
   assert.equal(r.semesterNumber, null);
 });

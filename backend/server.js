@@ -56,7 +56,7 @@ const analysisLimiter = rateLimit({
   message: { error: 'Too many requests. Please wait.' },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.user?.uid ?? req.ip,
+  keyGenerator: (req) => req.user.uid,
 });
 
 const healthLimiter = rateLimit({
@@ -68,11 +68,11 @@ const healthLimiter = rateLimit({
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
 });
 
 // ── Model Fallback Chain ──────────────────────────────────────────────────────
-// Tried top-to-bottom; advances to the next on HTTP 503 (model overloaded).
+// Tried top-to-bottom when a model is overloaded or times out.
 const GEMINI_MODELS = [
   'gemini-3-flash-preview',
   'gemini-2.5-flash',
@@ -82,11 +82,11 @@ const GEMINI_MODELS = [
 
 /**
  * Calls the Gemini generateContent API, trying each model in GEMINI_MODELS
- * order. Falls back to the next model on 503 overloaded errors only.
- * Throws on any other error or when all models are exhausted.
+ * order, within a shared deadline. Other errors propagate immediately.
  */
 async function callWithFallback(prompt, pdfPart) {
   let lastError;
+  const deadline = AbortSignal.timeout(45_000);
   for (const model of GEMINI_MODELS) {
     try {
       console.log(`[Gemini] Trying model: ${model}`);
@@ -96,16 +96,20 @@ async function callWithFallback(prompt, pdfPart) {
           contents: [{ role: 'user', parts: [{ text: prompt }, pdfPart] }],
           generationConfig: { responseMimeType: 'application/json' },
         },
-        { headers: { 'Content-Type': 'application/json' } }
+        {
+          headers: { 'Content-Type': 'application/json' },
+          timeout: 15_000,
+          signal: deadline,
+        }
       );
       console.log(`[Gemini] Success with model: ${model}`);
       return response;
     } catch (err) {
-      if (err.response?.status === 503) {
-        console.warn(`[Gemini] ${model} is overloaded (503), trying next fallback...`);
+      if (!deadline.aborted && (err.response?.status === 503 || err.code === 'ECONNABORTED')) {
+        console.warn(`[Gemini] ${model} unavailable, trying next fallback`);
         lastError = err;
       } else {
-        throw err; // Non-503 errors propagate immediately
+        throw err;
       }
     }
   }
@@ -197,7 +201,7 @@ RULES:
 
     res.json({ success: true, insights });
   } catch (err) {
-    console.error("Attendance Analysis Error:", err.response?.data || err.message);
+    console.error('Attendance analysis failed:', err.response?.status ?? err.code ?? err.name);
     res.status(500).json({ success: false, error: 'Failed to analyze attendance report. See backend logs.' });
   }
 });

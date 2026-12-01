@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/subject_dao.dart';
 import 'cloud_sync_service.dart';
-import 'local_data_reset_service.dart';
 import 'local_pdf_parser.dart';
 import 'pdf_attendance_import_service.dart';
 import 'report_owner_check.dart';
@@ -350,13 +349,16 @@ class AttendanceReportSyncService {
       data: data,
       targetSemester: targetSemester,
     );
-    var replaced = false;
     if (mismatch != null) {
       final confirmed = await confirmReplace?.call(mismatch) ?? false;
       if (!confirmed) return null;
-      await const LocalDataResetService().clearAllAcademicData();
-      replaced = true;
     }
+
+    await PdfAttendanceImportService().replaceSemesterFromParsedPdf(
+      data: data,
+      semester: targetSemester,
+      replaceAllAcademicData: mismatch != null,
+    );
 
     await prefs.setInt('semester', targetSemester);
     if (targetCollegeType == 'junior' && targetTerm != null) {
@@ -367,17 +369,13 @@ class AttendanceReportSyncService {
     }
     if (updateProfile) await applyProfileFields(data, prefs);
 
-    await PdfAttendanceImportService().replaceSemesterFromParsedPdf(
-      data: data,
-      semester: targetSemester,
-    );
     // Record when attendance was last imported (any source), for the dashboard
     // "Updated …" line, and what was imported, for the next unchanged check.
     await prefs.setInt(_lastUpdatedKey, DateTime.now().millisecondsSinceEpoch);
     await prefs.setString(fingerprintKey, fingerprint);
     return (
       semester: targetSemester,
-      replaced: replaced,
+      replaced: mismatch != null,
       term: targetTerm,
       collegeType: targetCollegeType,
       unchanged: false,

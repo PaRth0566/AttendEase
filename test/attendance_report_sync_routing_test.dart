@@ -65,6 +65,9 @@ void main() {
     );
 
     expect(mobile?.semester, 5);
+    expect(web.program, 'Bachelor of Science (Computer Science)');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('course'), web.program);
     final mobileSubjects = await SubjectDao().getSubjectsBySemester(5);
     final mobileStats = await AttendanceDao().getAttendanceStats(5);
     final webStats = web.stats;

@@ -12,6 +12,8 @@ import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val incomingPdfChannel = "com.parthm.attendease/incoming_pdf"
@@ -31,6 +33,8 @@ class MainActivity : FlutterActivity() {
      * later resume would replay the same import.
      */
     private var pendingPdf: Map<String, Any?>? = null
+    private var dartListeningForPdfs = false
+    private val pdfReader = Executors.newSingleThreadExecutor()
 
     /**
      * Cap on an incoming file. A semester report is a few hundred KB; anything
@@ -47,6 +51,11 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate()
+    }
+
+    override fun onDestroy() {
+        pdfReader.shutdownNow()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -101,6 +110,7 @@ class MainActivity : FlutterActivity() {
                 setMethodCallHandler { call, result ->
                     when (call.method) {
                         "getInitialPdf" -> {
+                            dartListeningForPdfs = true
                             result.success(pendingPdf)
                             pendingPdf = null
                         }
@@ -181,7 +191,7 @@ class MainActivity : FlutterActivity() {
         // The launch intent. Parked rather than pushed: this runs during
         // onCreate, so Dart's main() has not registered its handler yet and a
         // push here would land on nobody. Dart pulls it with getInitialPdf.
-        consumeIntent(intent, push = false)
+        consumeIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -189,18 +199,17 @@ class MainActivity : FlutterActivity() {
         // singleTop: a PDF tapped while AttendEase is already running lands here
         // rather than in a new instance. Dart is listening by now, so push.
         setIntent(intent)
-        consumeIntent(intent, push = true)
+        consumeIntent(intent)
     }
 
     /**
      * Pulls a PDF out of [intent] and either pushes it to Dart or parks it for
      * the next getInitialPdf.
      *
-     * The read happens now, not on demand: the read permission the chooser
-     * grants is scoped to this intent's delivery, so deferring it until Dart
-     * asks is how a content:// URI turns into a SecurityException.
+     * Start the read during intent delivery so the activity's temporary URI
+     * grant is available. Keep provider I/O off the activity thread.
      */
-    private fun consumeIntent(intent: Intent?, push: Boolean) {
+    private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
         // The activity holds onto its intent, so a recreated activity — process
         // death, or any configuration change that outlives the portrait lock —
@@ -208,13 +217,19 @@ class MainActivity : FlutterActivity() {
         // the user already dealt with. Mark it instead.
         if (intent.getBooleanExtra(EXTRA_PDF_CONSUMED, false)) return
         val uri = extractPdfUri(intent) ?: return
-        intent.putExtra(EXTRA_PDF_CONSUMED, true)
-        val payload = readPdf(uri) ?: return
-        val channel = incomingPdf
-        if (push && channel != null) {
-            channel.invokeMethod("onPdfReceived", payload)
-        } else {
-            pendingPdf = payload
+        pdfReader.execute {
+            val payload = readPdf(uri)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                intent.putExtra(EXTRA_PDF_CONSUMED, true)
+                if (payload != null) {
+                    if (dartListeningForPdfs) {
+                        incomingPdf?.invokeMethod("onPdfReceived", payload)
+                    } else {
+                        pendingPdf = payload
+                    }
+                }
+            }
         }
     }
 
@@ -252,9 +267,18 @@ class MainActivity : FlutterActivity() {
         return try {
             val size = querySize(uri)
             if (size != null && size > maxPdfBytes) return null
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return null
-            if (bytes.isEmpty() || bytes.size > maxPdfBytes) return null
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) return null
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (output.size().toLong() + read > maxPdfBytes) return null
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            } ?: return null
             // Trust the bytes, not the name or the declared type. WhatsApp and
             // Drive hand over opaque URIs with no .pdf anywhere in them
             // (content://com.whatsapp.provider.media/item/4eb68bb2-...), so the

@@ -310,14 +310,22 @@ class AttendanceDao {
     Iterable<String> dates,
   ) async {
     final db = await DBHelper.instance.database;
-    await db.transaction((txn) async {
-      for (final date in dates) {
-        await txn.insert('imported_report_dates', {
-          'semester': semester,
-          'date': date,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-    });
+    await db.transaction(
+      (txn) => addImportedReportDatesWith(txn, semester, dates),
+    );
+  }
+
+  Future<void> addImportedReportDatesWith(
+    DatabaseExecutor txn,
+    int semester,
+    Iterable<String> dates,
+  ) async {
+    for (final date in dates) {
+      await txn.insert('imported_report_dates', {
+        'semester': semester,
+        'date': date,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
   }
 
   // ================================
@@ -477,118 +485,126 @@ class AttendanceDao {
   /// timetable remains a reusable plan for future weeks.
   Future<void> reconcileNotConductedLectures(int semester) async {
     final db = await DBHelper.instance.database;
-    await db.transaction((txn) async {
-      final teachingDates = await txn.rawQuery(
+    await db.transaction(
+      (txn) => reconcileNotConductedLecturesWith(txn, semester),
+    );
+  }
+
+  Future<void> reconcileNotConductedLecturesWith(
+    DatabaseExecutor txn,
+    int semester,
+  ) async {
+    final teachingDates = await txn.rawQuery(
+      '''
+      SELECT DISTINCT substr(a.date, 1, 10) AS date
+      FROM attendance_records a
+      INNER JOIN timetable t ON a.timetable_entry_id = t.id
+      INNER JOIN subjects s ON t.subject_id = s.id
+      WHERE s.semester = ?
+        AND a.source = 'pdf'
+        AND a.status IN ('P', 'A', 'NU')
+        AND a.date NOT LIKE 'pad_%'
+      ''',
+      [semester],
+    );
+
+    // A semester has a few hundred teaching dates but only seven weekdays and
+    // a dozen subjects, so the plan per weekday and each subject's seed row
+    // are read once and reused instead of re-queried for every date.
+    final plannedByWeekday = <int, List<Map<String, Object?>>>{};
+    final seedIdBySubject = <int, int?>{};
+
+    for (final dateRow in teachingDates) {
+      final date = dateRow['date'] as String;
+      final weekday = DateTime.parse(date).weekday;
+      final planned = plannedByWeekday[weekday] ??= await txn.rawQuery(
         '''
-        SELECT DISTINCT substr(a.date, 1, 10) AS date
-        FROM attendance_records a
-        INNER JOIN timetable t ON a.timetable_entry_id = t.id
+        SELECT t.subject_id, COUNT(*) AS lecture_count
+        FROM timetable t
         INNER JOIN subjects s ON t.subject_id = s.id
-        WHERE s.semester = ?
-          AND a.source = 'pdf'
-          AND a.status IN ('P', 'A', 'NU')
-          AND a.date NOT LIKE 'pad_%'
+        WHERE s.semester = ? AND t.day_of_week = ?
+        GROUP BY t.subject_id
         ''',
-        [semester],
+        [semester, weekday],
       );
 
-      // A semester has a few hundred teaching dates but only seven weekdays and
-      // a dozen subjects, so the plan per weekday and each subject's seed row
-      // are read once and reused instead of re-queried for every date.
-      final plannedByWeekday = <int, List<Map<String, Object?>>>{};
-      final seedIdBySubject = <int, int?>{};
+      for (final slot in planned) {
+        final subjectId = (slot['subject_id'] as num).toInt();
+        final plannedCount = (slot['lecture_count'] as num).toInt();
 
-      for (final dateRow in teachingDates) {
-        final date = dateRow['date'] as String;
-        final weekday = DateTime.parse(date).weekday;
-        final planned = plannedByWeekday[weekday] ??= await txn.rawQuery(
+        // No staleness test here, deliberately. The original guard skipped any
+        // subject the report did not mention on this date — which is the
+        // definition of a lecture that was not conducted, so it made NC
+        // unreachable in the only case it exists for.
+        //
+        // Replacing it with "has this subject been seen on this weekday
+        // elsewhere?" was no better: a subject that never appears in the
+        // report at all (dropped, or cancelled every week) is exactly the one
+        // whose planned lectures were not conducted, and that test skipped it.
+        //
+        // So the planned slot is trusted. This method only visits dates the
+        // report actually covers, and only fills slots the report leaves
+        // unaccounted for: if the timetable says the lecture was scheduled and
+        // the report does not record it, it was not conducted. The cost is a
+        // subject whose slot moved weekday mid-semester keeps producing NC on
+        // the old day until the timetable is corrected — visible, but harmless,
+        // since NC is excluded from every attendance calculation.
+
+        final representedCountResult = await txn.rawQuery(
           '''
-          SELECT t.subject_id, COUNT(*) AS lecture_count
-          FROM timetable t
-          INNER JOIN subjects s ON t.subject_id = s.id
-          WHERE s.semester = ? AND t.day_of_week = ?
-          GROUP BY t.subject_id
+          SELECT COUNT(*) AS lecture_count
+          FROM attendance_records a
+          INNER JOIN timetable t ON a.timetable_entry_id = t.id
+          WHERE t.subject_id = ?
+            AND substr(a.date, 1, 10) = ?
           ''',
-          [semester, weekday],
+          [subjectId, date],
         );
+        final representedCount =
+            (representedCountResult.first['lecture_count'] as num).toInt();
+        final missing = plannedCount - representedCount;
+        if (missing <= 0) continue;
 
-        for (final slot in planned) {
-          final subjectId = (slot['subject_id'] as num).toInt();
-          final plannedCount = (slot['lecture_count'] as num).toInt();
-
-          // No staleness test here, deliberately. The original guard skipped any
-          // subject the report did not mention on this date — which is the
-          // definition of a lecture that was not conducted, so it made NC
-          // unreachable in the only case it exists for.
-          //
-          // Replacing it with "has this subject been seen on this weekday
-          // elsewhere?" was no better: a subject that never appears in the
-          // report at all (dropped, or cancelled every week) is exactly the one
-          // whose planned lectures were not conducted, and that test skipped it.
-          //
-          // So the planned slot is trusted. This method only visits dates the
-          // report actually covers, and only fills slots the report leaves
-          // unaccounted for: if the timetable says the lecture was scheduled and
-          // the report does not record it, it was not conducted. The cost is a
-          // subject whose slot moved weekday mid-semester keeps producing NC on
-          // the old day until the timetable is corrected — visible, but harmless,
-          // since NC is excluded from every attendance calculation.
-
-          final representedCountResult = await txn.rawQuery(
-            '''
-            SELECT COUNT(*) AS lecture_count
-            FROM attendance_records a
-            INNER JOIN timetable t ON a.timetable_entry_id = t.id
-            WHERE t.subject_id = ?
-              AND substr(a.date, 1, 10) = ?
-            ''',
-            [subjectId, date],
+        if (!seedIdBySubject.containsKey(subjectId)) {
+          final seedRows = await txn.query(
+            'timetable',
+            columns: ['id'],
+            where: 'day_of_week = 0 AND subject_id = ?',
+            whereArgs: [subjectId],
+            limit: 1,
           );
-          final representedCount =
-              (representedCountResult.first['lecture_count'] as num).toInt();
-          final missing = plannedCount - representedCount;
-          if (missing <= 0) continue;
-
-          if (!seedIdBySubject.containsKey(subjectId)) {
-            final seedRows = await txn.query(
-              'timetable',
-              columns: ['id'],
-              where: 'day_of_week = 0 AND subject_id = ?',
-              whereArgs: [subjectId],
-              limit: 1,
-            );
-            seedIdBySubject[subjectId] =
-                seedRows.isEmpty ? null : seedRows.first['id'] as int;
-          }
-          final seedId = seedIdBySubject[subjectId];
-          if (seedId == null) continue;
-          final existingRows = await txn.query(
-            'attendance_records',
-            columns: ['date'],
-            where: 'timetable_entry_id = ? AND date LIKE ?',
-            whereArgs: [seedId, '$date%'],
-          );
-          final used = existingRows.map((row) => row['date'] as String).toSet();
-          var suffix = 1;
-          for (var i = 0; i < missing; i++) {
-            var key = suffix == 1 ? date : '${date}_$suffix';
-            while (used.contains(key)) {
-              suffix++;
-              key = '${date}_$suffix';
-            }
-            used.add(key);
+          seedIdBySubject[subjectId] = seedRows.isEmpty
+              ? null
+              : seedRows.first['id'] as int;
+        }
+        final seedId = seedIdBySubject[subjectId];
+        if (seedId == null) continue;
+        final existingRows = await txn.query(
+          'attendance_records',
+          columns: ['date'],
+          where: 'timetable_entry_id = ? AND date LIKE ?',
+          whereArgs: [seedId, '$date%'],
+        );
+        final used = existingRows.map((row) => row['date'] as String).toSet();
+        var suffix = 1;
+        for (var i = 0; i < missing; i++) {
+          var key = suffix == 1 ? date : '${date}_$suffix';
+          while (used.contains(key)) {
             suffix++;
-            await txn.insert('attendance_records', {
-              'timetable_entry_id': seedId,
-              'date': key,
-              'status': 'NC',
-              'source': 'schedule',
-              'original_status': 'NC',
-            });
+            key = '${date}_$suffix';
           }
+          used.add(key);
+          suffix++;
+          await txn.insert('attendance_records', {
+            'timetable_entry_id': seedId,
+            'date': key,
+            'status': 'NC',
+            'source': 'schedule',
+            'original_status': 'NC',
+          });
         }
       }
-    });
+    }
   }
 
   // ================================

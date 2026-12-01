@@ -108,6 +108,18 @@ class _LoginScreenState extends State<LoginScreen> {
     // them on the old answer.
     AppRouter.invalidateDataCache();
 
+    try {
+      await AuthService.prepareLocalAccount(
+        user.uid,
+        adoptLegacy: false,
+        isCurrent: () => FirebaseAuth.instance.currentUser?.uid == user.uid,
+      );
+    } catch (_) {
+      if (mounted) context.go(AppRouter.accountStoragePath);
+      return;
+    }
+    if (FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+
     final creationTime = user.metadata.creationTime;
     final lastSignIn = user.metadata.lastSignInTime;
     bool isBrandNewUser = false;
@@ -116,12 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final daysSinceCreation = DateTime.now().difference(creationTime).inDays;
       if (daysSinceCreation >= 30) {
         try {
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .delete();
-          await user.delete();
-          await _authService.signOut();
+          await _authService.deleteAccount();
         } catch (_) {}
 
         if (!mounted) return;
@@ -177,6 +184,7 @@ class _LoginScreenState extends State<LoginScreen> {
           // Restore SharedPreferences
           final Map<String, dynamic> prefsData = data['preferences'] ?? {};
           for (var entry in prefsData.entries) {
+            if (!CloudSyncService.isPrefKeyAllowed(entry.key)) continue;
             final value = entry.value;
             if (value is String) {
               await prefs.setString(entry.key, value);

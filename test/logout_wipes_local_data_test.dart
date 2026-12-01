@@ -1,139 +1,81 @@
-// Regression: signing out on the web left the previous account's data behind.
-//
-// `AuthService.signOut()` wiped the local database only under `if (!kIsWeb)`,
-// on the assumption that the web build has no database. It does — db_helper.dart
-// opens one through `databaseFactoryFfiWeb`, backed by IndexedDB — so on web the
-// rows survived sign-out. `prefs.clear()` still ran and the router's memoised
-// "has setup data?" answer was invalidated, so the next `/app/*` redirect
-// re-queried, found the *previous* user's subjects still present, and admitted
-// the new user straight into them: one account seeing another's attendance on a
-// shared browser.
-//
-// ## Why this reads the source instead of calling signOut()
-//
-// The behavioural test — seed the database, call signOut(), assert every table
-// is empty — is the one worth having, and it is not reachable here: AuthService
-// holds `FirebaseAuth.instance` and a `GoogleSignIn`, so constructing one needs
-// a live Firebase app, and signOut() talks to both providers before it touches
-// the database. There is no seam to inject past them today.
-//
-// So this asserts the narrower invariant the plan calls for instead: that the
-// wipe is unconditional. That is exactly the bug — the wipe was never missing,
-// only skipped on one platform — and it is the one property a platform guard
-// creeping back in would break. It cannot catch a wipe that runs and fails; the
-// try/catch there is deliberate and logs.
-import 'dart:io';
-
+import 'package:attend_ease/database/db_helper.dart';
+import 'package:attend_ease/database/subject_dao.dart';
+import 'package:attend_ease/models/subject.dart';
 import 'package:attend_ease/services/auth_service.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
-
-/// The body of `AuthService.signOut()`, from its signature to the router-cache
-/// invalidation that closes it, **with line comments stripped**.
-///
-/// Stripping matters: the wipe carries a comment explaining why it is *not*
-/// guarded by `kIsWeb`, so a raw substring search would match the explanation
-/// of the fix and report the bug it documents.
-String signOutCode() {
-  final source = File('lib/services/auth_service.dart').readAsStringSync();
-
-  const signature = 'Future<void> signOut() async {';
-  final start = source.indexOf(signature);
-  expect(
-    start,
-    isNot(-1),
-    reason:
-        'AuthService.signOut() was renamed or resignatured; this test '
-        'reads it by name and can no longer find it',
-  );
-
-  // The invalidation is the last statement in the method and exists precisely
-  // because the wipe above it ran, so it is a stable end marker.
-  const terminator = 'AppRouter.invalidateDataCache();';
-  final end = source.indexOf(terminator, start);
-  expect(
-    end,
-    isNot(-1),
-    reason:
-        'signOut() no longer ends by invalidating the router data cache; '
-        'if the wipe moved, move this test with it',
-  );
-
-  return source
-      .substring(start, end)
-      .split('\n')
-      .where((line) => !line.trimLeft().startsWith('//'))
-      .join('\n');
-}
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  test('signOut wipes local data on every platform, web included', () {
-    final code = signOutCode();
-
-    expect(
-      code,
-      isNot(contains('kIsWeb')),
-      reason:
-          'the local-data wipe is guarded by a platform check again. The '
-          'web build has a real IndexedDB-backed database, so skipping the '
-          'wipe there leaks one account\'s subjects into the next session.',
-    );
-  });
-
-  test('signOut wipes every table that holds user data', () {
-    final code = signOutCode();
-
-    // The full set db_helper.dart creates. A table added to the schema and not
-    // added here would survive sign-out and leak the same way.
-    for (final table in const [
-      'attendance_records',
-      'timetable',
-      'subjects',
-      'imported_report_dates',
-    ]) {
-      expect(
-        code,
-        contains("delete('$table')"),
-        reason: '$table is not wiped on sign-out',
-      );
-    }
-
-    expect(
-      code,
-      contains('clearAccountPreferences(prefs)'),
-      reason:
-          'SharedPreferences still holds the previous account\'s setup '
-          'flags and target percentage',
-    );
-  });
-
-  test('signOut removes the SAP login and everything that uses it', () {
-    final code = signOutCode();
-
-    expect(
-      code,
-      contains('PortalCredentialsStore().wipe()'),
-      reason:
-          'the SVKM id + password live in the keystore, which prefs.clear() '
-          'does not reach; left there, the next account to finish setup '
-          'auto-refreshes with the previous person\'s SAP login',
-    );
-    expect(
-      code,
-      contains('ScheduledFetchService.disable()'),
-      reason: 'the nightly SAP fetch job is left scheduled after logout',
-    );
-    expect(
-      code,
-      contains("execute('VACUUM')"),
-      reason:
-          'DELETE leaves the old rows\' bytes in the SQLite file\'s free '
-          'pages until VACUUM rewrites it',
-    );
-  });
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
 
   test(
-    'web sign-out preserves site preferences and clears account preferences',
+    'an account switch waits for local cleanup and can retry after a failure',
+    () async {
+      SharedPreferences.setMockInitialValues({'full_name': 'First student'});
+      FlutterSecureStorage.setMockInitialValues({
+        'svkm_portal_username': 'first',
+      });
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('dexterous.com/flutter/local_notifications'),
+        (call) async => call.method == 'initialize' ? true : null,
+      );
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('com.parthm.attendease/nightly'),
+        (_) async => null,
+      );
+      DBHelper.databaseFileName = 'account_storage_switch_test.db';
+      final dbPath = path.join(
+        await getDatabasesPath(),
+        DBHelper.databaseFileName,
+      );
+      await deleteDatabase(dbPath);
+      addTearDown(() async {
+        await DBHelper.resetForTest();
+        await deleteDatabase(dbPath);
+      });
+
+      await SubjectDao().insertSubject(
+        Subject(name: 'Original subject', requiredPercent: 75, semester: 1),
+      );
+      await AuthService.prepareLocalAccount('first');
+      expect(await SubjectDao().getAllSubjects(), hasLength(1));
+      final db = await DBHelper.instance.database;
+      await db.execute('''
+      CREATE TRIGGER reject_account_cleanup BEFORE DELETE ON subjects
+      BEGIN SELECT RAISE(ABORT, 'simulated cleanup failure'); END
+    ''');
+
+      await expectLater(
+        AuthService.prepareLocalAccount('second'),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(await AuthService.matchesLocalAccount('second'), isFalse);
+      expect(await SubjectDao().getAllSubjects(), hasLength(1));
+      await db.execute('DROP TRIGGER reject_account_cleanup');
+      await AuthService.prepareLocalAccount('second');
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(await SubjectDao().getAllSubjects(), isEmpty);
+      expect(prefs.getString('full_name'), isNull);
+      expect(
+        await const FlutterSecureStorage().read(key: 'svkm_portal_username'),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'web sign-out clears account preferences and keeps browser settings',
     () async {
       SharedPreferences.setMockInitialValues({
         'web_report_v1': 'uploaded report',

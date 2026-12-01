@@ -207,14 +207,18 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         );
       }
       final savedInBrowser = await WebReportStore.instance.save(report);
-      _stepTimer?.cancel();
       if (!mounted) return;
+      if (!savedInBrowser) {
+        _fail(
+          'Could not save this report in your browser. Check available storage and try again.',
+        );
+        return;
+      }
+      _stepTimer?.cancel();
       setState(() => _phase = _Phase.idle);
       // Android Chrome can leave the Flutter surface blank after a successful
       // import from the system picker. Reopen only after the report is saved.
-      await widget.onImported(
-        reopen: fromPicker && savedInBrowser && isAndroidBrowser(),
-      );
+      await widget.onImported(reopen: fromPicker && isAndroidBrowser());
     } on WebImportException catch (e) {
       _fail(e.message);
     } catch (e) {

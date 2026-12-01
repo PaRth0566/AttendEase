@@ -5,8 +5,11 @@ import 'db_helper.dart';
 
 class SubjectDao {
   // INSERT SUBJECT
-  Future<int> insertSubject(Subject subject) async {
-    final Database db = await DBHelper.instance.database;
+  Future<int> insertSubject(
+    Subject subject, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await DBHelper.instance.database;
     return await db.insert(
       'subjects',
       subject.toMap(),
@@ -15,8 +18,11 @@ class SubjectDao {
   }
 
   // GET SUBJECTS ONLY FOR A SPECIFIC SEMESTER
-  Future<List<Subject>> getSubjectsBySemester(int semester) async {
-    final Database db = await DBHelper.instance.database;
+  Future<List<Subject>> getSubjectsBySemester(
+    int semester, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await DBHelper.instance.database;
     final List<Map<String, dynamic>> maps = await db.query(
       'subjects',
       where: 'semester = ?',

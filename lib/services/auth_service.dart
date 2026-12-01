@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
 import 'notification_service.dart';
+import 'local_data_reset_service.dart';
+import 'incoming_pdf_service.dart';
 import 'portal/portal_credentials_store.dart';
 import 'scheduled_fetch_service.dart';
 import 'web_report_store.dart';
@@ -277,11 +279,119 @@ class AuthService {
   /// portal id + password in the keystore, the nightly fetch job, posted
   /// notifications and any PDF copies in the cache. A guest's anonymous
   /// Firebase account is deleted as well, since nothing can sign back into it.
-  Future<void> signOut() async {
-    final pending = _activeSignOut;
-    if (pending != null) return pending;
+  Future<void> signOut() => _finishAccountSession(deleteAccount: false);
 
-    final operation = _signOutAccount();
+  /// Firebase validates recent authentication before deleting the account.
+  /// The Auth deletion trigger removes the server data after it succeeds.
+  Future<void> deleteAccount() => _finishAccountSession(deleteAccount: true);
+
+  static const _accountStorageKey = 'local_account_storage';
+  static const _cleanupRequired = 'cleanup-required';
+  static const _storageEmpty = 'empty';
+  static Future<void> _storageWork = Future.value();
+
+  // Coordinate redirects, login and logout that share a database in this app.
+  static Future<void> _withAccountStorage(
+    Future<void> Function(SharedPreferences) action,
+  ) {
+    final operation = _storageWork.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      await action(prefs);
+    });
+    _storageWork = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
+
+  static Future<void> _setStorageState(
+    SharedPreferences prefs,
+    String state,
+  ) async {
+    if (!await prefs.setString(_accountStorageKey, state)) {
+      throw StateError('Could not record the local account owner.');
+    }
+  }
+
+  /// A signed-out launch must never adopt an earlier account's unmarked data.
+  static Future<void> markSignedOutStorage() =>
+      _withAccountStorage((prefs) async {
+        if (!prefs.containsKey(_accountStorageKey)) {
+          await _setStorageState(prefs, _cleanupRequired);
+        }
+      });
+
+  /// Before any signed-in page or restore can read or write the shared store,
+  /// verify its owner. An active session at upgrade can adopt its legacy data.
+  static Future<void> prepareLocalAccount(
+    String uid, {
+    bool adoptLegacy = true,
+    bool Function()? isCurrent,
+  }) => _withAccountStorage((prefs) async {
+    if (isCurrent?.call() == false) return;
+    final owner = 'owner:$uid';
+    final state = prefs.getString(_accountStorageKey);
+    if (state == owner) return;
+    if (state != _storageEmpty && (state != null || !adoptLegacy)) {
+      await _setStorageState(prefs, _cleanupRequired);
+      await _clearLocalAccountData(prefs);
+    }
+    if (isCurrent?.call() == false) return;
+    await _setStorageState(prefs, owner);
+    AppRouter.invalidateDataCache();
+  });
+
+  static Future<bool> matchesLocalAccount(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return prefs.getString(_accountStorageKey) == 'owner:$uid';
+  }
+
+  Future<void> _finishAccountSession({required bool deleteAccount}) async {
+    final pending = _activeSignOut;
+    if (pending != null) {
+      if (deleteAccount) {
+        throw StateError('Account cleanup is already in progress.');
+      }
+      return pending;
+    }
+
+    final user = _auth.currentUser;
+    final operation = _withAccountStorage((prefs) async {
+      if (_auth.currentUser?.uid != user?.uid) {
+        throw StateError('The signed-in account changed.');
+      }
+      final previousState = prefs.getString(_accountStorageKey);
+      await _setStorageState(prefs, _cleanupRequired);
+      try {
+        if (deleteAccount && user != null) {
+          await user.delete();
+        } else if (user?.isAnonymous == true) {
+          try {
+            await user!.delete().timeout(const Duration(seconds: 10));
+          } catch (error) {
+            debugPrint('Guest account deletion failed: ${error.runtimeType}');
+          }
+        }
+        try {
+          await _signOutGoogleProvider().timeout(const Duration(seconds: 5));
+        } catch (error) {
+          debugPrint('Google sign-out failed: ${error.runtimeType}');
+        }
+        final current = _auth.currentUser;
+        if (current == null || current.uid == user?.uid) await _auth.signOut();
+      } catch (_) {
+        if (user != null && _auth.currentUser?.uid == user.uid) {
+          await _setStorageState(prefs, previousState ?? 'owner:${user.uid}');
+        }
+        rethrow;
+      }
+
+      AppRouter.invalidateDataCache();
+      IncomingPdfService.instance.takeHeld();
+      IncomingPdfService.instance.onPdfReceived.value = null;
+      await _clearLocalAccountData(prefs);
+      await _setStorageState(prefs, _storageEmpty);
+    });
     _activeSignOut = operation;
     try {
       await operation;
@@ -290,134 +400,43 @@ class AuthService {
     }
   }
 
-  Future<void> _signOutAccount() async {
-    final user = _auth.currentUser;
-    final isGuest = user?.isAnonymous ?? false;
-
-    // An anonymous account can never be signed back into once signed out, so
-    // delete it rather than leave an orphan on the server. Best-effort: offline
-    // or a stale token just falls through to a normal sign-out (Firebase also
-    // cleans up abandoned anonymous accounts on its own).
-    if (isGuest) {
-      try {
-        await user!.delete().timeout(const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint('Guest account delete failed: ${e.runtimeType}');
-      }
+  static Future<void> _clearLocalAccountData(SharedPreferences prefs) async {
+    if (!kIsWeb) {
+      await ScheduledFetchService.disable();
+      await const PortalCredentialsStore().wipe();
+      await NotificationService.cancelAll();
+      await _deleteCachedPdfs();
     }
-
-    // Sign out of the identity providers FIRST. If this fails we must not have
-    // already destroyed the local data, or the user is left signed in with an
-    // empty database and no way to recover it.
-    try {
-      await _signOutGoogleProvider().timeout(const Duration(seconds: 5));
-    } catch (e) {
-      debugPrint('Google sign-out failed: ${e.runtimeType}');
-    }
-    await _auth.signOut().timeout(const Duration(seconds: 10));
-
-    // Stop the nightly SAP fetch before the credentials go, so a run can't
-    // start in between. Done before clearing preferences because disable()
-    // writes its own flag.
-    try {
-      await ScheduledFetchService.disable().timeout(const Duration(seconds: 5));
-    } catch (e) {
-      debugPrint('Failed to cancel nightly fetch on logout: ${e.runtimeType}');
-    }
-
-    // The SVKM portal id + password live in the keystore, which
-    // clearing preferences doesn't reach. Auto-refresh treats "a password is saved"
-    // as "turned on", so leaving them meant the next account to finish setup
-    // here would silently fetch with the previous person's SAP login.
-    try {
-      await const PortalCredentialsStore().wipe().timeout(
-        const Duration(seconds: 5),
-      );
-    } catch (e) {
-      debugPrint(
-        'Failed to wipe portal credentials on logout: ${e.runtimeType}',
-      );
-    }
-
-    // ── WIPE LOCAL DATA TO PREVENT LEAKING BETWEEN ACCOUNTS ──
-    //
-    // Not guarded by `kIsWeb`. The web build has a real database too —
-    // db_helper.dart opens one through `databaseFactoryFfiWeb`, backed by
-    // IndexedDB — so this must not be skipped there. Skipping it left the
-    // signed-out user's subjects on disk, and because the router re-queries
-    // `_hasDataCache` after `invalidateDataCache()` below it found that stale
-    // data and admitted the next user straight into it: one account seeing
-    // another's attendance on a shared browser.
-    //
-    // The try/catch already covers a database that will not open, so running
-    // the wipe on every platform cannot turn a failed wipe into a failed
-    // sign-out.
-    try {
-      final db = await DBHelper.instance.database.timeout(
-        const Duration(seconds: 5),
-      );
-      await db.delete('attendance_records').timeout(const Duration(seconds: 5));
-      await db.delete('timetable').timeout(const Duration(seconds: 5));
-      await db.delete('subjects').timeout(const Duration(seconds: 5));
-      final importedReportDatesDelete = db.delete('imported_report_dates');
-      await importedReportDatesDelete.timeout(const Duration(seconds: 5));
-      // Restart the AUTOINCREMENT counters too, so nothing hints at how much
-      // the previous account had.
-      try {
-        await db.delete('sqlite_sequence').timeout(const Duration(seconds: 5));
-      } catch (_) {
-        // Table only exists once an AUTOINCREMENT row has been written.
-      }
-      // DELETE only marks rows' pages free; their bytes stay in the file until
-      // reused. VACUUM rewrites the file so the old attendance is really gone.
-      await db.execute('VACUUM').timeout(const Duration(seconds: 10));
-    } catch (e) {
-      debugPrint('Failed to wipe local data on logout: ${e.runtimeType}');
-    }
-
-    try {
-      final prefs = await SharedPreferences.getInstance().timeout(
-        const Duration(seconds: 5),
-      );
-      await clearAccountPreferences(prefs).timeout(const Duration(seconds: 5));
-    } catch (e) {
-      debugPrint('Failed to clear preferences on logout: ${e.runtimeType}');
-    }
-
-    try {
-      await NotificationService.cancelAll().timeout(const Duration(seconds: 5));
-    } catch (e) {
-      debugPrint('Failed to clear notifications on logout: ${e.runtimeType}');
-    }
-
-    await _deleteCachedPdfs();
-
-    // Local data was just wiped, so the router's memoised "has setup data?"
-    // answer is stale. Clear it so the next signed-in user is re-evaluated
-    // from scratch rather than inheriting the previous session's verdict.
-    AppRouter.invalidateDataCache();
+    final db = await DBHelper.instance.database;
+    await db.transaction((txn) async {
+      await LocalDataResetService.clearAcademicRows(txn);
+      await txn.delete('sqlite_sequence');
+    });
+    await db.execute('VACUUM');
+    await clearAccountPreferences(prefs);
   }
 
   static Future<void> clearAccountPreferences(
     SharedPreferences prefs, {
     bool preserveBrowserPreferences = kIsWeb,
   }) async {
-    if (!preserveBrowserPreferences) {
-      await prefs.clear();
-      return;
-    }
     await prefs.reload();
-    final accountKeys = prefs.getKeys().difference(
-      WebReportStore.browserPreferenceKeys,
-    );
-    await Future.wait(accountKeys.map(prefs.remove));
+    final protectedKeys = {
+      _accountStorageKey,
+      if (preserveBrowserPreferences) ...WebReportStore.browserPreferenceKeys,
+    };
+    final accountKeys = prefs.getKeys().difference(protectedKeys);
+    final results = await Future.wait(accountKeys.map(prefs.remove));
+    if (results.contains(false)) {
+      throw StateError('Could not clear the local account preferences.');
+    }
   }
 
   /// Deletes attendance PDFs left in the app's cache: copies made for the
   /// share sheet, files the picker copied in, and shared-in reports. Only
   /// `.pdf` files, so caches other plugins rely on are left alone. Reports the
   /// user saved to Downloads are theirs and are not touched.
-  Future<void> _deleteCachedPdfs() async {
+  static Future<void> _deleteCachedPdfs() async {
     if (kIsWeb) return;
     try {
       final dir = await getTemporaryDirectory();

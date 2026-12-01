@@ -33,6 +33,7 @@ import '../services/web_account_session.dart';
 import 'web_routes.dart';
 
 class AppRouter {
+  static const accountStoragePath = '/account-storage';
   static final GlobalKey<NavigatorState> rootNavigatorKey =
       GlobalKey<NavigatorState>();
 
@@ -83,6 +84,13 @@ class AppRouter {
         router.go(WebRoutes.start);
       }
     });
+    if (uid == null) {
+      try {
+        await AuthService.markSignedOutStorage();
+      } catch (_) {
+        // Account navigation will retry and show a recovery page on failure.
+      }
+    }
   }
 
   static Future<bool> _hasSetupData() async {
@@ -134,12 +142,29 @@ class AppRouter {
         return WebRoutes.webRedirect(state.matchedLocation);
       }
 
-      if (kIsWeb) await AuthService.waitForSignOut();
-      final auth = kIsWeb ? await WebAccountSession.ready : FirebaseAuth.instance;
+      await AuthService.waitForSignOut();
+      final auth = kIsWeb
+          ? await WebAccountSession.ready
+          : FirebaseAuth.instance;
       if (auth == null) return WebRoutes.start;
       final user = auth.currentUser;
       final location = state.matchedLocation;
       final isLoggingIn = WebRoutes.isAuthLocation(location);
+
+      try {
+        if (user == null) {
+          await AuthService.markSignedOutStorage();
+        } else {
+          await AuthService.prepareLocalAccount(
+            user.uid,
+            isCurrent: () => auth.currentUser?.uid == user.uid,
+          );
+        }
+      } catch (_) {
+        return location == accountStoragePath ? null : accountStoragePath;
+      }
+      if (auth.currentUser?.uid != user?.uid) return '/';
+      if (location == accountStoragePath) return '/';
 
       if (kIsWeb) {
         final destination = WebRoutes.accountRedirect(
@@ -166,8 +191,8 @@ class AppRouter {
       // /app/* routes require setup completion (subjects must exist)
       if (location.startsWith('/app')) {
         final hasSetupData = await _hasSetupData();
-        if (kIsWeb && auth.currentUser?.uid != user.uid) {
-          return WebRoutes.start;
+        if (auth.currentUser?.uid != user.uid) {
+          return '/';
         }
         return hasSetupData ? null : '/setup';
       }
@@ -180,6 +205,31 @@ class AppRouter {
       return null;
     },
     routes: [
+      GoRoute(
+        path: accountStoragePath,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: const Text('Account storage')),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'AttendEase could not prepare local storage for this account.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => context.go('/'),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
       // ── Web (browser) experience — see web_routes.dart ────────
       ...WebRoutes.routes,
 

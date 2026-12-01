@@ -1181,6 +1181,18 @@ Future<bool> confirmWeb(
   return result ?? false;
 }
 
+Future<bool> finishWebReportEdit(
+  BuildContext context,
+  Future<bool> write, {
+  String? success,
+  String failure = 'Could not save your changes in this browser.',
+}) async {
+  final saved = await write;
+  final message = saved ? success : failure;
+  if (context.mounted && message != null) showWebToast(context, message);
+  return saved;
+}
+
 void showWebToast(BuildContext context, String message) {
   final p = WebPalette.of(context);
   ScaffoldMessenger.maybeOf(context)

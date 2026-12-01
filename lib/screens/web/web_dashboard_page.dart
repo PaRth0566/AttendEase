@@ -265,12 +265,11 @@ class _SimulationBanner extends StatelessWidget {
           WebButton.secondary(
             label: 'Clear simulation',
             compact: true,
-            onPressed: () async {
-              await WebReportStore.instance.clearSimulation();
-              if (context.mounted) {
-                showWebToast(context, 'Back to the real report.');
-              }
-            },
+            onPressed: () => finishWebReportEdit(
+              context,
+              WebReportStore.instance.clearSimulation(),
+              success: 'Back to the real report.',
+            ),
           ),
         ],
       ),

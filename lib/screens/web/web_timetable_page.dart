@@ -82,14 +82,17 @@ class _TimetableBodyState extends State<_TimetableBody> {
   }
 
   Future<void> _save() async {
-    await WebReportStore.instance.setTimetable({
-      for (final e in _draft.entries)
-        e.key: [...e.value]
-          ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay)),
-    });
-    if (!mounted) return;
+    final saved = await finishWebReportEdit(
+      context,
+      WebReportStore.instance.setTimetable({
+        for (final e in _draft.entries)
+          e.key: [...e.value]
+            ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay)),
+      }),
+      success: 'Timetable saved.',
+    );
+    if (!mounted || !saved) return;
     setState(() => _editing = false);
-    showWebToast(context, 'Timetable saved.');
   }
 
   Future<void> _reset() async {
@@ -101,11 +104,14 @@ class _TimetableBodyState extends State<_TimetableBody> {
           'again. Simulated lectures that no longer fit are cleared.',
       confirmLabel: 'Reset',
     );
-    if (!ok) return;
-    await WebReportStore.instance.setTimetable(null);
-    if (!mounted) return;
+    if (!ok || !mounted) return;
+    final saved = await finishWebReportEdit(
+      context,
+      WebReportStore.instance.setTimetable(null),
+      success: 'Timetable reset.',
+    );
+    if (!mounted || !saved) return;
     setState(() => _editing = false);
-    showWebToast(context, 'Timetable reset.');
   }
 
   @override

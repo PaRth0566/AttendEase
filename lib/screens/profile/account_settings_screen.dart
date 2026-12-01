@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -73,6 +72,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     if (isGoogleUser && !hasPassword) {
       // Re-auth via Google
       try {
+        if (kIsWeb) {
+          final provider = GoogleAuthProvider()
+            ..setCustomParameters({'prompt': 'select_account'});
+          await user.reauthenticateWithPopup(provider);
+          return true;
+        }
         final googleSignIn = GoogleSignIn(
           serverClientId: AuthService.googleServerClientId,
         );
@@ -429,39 +434,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   Future<void> _performDeletion() async {
     setState(() => _isLoading = true);
     try {
-      final user = _auth.currentUser;
-      if (user != null) {
-        // The cloud backup has to go while the user is still signed in: the
-        // Firestore rules only let the owner (request.auth.uid) delete it, and
-        // deleting the auth account signs them out. Deleting the account first
-        // meant this delete was always rejected and the backup stayed on the
-        // server forever.
-        //
-        // The account delete can still fail (`requires-recent-login`, no
-        // network), so keep a copy and put it back if it does — never a live
-        // account with its backup gone.
-        final userDoc = FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid);
-        final backup = (await userDoc.get()).data();
-        await userDoc.delete();
-        try {
-          await user.delete();
-        } catch (_) {
-          if (backup != null) {
-            try {
-              await userDoc.set(backup);
-            } catch (e) {
-              debugPrint('Restoring cloud backup after failed delete: $e');
-            }
-          }
-          rethrow;
-        }
-      }
-
-      // Wipes every table, preferences, the SAP login, the nightly job, cached
-      // PDFs and notifications.
-      await _authService.signOut();
+      await _authService.deleteAccount();
 
       if (mounted) {
         context.go(kIsWeb ? WebRoutes.start : '/login');
@@ -476,8 +449,16 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         _showSnackBar('Could not delete account. Please try again.');
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
-      _showSnackBar('Something went wrong. Please try again.');
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      if (_auth.currentUser == null) {
+        _showSnackBar(
+          'Account deleted. Local cleanup will retry before the next sign-in.',
+        );
+        context.go(kIsWeb ? WebRoutes.start : '/login');
+      } else {
+        _showSnackBar('Could not delete your account. Please try again.');
+      }
     }
   }
 

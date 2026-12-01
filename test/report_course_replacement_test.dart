@@ -249,6 +249,40 @@ void main() {
       expect(prefs.getBool('is_setup_complete'), isTrue);
     });
 
+    test(
+      'replacement rolls back the entire database on a failed insert',
+      () async {
+        await freshDatabase();
+        await seedCourseA();
+        SharedPreferences.setMockInitialValues({'course': 'Original course'});
+        final db = await DBHelper.instance.database;
+        final before = await db.query('attendance_records');
+        await db.execute('''
+        CREATE TRIGGER reject_new_attendance BEFORE INSERT ON attendance_records
+        BEGIN SELECT RAISE(ABORT, 'simulated import failure'); END
+      ''');
+
+        await expectLater(
+          PdfAttendanceImportService().replaceSemesterFromParsedPdf(
+            data: reportForCourseB(),
+            semester: 3,
+            replaceAllAcademicData: true,
+          ),
+          throwsA(isA<DatabaseException>()),
+        );
+
+        expect(await db.query('attendance_records'), before);
+        expect(
+          (await SubjectDao().getAllSubjects()).map((s) => s.name),
+          storedSubjects,
+        );
+        expect(
+          (await SharedPreferences.getInstance()).getString('course'),
+          'Original course',
+        );
+      },
+    );
+
     test('after the reset, the import carries only the new course', () async {
       await freshDatabase();
       await seedCourseA();

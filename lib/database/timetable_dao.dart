@@ -48,8 +48,11 @@ class TimetableDao {
   // Returns the recurring weekly timetable for a semester as
   // weekday (1=Mon … 7=Sun) -> list of subjectIds (one entry per lecture, so a
   // subject taught twice on a day appears twice). Excludes the day=0 seed slots.
-  Future<Map<int, List<int>>> getWeeklyTimetable(int semester) async {
-    final Database db = await DBHelper.instance.database;
+  Future<Map<int, List<int>>> getWeeklyTimetable(
+    int semester, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await DBHelper.instance.database;
     final rows = await db.rawQuery(
       '''
       SELECT t.day_of_week AS day, t.subject_id AS subject_id
@@ -73,8 +76,11 @@ class TimetableDao {
   // Ensures each subject has a seed timetable slot (day=0) used for storing
   // attendance records when no real timetable is configured.
   // Creates one if it doesn't exist, then returns the entry id.
-  Future<int> ensureSeedEntry(int subjectId) async {
-    final Database db = await DBHelper.instance.database;
+  Future<int> ensureSeedEntry(
+    int subjectId, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await DBHelper.instance.database;
     final existing = await db.rawQuery(
       'SELECT id FROM timetable WHERE day_of_week = 0 AND subject_id = ?',
       [subjectId],

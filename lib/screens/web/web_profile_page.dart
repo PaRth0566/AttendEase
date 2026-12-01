@@ -267,13 +267,13 @@ class _TargetsState extends State<_Targets> {
   Future<void> _applyAll() async {
     final v = double.tryParse(_allCtrl.text);
     if (v == null || v <= 0) return;
-    await WebReportStore.instance.setAllSubjectTargets(v);
-    if (!mounted) return;
-    _allCtrl.clear();
-    showWebToast(
+    final saved = await finishWebReportEdit(
       context,
-      'Every subject now targets ${v.toStringAsFixed(0)}%.',
+      WebReportStore.instance.setAllSubjectTargets(v),
+      success: 'Every subject now targets ${v.toStringAsFixed(0)}%.',
     );
+    if (!mounted || !saved) return;
+    _allCtrl.clear();
   }
 
   @override
@@ -353,7 +353,7 @@ class _SubjectTarget extends StatelessWidget {
 /// A percent field that saves on Enter or when it loses focus.
 class _TargetInput extends StatefulWidget {
   final double value;
-  final Future<void> Function(double) onCommit;
+  final Future<bool> Function(double) onCommit;
   const _TargetInput({required this.value, required this.onCommit});
 
   @override
@@ -388,13 +388,18 @@ class _TargetInputState extends State<_TargetInput> {
     super.dispose();
   }
 
-  void _commit() {
+  Future<void> _commit() async {
     final v = double.tryParse(_ctrl.text);
     if (v == null || v <= 0) {
       _ctrl.text = _text;
       return;
     }
-    if (v != widget.value) widget.onCommit(v);
+    if (v != widget.value) {
+      final saved = await finishWebReportEdit(context, widget.onCommit(v));
+      if (!saved && mounted && _ctrl.text == v.toStringAsFixed(0)) {
+        _ctrl.text = _text;
+      }
+    }
   }
 
   @override
@@ -426,9 +431,13 @@ class _DataActions extends StatelessWidget {
       confirmLabel: 'Delete',
       danger: true,
     );
-    if (!ok) return;
-    await WebReportStore.instance.clear();
-    if (context.mounted) context.go('/web/home');
+    if (!ok || !context.mounted) return;
+    final deleted = await finishWebReportEdit(
+      context,
+      WebReportStore.instance.clear(),
+      failure: 'Could not delete the saved report. Please try again.',
+    );
+    if (deleted && context.mounted) context.go('/web/home');
   }
 
   Future<void> _revert(BuildContext context) async {
@@ -440,9 +449,12 @@ class _DataActions extends StatelessWidget {
           '$n lecture${n == 1 ? '' : 's'} will go back to what the report said.',
       confirmLabel: 'Undo edits',
     );
-    if (!ok) return;
-    await WebReportStore.instance.revertAllEdits();
-    if (context.mounted) showWebToast(context, 'Edits undone.');
+    if (!ok || !context.mounted) return;
+    await finishWebReportEdit(
+      context,
+      WebReportStore.instance.revertAllEdits(),
+      success: 'Edits undone.',
+    );
   }
 
   @override
@@ -476,12 +488,11 @@ class _DataActions extends StatelessWidget {
                 '${report.simulatedCount == 1 ? '' : 's'}.',
             action: WebButton.secondary(
               label: 'Clear simulation',
-              onPressed: () async {
-                await WebReportStore.instance.clearSimulation();
-                if (context.mounted) {
-                  showWebToast(context, 'Back to the real report.');
-                }
-              },
+              onPressed: () => finishWebReportEdit(
+                context,
+                WebReportStore.instance.clearSimulation(),
+                success: 'Back to the real report.',
+              ),
             ),
           ),
           const Hairline(),

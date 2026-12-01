@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -49,7 +50,7 @@ class WebReportImporter {
     try {
       data = await LocalPdfParser.extractAttendanceFromPdf(bytes);
     } catch (e) {
-      debugPrint('Local parse failed: $e');
+      debugPrint('Local parse failed: ${e.runtimeType}');
       throw WebImportNeedsAi(canUseAi: await _signedInUser() != null);
     }
 
@@ -121,6 +122,7 @@ class WebReportImporter {
     }
 
     final http.Response response;
+    final client = http.Client();
     try {
       final request = http.MultipartRequest('POST', Uri.parse(_backendUrl))
         ..headers['Authorization'] = 'Bearer $token'
@@ -132,13 +134,27 @@ class WebReportImporter {
             contentType: MediaType('application', 'pdf'),
           ),
         );
-      response = await http.Response.fromStream(await request.send());
+      response = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 55));
+    } on TimeoutException {
+      throw const WebImportException(
+        'Report analysis timed out. Please try again.',
+      );
     } on http.ClientException {
       throw const WebImportException(
         'Network error. Check your connection and try again.',
       );
+    } finally {
+      client.close();
     }
 
+    if (response.statusCode == 429) {
+      throw const WebImportException(
+        'Too many analysis requests. Wait a minute before trying again.',
+      );
+    }
     if (response.statusCode != 200) {
       throw WebImportException(
         response.statusCode >= 500
@@ -163,6 +179,16 @@ class WebReportImporter {
       final subjects = <Subject>[];
       final stats = <int, Map<String, int>>{};
       for (final item in (parsed['subjects'] as List? ?? const [])) {
+        final attended = int.tryParse(item['attended'].toString());
+        final total = int.tryParse(item['total'].toString());
+        if (attended == null ||
+            total == null ||
+            attended < 0 ||
+            total < attended) {
+          throw const WebImportException(
+            'Analysis returned invalid attendance totals. Try again or verify your report.',
+          );
+        }
         final id = subjects.length + 1;
         subjects.add(
           Subject(
@@ -172,10 +198,7 @@ class WebReportImporter {
             semester: 1,
           ),
         );
-        stats[id] = {
-          'attended': int.parse(item['attended'].toString()),
-          'total': int.parse(item['total'].toString()),
-        };
+        stats[id] = {'attended': attended, 'total': total};
       }
       final start = (parsed['reportStartDate'] ?? '').toString();
       final end = (parsed['reportEndDate'] ?? '').toString();

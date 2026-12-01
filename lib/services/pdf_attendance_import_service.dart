@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../database/attendance_dao.dart';
 import '../database/db_helper.dart';
@@ -8,6 +9,7 @@ import '../database/timetable_dao.dart';
 import '../models/subject.dart';
 import '../models/timetable_entry.dart';
 import 'local_pdf_parser.dart';
+import 'local_data_reset_service.dart';
 
 class PdfAttendanceImportResult {
   final int semester;
@@ -53,9 +55,38 @@ class PdfAttendanceImportService {
     required Map<String, dynamic> data,
     required int semester,
     bool updateSemesterBounds = true,
+    bool replaceAllAcademicData = false,
   }) async {
     final db = await DBHelper.instance.database;
     final prefs = await SharedPreferences.getInstance();
+    final result = await db.transaction((txn) async {
+      if (replaceAllAcademicData) {
+        await LocalDataResetService.clearAcademicRows(txn);
+      }
+      final imported = await _importReport(txn, data, semester, prefs);
+      if (replaceAllAcademicData && imported.recordsImported == 0) {
+        throw const FormatException(
+          'The replacement report contains no usable attendance records.',
+        );
+      }
+      return imported;
+    });
+
+    if (replaceAllAcademicData) {
+      await LocalDataResetService.clearReportPreferences(prefs);
+    }
+    if (updateSemesterBounds) {
+      await PdfAttendanceImportService.updateSemesterBounds(data, semester);
+    }
+    return result;
+  }
+
+  Future<PdfAttendanceImportResult> _importReport(
+    DatabaseExecutor db,
+    Map<String, dynamic> data,
+    int semester,
+    SharedPreferences prefs,
+  ) async {
     // Reports can introduce subjects after onboarding. Those subjects must use
     // the minimum selected in Attendance Preferences; a fixed 75% here made
     // their status and skip calculations disagree with the saved setting.
@@ -69,7 +100,10 @@ class PdfAttendanceImportService {
     // from a column split) or a re-cased "DBMS" registered as a new subject
     // alongside the original, splitting one course's attendance across two rows
     // on the dashboard. The first spelling seen keeps its display name.
-    final existingSubjects = await _subjectDao.getSubjectsBySemester(semester);
+    final existingSubjects = await _subjectDao.getSubjectsBySemester(
+      semester,
+      executor: db,
+    );
     final existingNames = {
       for (final subject in existingSubjects) nameKey(subject.name),
     };
@@ -84,12 +118,16 @@ class PdfAttendanceImportService {
           requiredPercent: subjectRequiredPercent,
           semester: semester,
         ),
+        executor: db,
       );
       existingNames.add(key);
       subjectsCreated++;
     }
 
-    final insertedSubjects = await _subjectDao.getSubjectsBySemester(semester);
+    final insertedSubjects = await _subjectDao.getSubjectsBySemester(
+      semester,
+      executor: db,
+    );
     final subjectNameToId = {
       for (final subject in insertedSubjects)
         nameKey(subject.name): subject.id!,
@@ -99,11 +137,8 @@ class PdfAttendanceImportService {
     for (final subjectId in subjectNameToId.values) {
       subjectIdToSeedEntryId[subjectId] = await _timetableDao.ensureSeedEntry(
         subjectId,
+        executor: db,
       );
-    }
-
-    if (updateSemesterBounds) {
-      await PdfAttendanceImportService.updateSemesterBounds(data, semester);
     }
 
     var recordsImported = 0;
@@ -140,43 +175,39 @@ class PdfAttendanceImportService {
       );
     }
 
-    // One transaction for the whole report instead of one per record. A
-    // semester's report is several hundred rows; at one implicit transaction
-    // each this was seconds of fsync on a mid-range phone — the wait that made
-    // the first upload feel hung.
-    await db.transaction((txn) async {
-      for (final rawRecord in records) {
-        if (rawRecord is! Map) continue;
-        final normalized = _normalizeRecord(
-          Map<String, dynamic>.from(rawRecord),
-        );
-        if (normalized == null) continue;
-        importedDates.add(normalized.date.split('_').first);
+    for (final rawRecord in records) {
+      if (rawRecord is! Map) continue;
+      final normalized = _normalizeRecord(Map<String, dynamic>.from(rawRecord));
+      if (normalized == null) continue;
+      importedDates.add(normalized.date.split('_').first);
 
-        final subId = subjectNameToId[nameKey(normalized.subjectName)];
-        if (subId == null) continue;
-        final seedEntryId = subjectIdToSeedEntryId[subId];
-        if (seedEntryId == null) continue;
+      final subId = subjectNameToId[nameKey(normalized.subjectName)];
+      if (subId == null) continue;
+      final seedEntryId = subjectIdToSeedEntryId[subId];
+      if (seedEntryId == null) continue;
 
-        // The PDF value is authoritative: it sets both the current status and
-        // the baseline (original_status). If the user had manually edited this
-        // record to something else, re-importing the PDF resets it to the PDF
-        // value and clears any "Manual" tag (Manual is derived as
-        // status != original_status).
-        await _attendanceDao.upsertAttendanceWith(
-          txn,
-          timetableId: seedEntryId,
-          date: normalized.date,
-          status: normalized.status,
-          source: 'pdf',
-          originalStatus: normalized.status,
-        );
-        recordsImported++;
-      }
-    });
+      // The PDF value is authoritative: it sets both the current status and
+      // the baseline (original_status). If the user had manually edited this
+      // record to something else, re-importing the PDF resets it to the PDF
+      // value and clears any "Manual" tag (Manual is derived as
+      // status != original_status).
+      await _attendanceDao.upsertAttendanceWith(
+        db,
+        timetableId: seedEntryId,
+        date: normalized.date,
+        status: normalized.status,
+        source: 'pdf',
+        originalStatus: normalized.status,
+      );
+      recordsImported++;
+    }
 
     importedDates.addAll(coverageDates);
-    await _attendanceDao.addImportedReportDates(semester, importedDates);
+    await _attendanceDao.addImportedReportDatesWith(
+      db,
+      semester,
+      importedDates,
+    );
 
     // Clean up manual records the report contradicts.
     //
@@ -239,10 +270,14 @@ class PdfAttendanceImportService {
 
     // Inference is setup assistance only. A later report must never rewrite the
     // user's planned weekly timetable based on temporary real-world changes.
-    final recurring = await _timetableDao.getWeeklyTimetable(semester);
+    final recurring = await _timetableDao.getWeeklyTimetable(
+      semester,
+      executor: db,
+    );
     final hadPlannedTimetable = recurring.isNotEmpty;
     final timetableEntriesImported = !hadPlannedTimetable
         ? await _insertInferredTimetable(
+            db,
             data: data,
             subjectNameToId: subjectNameToId,
           )
@@ -254,7 +289,7 @@ class PdfAttendanceImportService {
     // reconciled after it. A day where the report shows fewer lectures than the
     // week's inferred shape therefore showed a short day rather than the
     // "Not Conducted" slots that make the gap legible.
-    await _attendanceDao.reconcileNotConductedLectures(semester);
+    await _attendanceDao.reconcileNotConductedLecturesWith(db, semester);
 
     return PdfAttendanceImportResult(
       semester: semester,
@@ -295,16 +330,14 @@ class PdfAttendanceImportService {
     debugPrint('Updated semester bounds from PDF: $startStr to $endStr');
   }
 
-  Future<int> _insertInferredTimetable({
+  Future<int> _insertInferredTimetable(
+    DatabaseExecutor db, {
     required Map<String, dynamic> data,
     required Map<String, int> subjectNameToId,
   }) async {
     final inferredTimetable = data['inferredTimetable'];
     if (inferredTimetable is! Map) return 0;
 
-    // One batch, committed as a single transaction: a week's timetable is a
-    // few dozen rows, and inserting them one by one paid a commit each.
-    final db = await DBHelper.instance.database;
     final batch = db.batch();
     var inserted = 0;
     for (final dayEntry in inferredTimetable.entries) {

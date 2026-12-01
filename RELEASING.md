@@ -179,6 +179,15 @@ release). Reuse the release notes. Roll out staged or at 100%.
 
 ## 7. Deploy the web build
 
+For releases that use Firebase Auth account deletion, deploy `deleteAccountData`
+and the accompanying Firestore configuration before publishing either client.
+The function's runtime service account needs read and write access to Firestore.
+The Firebase project needs Cloud Functions enabled on the Blaze plan.
+
+```bash
+npx -y firebase-tools@latest deploy --only functions:deleteAccountData,firestore:rules,firestore:indexes
+```
+
 The web app is separate from Play and still ships via Firebase Hosting:
 
 ```bash

@@ -426,8 +426,11 @@ class _WebProjectionState extends State<WebProjection> {
                     lastDate: pr.from.add(const Duration(days: 365)),
                     helpText: 'Last day of term',
                   );
-                  if (picked != null) {
-                    await WebReportStore.instance.setTermEnd(picked);
+                  if (picked != null && context.mounted) {
+                    await finishWebReportEdit(
+                      context,
+                      WebReportStore.instance.setTermEnd(picked),
+                    );
                   }
                 },
               ),
@@ -444,7 +447,10 @@ class _WebProjectionState extends State<WebProjection> {
               else
                 _TextAction(
                   label: 'Clear',
-                  onTap: () => WebReportStore.instance.setTermEnd(null),
+                  onTap: () => finishWebReportEdit(
+                    context,
+                    WebReportStore.instance.setTermEnd(null),
+                  ),
                 ),
             ],
           ),

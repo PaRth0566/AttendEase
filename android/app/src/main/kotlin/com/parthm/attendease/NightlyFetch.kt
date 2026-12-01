@@ -149,6 +149,7 @@ object NightlyChannel {
                 "cancel" -> {
                     NightlyScheduler.cancel(app)
                     result.success(null)
+                    if (onRunFinished == null) NightlyRunner.finish()
                 }
                 "runFinished" -> {
                     result.success(null)

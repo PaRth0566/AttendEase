@@ -46,7 +46,7 @@
             <li>Type <code>DELETE</code> to confirm, then tap <strong>Delete Permanently</strong>.</li>
             <li>Confirm your identity with Google when prompted.</li>
         </ol>
-        <p>Your account and data are erased as soon as this completes. If you see a message asking you to sign in again, log out, log back in, and repeat the steps — Google requires a recent sign-in before an account can be deleted.</p>
+        <p>AttendEase deletes your sign-in first and then removes the cloud data associated with it. Cloud cleanup runs in the background and retries if it fails. If you are asked to verify your identity again, sign in and repeat the steps.</p>
 
         <h2>Option 2 — Request deletion by email</h2>
         <p>If you can no longer access the app or your device, email us and we will delete your account for you.</p>
@@ -63,6 +63,7 @@
             <li>Your AttendEase account and Firebase Authentication record</li>
             <li>Your name, email address, and profile photo taken from your Google account</li>
             <li>Your cloud-synced document in Cloud Firestore, including subjects, attendance records, timetable, and imported report history</li>
+            <li>Bug reports and pending data transfers linked to your AttendEase account</li>
             <li>All AttendEase data stored locally on the device you delete from, including the on-device database and saved app preferences</li>
         </ul>
 
@@ -72,7 +73,7 @@
         </div>
 
         <h3>Data on your other devices</h3>
-        <p>Local data on other devices where you were signed in is removed the next time AttendEase opens there and finds the account gone. You can also remove it immediately by clearing the app's storage in your device settings, or by uninstalling the app.</p>
+        <p>Other devices may still hold local copies until AttendEase runs local cleanup on them. You can remove those copies by clearing app storage or uninstalling the app. You can clear browser copies through your browser's site settings.</p>
 
         <h3>Retention</h3>
         <table>
@@ -85,8 +86,8 @@
                 <td>Deleted immediately; no retention period</td>
             </tr>
             <tr>
-                <td>Cloud-synced attendance data (Firestore)</td>
-                <td>Deleted immediately; removed from Google Cloud backups within 30 days</td>
+                <td>Cloud-synced attendance data, bug reports, and pending transfers (Firestore)</td>
+                <td>Removed by background cleanup after the sign-in is deleted</td>
             </tr>
             <tr>
                 <td>Local on-device data</td>
@@ -97,7 +98,7 @@
                 <td>Not linked to your identity and cannot be traced back to you; retained in aggregate by Firebase Analytics for up to 14 months</td>
             </tr>
         </table>
-        <p>We keep no other copies of your data, and we do not retain anything for legal or business purposes after deletion.</p>
+        <p>During cloud cleanup, AttendEase creates a temporary record containing only the deleted account ID and its expiry time. It prevents older sessions from recreating deleted data. The record expires after 24 hours and Firestore removes it automatically.</p>
 
         <h2 id="delete-some-data">Deleting only some of your data</h2>
         <p>You do not have to delete your whole account to remove data. You can keep your AttendEase account and still delete parts of it:</p>

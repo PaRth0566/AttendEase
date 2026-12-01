@@ -78,6 +78,14 @@ class LocalPdfParser {
   /// but the longest-clean rule below then prefers the whole name.
   static final _srNoCandidateRe = RegExp(r'(?:^|\s)\d{1,4}(?=\s|[A-Za-z])');
 
+  static bool _isProgramValue(String? value) =>
+      value != null &&
+      RegExp(r'[A-Za-z]').hasMatch(value) &&
+      !RegExp(
+        r'^(?:\d{4}\s*-\s*\d{4}|(?:semester|academic|attendance|from|FYJC|SYJC)\b|[IVX]+\s+semester\b)',
+        caseSensitive: false,
+      ).hasMatch(value);
+
   /// A whole course name.
   ///
   /// The leading '.' admits ".NET". Digits and '-' admit "Applied
@@ -308,9 +316,6 @@ class LocalPdfParser {
     // Collapse all whitespace to single spaces
     text = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
     debugPrint('[Parser] Collapsed text length: ${text.length}');
-    debugPrint(
-      '[Parser] First 500 chars: ${text.substring(0, text.length.clamp(0, 500))}',
-    );
 
     // ══════════════════════════════════════════════════════════════════
     // Step 2: Extract metadata using VALUE patterns (not label-based)
@@ -358,16 +363,22 @@ class LocalPdfParser {
       semester = '';
     }
 
-    // Program: Match between "Academic Session" and "Program Name"
-    final progExact = RegExp(
-      r'Academic Session\s+(.+?)Program Name',
+    // SAP PDFs can extract the program before or after its label.
+    final beforeProgramLabel =
+        RegExp(r'Academic Session\s+(.+?)Program Name', caseSensitive: false)
+            .firstMatch(text)
+            ?.group(1)
+            ?.trim()
+            .replaceFirst(RegExp(r'^\d{4}\s*-\s*\d{4}(?:\s*,\s*|\s+|$)'), '');
+    final afterProgramLabel = RegExp(
+      r'Program Name\s+([A-Za-z0-9 .+#&()\-/,’]+?)(?=\s*(?:Attendance Report Duration|From\b|\d{2}[.\-/]\d{2}[.\-/]\d{4}|$))',
       caseSensitive: false,
-    ).firstMatch(text);
-    if (progExact != null) {
-      course = progExact.group(1)!.trim();
+    ).firstMatch(text)?.group(1)?.trim();
+    if (_isProgramValue(beforeProgramLabel)) {
+      course = beforeProgramLabel!;
+    } else if (_isProgramValue(afterProgramLabel)) {
+      course = afterProgramLabel!;
     } else {
-      // Fallback: Check for standard degree degrees or H.S.C junior college programs
-      // Word-bounded so "M" + "E" inside "Name" is not read as M.E.
       final progMatch = RegExp(
         r'\b((?:Bachelor|Master|B\.?\s*(?:Sc|Tech|E|A|Com)\b|M\.?\s*(?:Sc|Tech|E|A|Com)\b|H\.?\s*S\.?\s*C\.?[^,\n\r]*?)'
         r'(?:\w|\s)*?(?:\([^)]+\))?)',
@@ -375,13 +386,6 @@ class LocalPdfParser {
       ).firstMatch(text);
       if (progMatch != null) {
         course = progMatch.group(1)!.trim();
-      } else {
-        // Secondary fallback: Match after "Program Name" label if header layout varies
-        final progAfterLabel = RegExp(
-          r'Program Name\s+([A-Za-z0-9 .+#&()\-/,’]+?)(?=\s*(?:Attendance Report Duration|From|\d{2}[\.\-\/]\d{2}[\.\-\/]\d{4}|$))',
-          caseSensitive: false,
-        ).firstMatch(text);
-        if (progAfterLabel != null) course = progAfterLabel.group(1)!.trim();
       }
     }
 
@@ -398,9 +402,6 @@ class LocalPdfParser {
           '${dateSpanMatch.group(6)}-${dateSpanMatch.group(5)}-${dateSpanMatch.group(4)}';
     }
 
-    debugPrint(
-      '[Parser] Metadata: name="$studentName" year="$year" sem="$semester" course="$course" dates="$startDate to $endDate"',
-    );
     if (semesterNumber == null) {
       debugPrint(
         '[Parser] No semester in header — the import will keep the '
@@ -456,16 +457,12 @@ class LocalPdfParser {
       final rawCourseName = _courseNameFrom(between);
       if (rawCourseName == null) {
         skippedRows++;
-        debugPrint(
-          '[Parser] No course found in between text: "${between.length > 100 ? between.substring(between.length - 100) : between}"',
-        );
         continue;
       }
 
       final isoDate = _toIsoDate(dateStr);
       if (isoDate == null) {
         skippedRows++;
-        debugPrint('[Parser] Bad date: "$dateStr"');
         continue;
       }
 
@@ -508,9 +505,6 @@ class LocalPdfParser {
       '[Parser] Parsed ${records.length} records, ${subjects.length} '
       'subjects, $skippedRows row(s) skipped',
     );
-    if (subjects.isNotEmpty) {
-      debugPrint('[Parser] Subjects: ${subjects.join(', ')}');
-    }
     final inferredTimetable = inferWeeklyTimetable(records);
 
     if (records.isEmpty) {

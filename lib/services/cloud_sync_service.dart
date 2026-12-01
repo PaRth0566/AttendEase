@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/db_helper.dart'; // Ensure this path matches your project!
 import 'attendance_preferences_service.dart';
+import 'auth_service.dart';
 import 'web_report_store.dart';
 import '../utils/db_utils.dart';
 
@@ -48,7 +49,6 @@ class CloudSyncService {
   @visibleForTesting
   static Set<String> get prefsWhitelist => _prefsWhitelist;
 
-  @visibleForTesting
   static bool isPrefKeyAllowed(String key) {
     return _prefsWhitelist.contains(key) ||
         key.startsWith('semester_start_') ||
@@ -69,6 +69,8 @@ class CloudSyncService {
         );
         return false;
       }
+
+      if (!await AuthService.matchesLocalAccount(user.uid)) return false;
 
       // Check network
       final List<ConnectivityResult> connectivityResult = await (Connectivity()
@@ -94,11 +96,7 @@ class CloudSyncService {
       // Grab all SharedPreferences Data (Name, Course, Semester Dates, etc.)
       final Map<String, dynamic> userPrefs = {};
       for (String key in prefs.getKeys()) {
-        if (_prefsWhitelist.contains(key) ||
-            key.startsWith('semester_start_') ||
-            key.startsWith('semester_end_') ||
-            key.startsWith('junior_term_start_') ||
-            key.startsWith('junior_term_end_')) {
+        if (isPrefKeyAllowed(key)) {
           userPrefs[key] = prefs.get(key);
         }
       }
@@ -106,6 +104,10 @@ class CloudSyncService {
       final syncTime = DateTime.now().toUtc();
       final packageInfo = await PackageInfo.fromPlatform();
       final appVersion = packageInfo.version;
+      if (_auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
 
       // Package it all together
       final backupData = {
@@ -146,7 +148,11 @@ class CloudSyncService {
         // failure the user would see as a broken sync.
         skippedAsStale = true;
       }
-      if (skippedAsStale) return false;
+      if (skippedAsStale ||
+          _auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
 
       // Update local last sync time ONLY after successful upload
       final nowStr = syncTime.toIso8601String();
@@ -177,7 +183,10 @@ class CloudSyncService {
           .doc(user.uid)
           .get();
 
-      if (_auth.currentUser?.uid != user.uid) return false;
+      if (_auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
 
       // If no document exists, they are a brand new user
       if (!docSnapshot.exists || docSnapshot.data() == null) {
@@ -218,7 +227,8 @@ class CloudSyncService {
           if (value == null) continue;
 
           // Skip protected keys — handled separately below
-          if (skipKeys.contains(key) ||
+          if (!isPrefKeyAllowed(key) ||
+              skipKeys.contains(key) ||
               (kIsWeb && WebReportStore.browserPreferenceKeys.contains(key))) {
             continue;
           }

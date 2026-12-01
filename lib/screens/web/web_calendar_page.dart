@@ -860,9 +860,12 @@ class _DayPanel extends StatelessWidget {
           '${DateFormat('EEEE d MMMM').format(day)} will be marked $word.',
       confirmLabel: 'Mark $word',
     );
-    if (!ok) return;
-    await WebReportStore.instance.setLecturesStatus(targets, status);
-    if (context.mounted) showWebToast(context, 'Marked $word.');
+    if (!ok || !context.mounted) return;
+    await finishWebReportEdit(
+      context,
+      WebReportStore.instance.setLecturesStatus(targets, status),
+      success: 'Marked $word.',
+    );
   }
 
   @override
@@ -992,9 +995,12 @@ class _LectureRow extends StatelessWidget {
                         WebLink(
                           label: 'Undo',
                           size: 12,
-                          onTap: () => WebReportStore.instance.setLectureStatus(
-                            l,
-                            l.originalStatus!,
+                          onTap: () => finishWebReportEdit(
+                            context,
+                            WebReportStore.instance.setLectureStatus(
+                              l,
+                              l.originalStatus!,
+                            ),
                           ),
                         ),
                       ],
@@ -1027,7 +1033,10 @@ class _Toggle extends StatelessWidget {
       final button = InkWell(
         onTap: active
             ? null
-            : () => WebReportStore.instance.setLectureStatus(lecture, status),
+            : () => finishWebReportEdit(
+                context,
+                WebReportStore.instance.setLectureStatus(lecture, status),
+              ),
         borderRadius: BorderRadius.circular(4),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
@@ -1127,18 +1136,23 @@ class _SimulationPanel extends StatelessWidget {
               WebButton.secondary(
                 label: 'Mark all present',
                 compact: true,
-                onPressed: () => store.simulateAll(slots, 'P'),
+                onPressed: () =>
+                    finishWebReportEdit(context, store.simulateAll(slots, 'P')),
               ),
               WebButton.secondary(
                 label: 'Mark all absent',
                 compact: true,
-                onPressed: () => store.simulateAll(slots, 'A'),
+                onPressed: () =>
+                    finishWebReportEdit(context, store.simulateAll(slots, 'A')),
               ),
               if (marked.isNotEmpty)
                 WebButton.secondary(
                   label: 'Clear day',
                   compact: true,
-                  onPressed: () => store.simulateAll(slots, null),
+                  onPressed: () => finishWebReportEdit(
+                    context,
+                    store.simulateAll(slots, null),
+                  ),
                 ),
             ],
           ),
@@ -1176,8 +1190,10 @@ class _SimRow extends StatelessWidget {
       final button = InkWell(
         // Tapping the lit button again takes the lecture back out of the
         // simulation.
-        onTap: () =>
-            WebReportStore.instance.simulate(slot, active ? null : status),
+        onTap: () => finishWebReportEdit(
+          context,
+          WebReportStore.instance.simulate(slot, active ? null : status),
+        ),
         borderRadius: BorderRadius.circular(4),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),

@@ -154,8 +154,8 @@ class WebReport {
   final String termEnd;
 
   /// The user's own weekly timetable (weekday `DateTime.monday`… -> slots).
-  /// Empty means "use the one inferred from the report".
   final Map<int, List<TimetableSlot>> customTimetable;
+  final bool hasCustomTimetable;
 
   /// Lecture rows the parser saw in the PDF but could not read. Non-zero
   /// means every count here is short of the portal's.
@@ -178,6 +178,7 @@ class WebReport {
     required Map<int, Map<String, int>> fixedStats,
     this.termEnd = '',
     Map<int, List<TimetableSlot>> customTimetable = const {},
+    bool? hasCustomTimetable,
     this.skippedRows = 0,
   }) : subjects = List.unmodifiable(subjects),
        lectures = List.unmodifiable(lectures),
@@ -185,6 +186,7 @@ class WebReport {
          for (final entry in fixedStats.entries)
            entry.key: Map<String, int>.unmodifiable(entry.value),
        }),
+       hasCustomTimetable = hasCustomTimetable ?? customTimetable.isNotEmpty,
        customTimetable = Map.unmodifiable({
          for (final entry in customTimetable.entries)
            entry.key: List<TimetableSlot>.unmodifiable(entry.value),
@@ -265,8 +267,6 @@ class WebReport {
     }
     return out;
   }
-
-  bool get hasCustomTimetable => customTimetable.isNotEmpty;
 
   /// The week every projection and simulation assumes: the user's own when
   /// they have edited it, otherwise the one inferred from recent history.
@@ -378,6 +378,7 @@ class WebReport {
     List<WebLecture>? lectures,
     String? termEnd,
     Map<int, List<TimetableSlot>>? customTimetable,
+    bool? hasCustomTimetable,
   }) => WebReport(
     studentName: studentName,
     program: program,
@@ -395,6 +396,9 @@ class WebReport {
     fixedStats: fixedStats,
     termEnd: termEnd ?? this.termEnd,
     customTimetable: customTimetable ?? this.customTimetable,
+    hasCustomTimetable:
+        hasCustomTimetable ??
+        (customTimetable != null || this.hasCustomTimetable),
     skippedRows: skippedRows,
   );
 
@@ -418,7 +422,7 @@ class WebReport {
     },
     if (termEnd.isNotEmpty) 'termEnd': termEnd,
     if (skippedRows > 0) 'skipped': skippedRows,
-    if (customTimetable.isNotEmpty)
+    if (hasCustomTimetable)
       'timetable': {
         for (final e in customTimetable.entries)
           '${e.key}': e.value.map((s) => s.toJson()).toList(),
@@ -455,6 +459,7 @@ class WebReport {
     },
     termEnd: (j['termEnd'] ?? '') as String,
     skippedRows: ((j['skipped'] ?? 0) as num).toInt(),
+    hasCustomTimetable: j['timetable'] is Map,
     customTimetable: {
       for (final e in ((j['timetable'] as Map?) ?? const {}).entries)
         int.parse(e.key as String): [
@@ -493,8 +498,10 @@ class WebReportStore extends ChangeNotifier {
   /// Reads the saved report. Cheap (localStorage, no network) so the web
   /// startup awaits it before the router's first redirect runs.
   Future<void> load() async {
+    await _pendingWrite;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
       final raw = prefs.getString(_storageKey);
       _report = raw == null
           ? null
@@ -502,57 +509,40 @@ class WebReportStore extends ChangeNotifier {
     } catch (e) {
       // A corrupt or older-format entry is not worth crashing over; the user
       // simply uploads again.
-      debugPrint('Web report restore skipped: $e');
+      debugPrint('Web report restore skipped: ${e.runtimeType}');
       _report = null;
     }
     _loaded = true;
     notifyListeners();
   }
 
-  Future<bool> save(WebReport report) async {
-    _report = report;
-    notifyListeners();
-    return _persist();
-  }
+  Future<bool>? _pendingWrite;
 
-  Future<void> clear() async {
-    _report = null;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_storageKey);
-    } catch (e) {
-      debugPrint('Web report clear failed: $e');
-    }
-  }
+  Future<bool> save(WebReport report) => _write((_) => report);
 
-  Future<void> setLectureStatus(WebLecture lecture, String status) =>
+  Future<bool> clear() => _write((_) => null, remove: true);
+
+  Future<bool> setLectureStatus(WebLecture lecture, String status) =>
       setLecturesStatus([lecture], status);
 
   /// Applies [status] to every lecture in [targets] with a single save.
-  Future<void> setLecturesStatus(
-    Iterable<WebLecture> targets,
-    String status,
-  ) async {
-    final r = _report;
-    if (r == null) return;
-    final keys = targets.map((l) => l.key).toSet();
-    if (keys.isEmpty) return;
-    await save(
-      r.copyWith(
-        lectures: [
-          for (final l in r.lectures)
-            keys.contains(l.key) ? l.withStatus(status) : l,
-        ],
-      ),
-    );
-  }
+  Future<bool> setLecturesStatus(Iterable<WebLecture> targets, String status) =>
+      _write((r) {
+        if (r == null) return r;
+        final keys = targets.map((l) => l.key).toSet();
+        if (keys.isEmpty) return r;
+        return r.copyWith(
+          lectures: [
+            for (final l in r.lectures)
+              keys.contains(l.key) ? l.withStatus(status) : l,
+          ],
+        );
+      });
 
   /// Marks [slot] (a placeholder from [WebReport.expectedOn]) as [status], or
   /// removes the simulated lecture when [status] is null.
-  Future<void> simulate(WebLecture slot, String? status) async {
-    final r = _report;
-    if (r == null) return;
+  Future<bool> simulate(WebLecture slot, String? status) => _write((r) {
+    if (r == null) return r;
     final rest = r.lectures.where((l) => l.key != slot.key).toList();
     if (status != null) {
       rest.add(
@@ -565,60 +555,63 @@ class WebReportStore extends ChangeNotifier {
         ),
       );
     }
-    await save(r.copyWith(lectures: rest));
-  }
+    return r.copyWith(lectures: rest);
+  });
 
   /// Applies [status] to every slot with one save (null clears them).
-  Future<void> simulateAll(List<WebLecture> slots, String? status) async {
-    final r = _report;
-    if (r == null) return;
-    final keys = slots.map((l) => l.key).toSet();
-    final rest = r.lectures.where((l) => !keys.contains(l.key)).toList();
-    if (status != null) {
-      for (final s in slots) {
-        rest.add(
-          WebLecture(
-            date: s.date,
-            subjectId: s.subjectId,
-            time: s.time,
-            status: status,
-            simulated: true,
-          ),
-        );
-      }
-    }
-    await save(r.copyWith(lectures: rest));
-  }
+  Future<bool> simulateAll(List<WebLecture> slots, String? status) =>
+      _write((r) {
+        if (r == null) return r;
+        final keys = slots.map((l) => l.key).toSet();
+        final rest = r.lectures.where((l) => !keys.contains(l.key)).toList();
+        if (status != null) {
+          for (final s in slots) {
+            rest.add(
+              WebLecture(
+                date: s.date,
+                subjectId: s.subjectId,
+                time: s.time,
+                status: status,
+                simulated: true,
+              ),
+            );
+          }
+        }
+        return r.copyWith(lectures: rest);
+      });
 
   /// Saves a day-off plan in one write. Real lectures and other days' plans
   /// are preserved.
-  Future<bool> saveDayPlan(DateTime day, Set<String> missedKeys) async {
-    final r = _report;
-    if (r == null || !r.canSimulate(day)) return false;
+  Future<bool> saveDayPlan(DateTime day, Set<String> missedKeys) => _write((r) {
+    if (r == null || !r.canSimulate(day)) return r;
     final slots = r.expectedOn(day);
-    if (slots.isEmpty) return false;
+    if (slots.isEmpty) return r;
     final date = slots.first.baseDate;
-    return save(r.copyWith(lectures: [
-      for (final lecture in r.lectures)
-        if (!lecture.simulated || lecture.baseDate != date) lecture,
-      for (final slot in slots)
-        WebLecture(
-          date: slot.date,
-          subjectId: slot.subjectId,
-          time: slot.time,
-          status: missedKeys.contains(slot.key) ? 'A' : 'P',
-          simulated: true,
-        ),
-    ]));
-  }
+    return r.copyWith(
+      lectures: [
+        for (final lecture in r.lectures)
+          if (!lecture.simulated || lecture.baseDate != date) lecture,
+        for (final slot in slots)
+          WebLecture(
+            date: slot.date,
+            subjectId: slot.subjectId,
+            time: slot.time,
+            status: missedKeys.contains(slot.key) ? 'A' : 'P',
+            simulated: true,
+          ),
+      ],
+    );
+  });
 
-  /// Saves the user's weekly timetable; null (or empty) goes back to the one
+  /// Saves the user's weekly timetable; null goes back to the one
   /// inferred from the report. Simulated lectures that no longer match a slot
   /// would otherwise keep counting toward every number, so they are dropped.
-  Future<void> setTimetable(Map<int, List<TimetableSlot>>? weekly) async {
-    final r = _report;
-    if (r == null) return;
+  Future<bool> setTimetable(Map<int, List<TimetableSlot>>? weekly) => _write((
+    r,
+  ) {
+    if (r == null) return r;
     final next = r.copyWith(
+      hasCustomTimetable: weekly != null,
       customTimetable: {
         for (final e in (weekly ?? const <int, List<TimetableSlot>>{}).entries)
           if (e.value.isNotEmpty) e.key: e.value,
@@ -636,92 +629,94 @@ class WebReportStore extends ChangeNotifier {
         valid.add(l.key);
       }
     }
-    await save(
-      next.copyWith(
-        lectures: [
-          for (final l in r.lectures)
-            if (!l.simulated || valid.contains(l.key)) l,
-        ],
-      ),
+    return next.copyWith(
+      lectures: [
+        for (final l in r.lectures)
+          if (!l.simulated || valid.contains(l.key)) l,
+      ],
     );
-  }
+  });
 
-  Future<void> clearSimulation() async {
-    final r = _report;
-    if (r == null) return;
-    await save(
-      r.copyWith(lectures: r.lectures.where((l) => !l.simulated).toList()),
+  Future<bool> clearSimulation() => _write((r) {
+    if (r == null) return r;
+    return r.copyWith(lectures: r.lectures.where((l) => !l.simulated).toList());
+  });
+
+  Future<bool> revertAllEdits() => _write((r) {
+    if (r == null) return r;
+    return r.copyWith(
+      lectures: [
+        for (final l in r.lectures)
+          l.isEdited ? l.withStatus(l.originalStatus!) : l,
+      ],
     );
-  }
+  });
 
-  Future<void> revertAllEdits() async {
-    final r = _report;
-    if (r == null) return;
-    await save(
-      r.copyWith(
-        lectures: [
-          for (final l in r.lectures)
-            l.isEdited ? l.withStatus(l.originalStatus!) : l,
-        ],
-      ),
-    );
-  }
-
-  Future<void> setOverallTarget(double value) async {
-    final r = _report;
-    if (r == null) return;
-    await save(r.copyWith(overallTarget: value));
-  }
+  Future<bool> setOverallTarget(double value) => _write((r) {
+    if (r == null) return r;
+    return r.copyWith(overallTarget: value);
+  });
 
   /// Saves the last day of term used by projections; null clears it.
-  Future<void> setTermEnd(DateTime? day) async {
-    final r = _report;
-    if (r == null) return;
-    await save(
-      r.copyWith(
-        termEnd: day == null ? '' : DateFormat('yyyy-MM-dd').format(day),
-      ),
+  Future<bool> setTermEnd(DateTime? day) => _write((r) {
+    if (r == null) return r;
+    return r.copyWith(
+      termEnd: day == null ? '' : DateFormat('yyyy-MM-dd').format(day),
     );
-  }
+  });
 
-  Future<void> setSubjectTarget(int subjectId, double value) =>
+  Future<bool> setSubjectTarget(int subjectId, double value) =>
       _setSubjectTargets((s) => s.id == subjectId, value);
 
-  Future<void> setAllSubjectTargets(double value) =>
+  Future<bool> setAllSubjectTargets(double value) =>
       _setSubjectTargets((_) => true, value);
 
-  Future<void> _setSubjectTargets(
-    bool Function(Subject) where,
-    double value,
-  ) async {
-    final r = _report;
-    if (r == null) return;
-    await save(
-      r.copyWith(
-        subjects: [
-          for (final s in r.subjects)
-            where(s)
-                ? Subject(
-                    id: s.id,
-                    name: s.name,
-                    requiredPercent: value,
-                    semester: s.semester,
-                  )
-                : s,
-        ],
-      ),
-    );
-  }
+  Future<bool> _setSubjectTargets(bool Function(Subject) where, double value) =>
+      _write((r) {
+        if (r == null) return r;
+        return r.copyWith(
+          subjects: [
+            for (final s in r.subjects)
+              where(s)
+                  ? Subject(
+                      id: s.id,
+                      name: s.name,
+                      requiredPercent: value,
+                      semester: s.semester,
+                    )
+                  : s,
+          ],
+        );
+      });
 
-  Future<bool> _persist() async {
-    final r = _report;
-    if (r == null) return false;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return await prefs.setString(_storageKey, jsonEncode(r.toJson()));
-    } catch (e) {
-      debugPrint('Web report save failed: $e');
-      return false;
+  Future<bool> _write(
+    WebReport? Function(WebReport?) change, {
+    bool remove = false,
+  }) {
+    final previous = _pendingWrite;
+    Future<bool> commit() async {
+      if (previous != null) await previous;
+      try {
+        final next = change(_report);
+        if (!remove && identical(next, _report)) return false;
+        final prefs = await SharedPreferences.getInstance();
+        final saved = next == null
+            ? await prefs.remove(_storageKey)
+            : await prefs.setString(_storageKey, jsonEncode(next.toJson()));
+        if (!saved) return false;
+        _report = next;
+        notifyListeners();
+        return true;
+      } catch (error) {
+        debugPrint('Web report storage failed: ${error.runtimeType}');
+        return false;
+      }
     }
+
+    final operation = commit();
+    _pendingWrite = operation;
+    return operation.whenComplete(() {
+      if (identical(_pendingWrite, operation)) _pendingWrite = null;
+    });
   }
 }

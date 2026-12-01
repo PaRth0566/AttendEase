@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../database/db_helper.dart';
 
@@ -36,7 +37,8 @@ class LocalDataResetService {
       key.startsWith('semester_start') ||
       key.startsWith('semester_end') ||
       key.startsWith('junior_term_start') ||
-      key.startsWith('junior_term_end');
+      key.startsWith('junior_term_end') ||
+      key.startsWith('report_fingerprint_');
 
   /// Drops every subject, timetable entry, attendance record and imported-date
   /// marker, for every semester, plus the report-derived preferences above.
@@ -53,19 +55,24 @@ class LocalDataResetService {
     // One transaction so a failure part-way leaves the old data intact rather
     // than half a course. Order respects the foreign keys even though they
     // cascade, so the intent reads plainly.
-    await db.transaction((txn) async {
-      await txn.delete('attendance_records');
-      await txn.delete('timetable');
-      await txn.delete('subjects');
-      await txn.delete('imported_report_dates');
-    });
+    await db.transaction(clearAcademicRows);
 
-    final prefs = await SharedPreferences.getInstance();
+    await clearReportPreferences(await SharedPreferences.getInstance());
+    debugPrint('[Reset] Cleared local academic data for a new course');
+  }
+
+  static Future<void> clearAcademicRows(DatabaseExecutor db) async {
+    await db.delete('attendance_records');
+    await db.delete('timetable');
+    await db.delete('subjects');
+    await db.delete('imported_report_dates');
+  }
+
+  static Future<void> clearReportPreferences(SharedPreferences prefs) async {
     for (final key in prefs.getKeys().toList()) {
       if (_reportDerivedKeys.contains(key) || _isSemesterBound(key)) {
         await prefs.remove(key);
       }
     }
-    debugPrint('[Reset] Cleared local academic data for a new course');
   }
 }

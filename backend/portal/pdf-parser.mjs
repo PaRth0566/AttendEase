@@ -265,9 +265,18 @@ export function parseReportText(rawText) {
     semester = '';
   }
 
-  const progExact = /Academic Session\s+(.+?)Program Name/i.exec(text);
-  if (progExact) {
-    course = progExact[1].trim();
+  const beforeProgramLabel = /Academic Session\s+(.+?)Program Name/i
+    .exec(text)?.[1].trim().replace(/^\d{4}\s*-\s*\d{4}(?:\s*,\s*|\s+|$)/, '');
+  const afterProgramLabel = /Program Name\s+([A-Za-z0-9 .+#&()\-/,’]+?)(?=\s*(?:Attendance Report Duration|From\b|\d{2}[.\-/]\d{2}[.\-/]\d{4}|$))/i
+    .exec(text)?.[1].trim();
+  function isProgramValue(value) {
+    return Boolean(value && /[A-Za-z]/.test(value) &&
+      !/^(?:\d{4}\s*-\s*\d{4}|(?:semester|academic|attendance|from|FYJC|SYJC)\b|[IVX]+\s+semester\b)/i.test(value));
+  }
+  if (isProgramValue(beforeProgramLabel)) {
+    course = beforeProgramLabel;
+  } else if (isProgramValue(afterProgramLabel)) {
+    course = afterProgramLabel;
   } else {
     const progMatch = new RegExp(
       '\\b((?:Bachelor|Master|B\\.?\\s*(?:Sc|Tech|E|A|Com)\\b|M\\.?\\s*(?:Sc|Tech|E|A|Com)\\b'
@@ -275,16 +284,7 @@ export function parseReportText(rawText) {
       + '(?:\\w|\\s)*?(?:\\([^)]+\\))?)',
       'i',
     ).exec(text);
-    if (progMatch) {
-      course = progMatch[1].trim();
-    } else {
-      const progAfterLabel = new RegExp(
-        'Program Name\\s+([A-Za-z0-9 .+#&()\\-/,’]+?)'
-        + '(?=\\s*(?:Attendance Report Duration|From|\\d{2}[.\\-\\/]\\d{2}[.\\-\\/]\\d{4}|$))',
-        'i',
-      ).exec(text);
-      if (progAfterLabel) course = progAfterLabel[1].trim();
-    }
+    if (progMatch) course = progMatch[1].trim();
   }
 
   const dateSpanMatch = new RegExp(
