@@ -10,7 +10,7 @@ class PortalCredentials {
 /// Stores the SVKM id + password in the platform keystore (Android Keystore /
 /// iOS Keychain), encrypted at rest. They never leave the device: the on-device
 /// scraper reads them to sign in to the portal, and nothing is ever sent to a
-/// server. Turning auto-refresh off wipes them.
+/// AttendEase server. Disconnecting SAP Portal wipes them.
 class PortalCredentialsStore {
   const PortalCredentialsStore();
 

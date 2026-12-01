@@ -15,8 +15,8 @@ import '../../widgets/pdf_source_widgets.dart';
 /// The screen asks for the portal ID and password, verifies them against the
 /// live portal, and stores them only in this device's secure keystore. From
 /// then on the app itself signs in and refreshes attendance when you open it —
-/// nothing is ever sent to a server. Turning auto-refresh off wipes the stored
-/// credentials from the device.
+/// nothing is ever sent to an AttendEase server. Pausing keeps the login saved.
+/// Disconnecting SAP Portal wipes the credentials from the device.
 class AutoRefreshSettingsScreen extends StatefulWidget {
   const AutoRefreshSettingsScreen({super.key});
 
@@ -187,15 +187,32 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     }
   }
 
-  Future<void> _disenroll() async {
+  Future<void> _setPaused(bool paused) async {
+    setState(() => _busy = true);
+    try {
+      await _service.setPaused(paused);
+      if (paused) {
+        await ScheduledFetchService.cancelPending();
+      } else {
+        await ScheduledFetchService.ensureScheduled();
+      }
+      _showSnackBar(paused ? 'Auto-refresh paused.' : 'Auto-refresh resumed.');
+    } catch (_) {
+      _showSnackBar('Could not ${paused ? 'pause' : 'resume'} auto-refresh. Try again.');
+    } finally {
+      await _loadStatus();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnect() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Turn off auto-refresh?'),
+        title: const Text('Disconnect SAP Portal?'),
         content: const Text(
-          'Your stored SVKM password will be deleted from this device and '
-          'attendance will no longer refresh automatically. This app\'s data '
-          'is not affected.',
+          'This removes your saved SVKM login from this device and stops '
+          'automatic updates. Your existing attendance stays in AttendEase.',
         ),
         actions: [
           TextButton(
@@ -204,25 +221,23 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Turn Off'),
+            child: const Text('Disconnect'),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     setState(() => _busy = true);
     try {
       await _service.disenroll();
       // No saved login, nothing to fetch with.
       await ScheduledFetchService.disable();
-      _showSnackBar('Auto-refresh is off; your SVKM password was deleted from this device.');
-      await _loadStatus();
-    } on FormatException catch (e) {
-      _showSnackBar(e.message);
+      _showSnackBar('SAP Portal disconnected. Your saved login was removed.');
     } catch (_) {
-      _showSnackBar('Could not turn off auto-refresh. Try again.');
+      _showSnackBar('Could not disconnect SAP Portal. Try again.');
     } finally {
+      await _loadStatus();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -268,6 +283,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     final theme = Theme.of(context);
     final c = theme.extension<AppColors>()!;
     final enrolled = _status['enrolled'] == true;
+    final paused = _status['paused'] == true;
     final lastError = _status['lastError'] as String?;
 
     return Scaffold(
@@ -298,7 +314,9 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                         PdfSourceHeroCard(
                           icon: Icons.update,
                           title: 'SAP Attendance Sync',
-                          subtitle: enrolled
+                          subtitle: paused
+                              ? 'Automatic checks are paused. You can still fetch attendance manually.'
+                              : enrolled
                               ? 'Your attendance refreshes on this device when you open the app.'
                               : 'Let AttendEase fetch your attendance for you, right on your phone.',
                         ),
@@ -311,9 +329,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                               theme,
                               c.danger,
                               Icons.error_outline,
-                              'The portal rejected your saved password — it may '
-                              'have been changed. Re-enter it below to keep '
-                              'auto-refresh working.',
+                              'The portal rejected your saved password. Update '
+                              'it below to fetch attendance from SAP.',
                             ),
                           ),
 
@@ -328,7 +345,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                         ),
                         const SizedBox(height: AppDimens.space10),
                         enrolled
-                            ? _enrolledCard(theme, enrolled)
+                            ? _enrolledCard(theme, paused: paused)
                             : _enrollForm(theme),
                       ],
                     ),
@@ -353,11 +370,11 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   }
 
   Widget _card({required ThemeData theme, required Widget child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.cardColor,
+    return Material(
+      color: theme.cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: AppDimens.brLg,
-        border: Border.all(color: theme.dividerColor),
+        side: BorderSide(color: theme.dividerColor),
       ),
       child: child,
     );
@@ -419,8 +436,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                   'Your password is stored only on this device, in its secure '
                   'keystore (Android Keystore / iOS Keychain) — it is never sent '
                   'to any server and never leaves your phone. It is used only to '
-                  'sign in to the SVKM portal directly from your device. Turning '
-                  'auto-refresh off wipes it immediately, and the downloaded PDF '
+                  'sign in to the SVKM portal directly from your device. '
+                  'Disconnecting SAP Portal removes it, and the downloaded PDF '
                   'is parsed on-device and never saved.',
                   style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
                 ),
@@ -492,7 +509,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     );
   }
 
-  Widget _enrolledCard(ThemeData theme, bool enrolled) {
+  Widget _enrolledCard(ThemeData theme, {required bool paused}) {
     final masked = (_status['usernameMasked'] as String?) ?? '••••';
     return _card(
       theme: theme,
@@ -503,11 +520,17 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.green.shade600, size: 20),
+                Icon(
+                  paused ? Icons.pause_circle_outline : Icons.check_circle,
+                  color: paused ? theme.colorScheme.primary : Colors.green.shade600,
+                  size: 20,
+                ),
                 const SizedBox(width: AppDimens.space8),
                 Expanded(
                   child: Text(
-                    'Auto-refresh is on for $masked',
+                    paused
+                        ? 'Auto-refresh is paused for $masked'
+                        : 'Auto-refresh is on for $masked',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -515,13 +538,27 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             ),
             const SizedBox(height: AppDimens.space8),
             Text(
-              'Fetches your current semester. Semester dates follow the SVKM '
-              'calendar: odd semesters June–October, even semesters '
-              'November–March.',
+              paused
+                  ? 'Your SAP login is saved. Automatic checks stay paused until you resume.'
+                  : 'Fetches your current semester. Semester dates follow the SVKM '
+                      'calendar: odd semesters June–October, even semesters '
+                      'November–March.',
               style: theme.textTheme.bodySmall,
             ),
-            const Divider(height: AppDimens.space24),
-            _nightlySection(theme),
+            const SizedBox(height: AppDimens.space12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : () => _setPaused(!paused),
+                style: _actionButtonStyle,
+                icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                label: _oneLine(paused ? 'Resume Auto-Refresh' : 'Pause Auto-Refresh'),
+              ),
+            ),
+            if (!paused) ...[
+              const Divider(height: AppDimens.space24),
+              _nightlySection(theme),
+            ],
             const Divider(height: AppDimens.space24),
             Row(
               children: [
@@ -548,14 +585,14 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: _busy ? null : _disenroll,
+                onPressed: _busy ? null : _disconnect,
                 style: _actionButtonStyle.copyWith(
                   foregroundColor: WidgetStatePropertyAll(
                     theme.extension<AppColors>()!.danger,
                   ),
                 ),
                 icon: const Icon(Icons.link_off),
-                label: _oneLine('Turn Off Auto-Refresh'),
+                label: _oneLine('Disconnect SAP Portal'),
               ),
             ),
           ],

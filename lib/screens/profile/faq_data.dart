@@ -115,8 +115,8 @@ const List<FaqSection> faqSections = [
       '''No — it's kept in the device's encrypted keystore (Android Keystore), not in a readable file.''',
     ),
     FaqItem(
-      '''What happens if I turn off auto-refresh or remove my SAP login?''',
-      '''The app immediately wipes your stored credentials from the device. You can keep using everything else with manual PDF upload.''',
+      '''What's the difference between pausing auto-refresh and disconnecting SAP Portal?''',
+      '''Pausing stops automatic checks until you resume. Your login and nightly schedule stay saved, and you can still use Fetch Now. Disconnecting removes the saved login from this device. Your existing attendance stays in the app, and you can still upload PDFs manually.''',
     ),
     FaqItem(
       '''Will using this app get my SAP account banned?''',

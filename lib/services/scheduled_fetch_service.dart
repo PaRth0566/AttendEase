@@ -125,6 +125,12 @@ class ScheduledFetchService {
   static Future<void> disable() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledKey, false);
+    await cancelPending();
+  }
+
+  /// Cancels the current alarm while keeping the user's nightly preference.
+  static Future<void> cancelPending() async {
+    final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_nextAtKey);
     if (!_android) return;
     try {
@@ -136,14 +142,17 @@ class ScheduledFetchService {
 
   static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// On app start: make sure the alarm is set if the feature is on — for a
+  static bool _canRun(SharedPreferences prefs) =>
+      (prefs.getBool(_enabledKey) ?? false) && !AutoRefreshService.isPaused(prefs);
+
+  /// On app start or resume: make sure the alarm is set if nightly fetch is on — for a
   /// retry still pending tonight, or else the next occurrence of the chosen
   /// time. Setting it again is harmless (it replaces itself), and it brings
   /// the alarm back after a force-stop, which clears it.
   static Future<void> ensureScheduled() async {
     final s = await load();
-    if (!s.enabled) return;
     final prefs = await SharedPreferences.getInstance();
+    if (!_canRun(prefs)) return;
     final now = DateTime.now();
     final saved = prefs.getInt(_nextAtKey);
     final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
@@ -155,6 +164,8 @@ class ScheduledFetchService {
     if (!_android) return;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (!_canRun(prefs)) return;
       await prefs.setInt(_nextAtKey, at.millisecondsSinceEpoch);
       final exact = await _channel.invokeMethod<bool>('schedule', {'at': at.millisecondsSinceEpoch});
       debugPrint('[Nightly] next run at $at (${exact == true ? 'exact' : 'within 10 min'})');
@@ -168,7 +179,8 @@ class ScheduledFetchService {
   /// be reached.
   static Future<void> runScheduled() async {
     final s = await load();
-    if (!s.enabled) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!_canRun(prefs)) return;
     final now = DateTime.now();
 
     NightlyFetchResult result;
@@ -178,6 +190,8 @@ class ScheduledFetchService {
       result = NightlyFetchResult(NightlyOutcome.failed, '$e');
     }
     debugPrint('[Nightly] ${result.outcome}: ${result.message ?? ''}');
+    await prefs.reload();
+    if (!_canRun(prefs)) return;
 
     if (result.outcome == NightlyOutcome.failed && retryFitsWindow(now, _retryAfter)) {
       await _schedule(now.add(_retryAfter));

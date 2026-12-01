@@ -496,17 +496,18 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         // [AppRefreshBus], so `_loadDashboardData` here is not what updates the
         // screen — this page is reloaded along with the others.
         actions: [
-          AppTour.step(
-            context,
-            key: AppTour.dashFetch,
-            targetRadius: 20,
-            targetInsets: AutoFetchAction.padding,
-            title: 'Fetch from SAP',
-            description:
-                'Pull your latest attendance straight from the SVKM portal — '
-                'no manual download needed.',
-            child: const AutoFetchAction(),
-          ),
+          if (!kIsWeb)
+            AppTour.step(
+              context,
+              key: AppTour.dashFetch,
+              targetRadius: 20,
+              targetInsets: AutoFetchAction.padding,
+              title: 'Fetch from SAP',
+              description:
+                  'Pull your latest attendance straight from the SVKM portal — '
+                  'no manual download needed.',
+              child: const AutoFetchAction(),
+            ),
           AppTour.step(
             context,
             key: AppTour.dashPortal,

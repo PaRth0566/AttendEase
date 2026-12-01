@@ -35,7 +35,7 @@ enum NightlyOutcome {
   /// The portal had nothing new since the last import.
   upToDate,
 
-  /// Didn't run: outside the window, not set up, or
+  /// Didn't run: paused, outside the window, not set up, or
   /// the password was already known to be rejected. No notification.
   skipped,
 
@@ -87,6 +87,8 @@ class AutoRefreshService {
 
   static const _store = PortalCredentialsStore();
 
+  // Android's NightlyScheduler reads this preference when handling alarms.
+  static const _pausedKey = 'auto_refresh_paused';
   static const _lastFetchedKey = 'auto_refresh_last_fetched_at';
   // Minimum gap between manual fetches, so the portal isn't hammered.
   static const _cooldown = Duration(hours: 3);
@@ -109,6 +111,16 @@ class AutoRefreshService {
   // racing would sign in twice.
   static bool _running = false;
 
+  static bool isPaused(SharedPreferences prefs) =>
+      prefs.getBool(_pausedKey) ?? false;
+
+  Future<void> setPaused(bool paused) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_pausedKey, paused)) {
+      throw StateError('Could not save auto-refresh setting.');
+    }
+  }
+
   /// The silent refresh when the app opens or comes back to the foreground.
   ///
   /// Runs only when it can succeed and is worth it: setup finished, the SVKM
@@ -122,6 +134,7 @@ class AutoRefreshService {
     // The nightly fetch runs in its own background isolate and writes these
     // keys there; re-read so a fetch it just made counts.
     await prefs.reload();
+    if (isPaused(prefs)) return false;
     if (!(prefs.getBool('is_setup_complete') ?? false)) return false;
     if (prefs.getBool(_rejectedKey) ?? false) return false;
     final last = prefs.getInt(_lastFetchedKey) ?? 0;
@@ -155,7 +168,7 @@ class AutoRefreshService {
     if (!isWithinFetchWindow(at)) return const NightlyFetchResult(NightlyOutcome.skipped);
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    if (!(prefs.getBool('is_setup_complete') ?? false)) {
+    if (isPaused(prefs) || !(prefs.getBool('is_setup_complete') ?? false)) {
       return const NightlyFetchResult(NightlyOutcome.skipped);
     }
     // Already told once; repeating a bad login every night risks a lockout.
@@ -553,8 +566,10 @@ class AutoRefreshService {
     final masked =
         u.length <= 4 ? '••••' : '${u.substring(0, 2)}••••${u.substring(u.length - 2)}';
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     return {
       'enrolled': true,
+      'paused': isPaused(prefs),
       'usernameMasked': masked,
       if (prefs.getBool(_rejectedKey) ?? false) 'lastError': 'invalid_credentials',
     };
@@ -584,6 +599,7 @@ class AutoRefreshService {
   Future<void> disenroll() async {
     await _store.delete();
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_pausedKey);
     await prefs.remove(_lastFetchedKey);
     await prefs.remove(_rejectedKey);
     await prefs.remove(_legacyTermStartKey);

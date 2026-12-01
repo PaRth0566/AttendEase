@@ -47,12 +47,18 @@ private const val TAG = "AttendEaseNightly"
 object NightlyScheduler {
     private const val PREFS = "FlutterSharedPreferences"
     private const val ENABLED = "flutter.nightly_fetch_enabled"
+    private const val PAUSED = "flutter.auto_refresh_paused"
     private const val HOUR = "flutter.nightly_fetch_hour"
     private const val MINUTE = "flutter.nightly_fetch_minute"
     private const val NEXT_AT = "flutter.nightly_fetch_next_at"
 
     /** Without exact alarms, Android delivers within this window instead. */
     private const val INEXACT_WINDOW_MS = 10 * 60 * 1000L
+
+    fun isActive(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getBoolean(ENABLED, false) && !prefs.getBoolean(PAUSED, false)
+    }
 
     private fun alarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context,
@@ -67,6 +73,7 @@ object NightlyScheduler {
      * window.
      */
     fun schedule(context: Context, atMillis: Long): Boolean {
+        if (!isActive(context)) return false
         val alarms = context.getSystemService(AlarmManager::class.java)
         val intent = alarmIntent(context)
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
@@ -93,7 +100,7 @@ object NightlyScheduler {
     fun rescheduleFromPrefs(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         try {
-            if (!prefs.getBoolean(ENABLED, false)) return
+            if (!isActive(context)) return
             val now = System.currentTimeMillis()
             // A retry set for later tonight is kept; otherwise the next
             // occurrence of the chosen time.
@@ -221,6 +228,7 @@ object NightlyRunner {
 /** The alarm went off: run the fetch, protected by a foreground service when Android allows one. */
 class NightlyAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!NightlyScheduler.isActive(context)) return
         Log.i(TAG, "alarm")
         if (NightlyFetchService.start(context)) return
         // Android refused the foreground service (the app is battery-
