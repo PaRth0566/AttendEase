@@ -109,7 +109,7 @@
       -moz-osx-font-smoothing: grayscale;
     }
 
-    #startup-loader {
+    #startup-loader:not([hidden]) {
       position: fixed;
       inset: 0;
       display: grid;
@@ -179,34 +179,11 @@
     <div class="loading-bar" aria-hidden="true"></div>
   </div>
   <section id="startup-error" hidden>
-    <p role="status">AttendEase is taking longer than expected to open.</p>
+    <p role="status" id="startup-message">AttendEase is taking longer than expected to open.</p>
     <button type="button" id="startup-retry">Try again</button>
   </section>
+  <script src="startup.js"></script>
   <script>
-    (() => {
-      const loader = document.getElementById('startup-loader');
-      const fallback = document.getElementById('startup-error');
-      let timer;
-      function waitForFirstFrame() {
-        clearTimeout(timer);
-        if (!document.hidden && fallback.hidden) {
-          timer = setTimeout(() => {
-            loader.remove();
-            fallback.hidden = false;
-          }, 20000);
-        }
-      }
-      document.getElementById('startup-retry').addEventListener('click', () => location.reload());
-      document.addEventListener('visibilitychange', waitForFirstFrame);
-      window.addEventListener('flutter-first-frame', () => {
-        clearTimeout(timer);
-        document.removeEventListener('visibilitychange', waitForFirstFrame);
-        loader.remove();
-        fallback.hidden = true;
-      }, { once: true });
-      waitForFirstFrame();
-    })();
-
     // Drag-and-drop bridge for Flutter web (works with CanvasKit & SkWasm)
     // Runs outside Flutter's shadow root so events are always captured.
     var _dragCounter = 0;

@@ -20,6 +20,10 @@ void setWebDocumentMode(String mode) {}
 
 VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) => () {};
 
+VoidCallback watchWebViewRestored(VoidCallback onRestored) => () {};
+
+void notifyWebViewReady() {}
+
 /// No-op outside the browser. See `web_platform_web.dart`.
 class WebModalHistory {
   WebModalHistory(VoidCallback closeModal);

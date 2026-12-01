@@ -5,8 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-/// Reveals the new theme from the toggle on the web, or through a
-/// snapshot crossfade in the installed app.
+import '../screens/web/web_platform.dart';
+
+/// Crossfades the app theme and supports a circular reveal for website toggles.
 ///
 /// ## Why a snapshot crossfade and not `AnimatedTheme`
 ///
@@ -63,7 +64,7 @@ class ThemeCrossfade extends StatefulWidget {
   /// off the old theme and decelerates onto the new one.
   final Curve curve;
 
-  /// Reveals the live theme inside an expanding circle through the old frame.
+  /// Enables a circular reveal when the caller supplies a trigger context.
   final bool radialReveal;
 
   /// The nearest controller above [context]. Throws if none is mounted.
@@ -90,7 +91,8 @@ class ThemeCrossfade extends StatefulWidget {
 /// cannot reach into the widget's animation state.
 abstract class ThemeCrossfadeController {
   /// Photographs the current UI, then runs [applyThemeChange] and reveals the
-  /// new theme. On the web the reveal starts at [triggerContext]'s center.
+  /// new theme. Pass [triggerContext] to start a circular website reveal at
+  /// the center of that control.
   ///
   /// Optionally pass [maskRect] and [maskBorderRadius] to cut out a hole over
   /// interactive toggle widgets so they can animate live alongside the theme dissolve.
@@ -111,6 +113,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   final GlobalKey _boundaryKey = GlobalKey();
 
   late final AnimationController _controller;
+  VoidCallback? _stopWatchingWebView;
 
   /// The outgoing frame, held only for the length of one fade. Null at rest.
   ui.Image? _snapshot;
@@ -126,13 +129,18 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
     WidgetsBinding.instance.addObserver(this);
+    if (kIsWeb) {
+      _stopWatchingWebView = watchWebViewRestored(_repaintLiveView);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _stopWatchingWebView?.call();
     _controller.dispose();
     _snapshot?.dispose();
+    _snapshot = null;
     super.dispose();
   }
 
@@ -143,20 +151,22 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
-        if (_revealStart != null) {
+        if (_snapshot != null) {
           _controller.reset();
           _disposeSnapshot();
         }
       case AppLifecycleState.resumed:
-        // Mobile browsers can discard the canvas frame while in the background.
-        // Repaint the live view on return even if the UI itself did not change.
-        final boundary = _boundaryKey.currentContext?.findRenderObject();
-        if (boundary is RenderRepaintBoundary && boundary.attached) {
-          boundary.markNeedsPaint();
-          WidgetsBinding.instance.scheduleForcedFrame();
-        }
+        _repaintLiveView();
       case AppLifecycleState.inactive:
         break;
+    }
+  }
+
+  void _repaintLiveView() {
+    final boundary = _boundaryKey.currentContext?.findRenderObject();
+    if (boundary is RenderRepaintBoundary && boundary.attached) {
+      boundary.markNeedsPaint();
+      WidgetsBinding.instance.scheduleForcedFrame();
     }
   }
 
@@ -168,11 +178,11 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     BorderRadius? maskBorderRadius,
     BuildContext? triggerContext,
   }) async {
-    if (widget.radialReveal) {
+    if (widget.radialReveal && triggerContext != null) {
       await _reveal(applyThemeChange, onMidpoint, triggerContext);
       return;
     }
-    if (kIsWeb) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       applyThemeChange();
       onMidpoint?.call();
       return;
@@ -200,36 +210,30 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       return;
     }
 
-    setState(() => _snapshot = image);
-    applyThemeChange();
-    onMidpoint?.call();
-
-    _capturing = false;
-
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) {
-      _disposeSnapshot();
-      return;
-    }
-
     try {
-      await _controller.forward(from: 0);
+      setState(() => _snapshot = image);
+      applyThemeChange();
+      onMidpoint?.call();
+
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && identical(_snapshot, image)) {
+        await _controller.forward(from: 0).orCancel;
+      }
     } on TickerCanceled {
-      // Teardown below runs
+      // The animation was interrupted.
+    } finally {
+      _capturing = false;
+      if (mounted && identical(_snapshot, image)) {
+        _disposeSnapshot();
+        _controller.reset();
+      }
     }
-    if (mounted) {
-      _disposeSnapshot();
-    } else {
-      _snapshot?.dispose();
-      _snapshot = null;
-    }
-    _controller.reset();
   }
 
   Future<void> _reveal(
     VoidCallback applyThemeChange,
     VoidCallback? onMidpoint,
-    BuildContext? triggerContext,
+    BuildContext triggerContext,
   ) async {
     if (_snapshot != null) return;
     final boundary = _boundaryKey.currentContext?.findRenderObject();
@@ -242,7 +246,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       return;
     }
 
-    final trigger = triggerContext?.findRenderObject();
+    final trigger = triggerContext.findRenderObject();
     final start = trigger is RenderBox && trigger.hasSize
         ? (
             center: trigger.localToGlobal(
@@ -252,19 +256,9 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
             radius: trigger.size.center(Offset.zero).distance + 1,
           )
         : (center: boundary.size.center(Offset.zero), radius: 22.0);
-    // A screen-sized snapshot only needs enough pixels for the outgoing frame.
-    // Cap the raster area on high-DPI desktop and mobile displays.
-    final size = boundary.size;
-    final pixelRatio = math.min(
-      MediaQuery.devicePixelRatioOf(context),
-      math.min(1.25, math.sqrt(1800000 / (size.width * size.height))),
-    );
-    final duration = Theme.of(context).brightness == Brightness.dark
-        ? const Duration(milliseconds: 450)
-        : const Duration(milliseconds: 1100);
     final ui.Image image;
     try {
-      image = boundary.toImageSync(pixelRatio: pixelRatio);
+      image = boundary.toImageSync(pixelRatio: _webPixelRatio(boundary.size));
     } catch (_) {
       applyThemeChange();
       onMidpoint?.call();
@@ -282,7 +276,9 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       // reveal starts travelling. The toggle is visible from the first frame.
       await WidgetsBinding.instance.endOfFrame;
       if (mounted && identical(_snapshot, image)) {
-        await _controller.animateTo(1, duration: duration).orCancel;
+        await _controller
+            .animateTo(1, duration: const Duration(milliseconds: 450))
+            .orCancel;
       }
     } on TickerCanceled {
       // The screen was removed while the animation was running.
@@ -294,12 +290,27 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     }
   }
 
+  double _webPixelRatio(Size size) {
+    // Cap the raster area on high-DPI desktop and mobile displays.
+    return math.min(
+      MediaQuery.devicePixelRatioOf(context),
+      math.min(1.25, math.sqrt(1800000 / (size.width * size.height))),
+    );
+  }
+
   Future<ui.Image?> _capture() async {
     final context = _boundaryKey.currentContext;
     final object = context?.findRenderObject();
-    if (object is! RenderRepaintBoundary) return null;
+    if (object is! RenderRepaintBoundary ||
+        !object.hasSize ||
+        object.size.isEmpty) {
+      return null;
+    }
     final double pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context!) ?? 1;
     try {
+      if (kIsWeb) {
+        return object.toImageSync(pixelRatio: _webPixelRatio(object.size));
+      }
       return await object.toImage(pixelRatio: pixelRatio);
     } catch (_) {
       return null;

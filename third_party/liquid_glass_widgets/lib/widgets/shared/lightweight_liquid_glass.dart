@@ -589,14 +589,16 @@ class _RenderLightweightGlass extends RenderProxyBox {
   ui.FragmentShader? get shader => _shader;
   set shader(ui.FragmentShader? value) {
     if (_shader == value) return;
+    final wasComposited = alwaysNeedsCompositing;
     _shader = value;
-    markNeedsPaint();
+    _updateBlurLayer(wasComposited);
   }
 
   LiquidGlassSettings _settings;
   LiquidGlassSettings get settings => _settings;
   set settings(LiquidGlassSettings value) {
     if (_settings == value) return;
+    final wasComposited = alwaysNeedsCompositing;
     // Invalidate cached filter when blur or saturation changes.
     if (value.effectiveBlur != _settings.effectiveBlur ||
         value.effectiveSaturation != _settings.effectiveSaturation) {
@@ -608,7 +610,7 @@ class _RenderLightweightGlass extends RenderProxyBox {
       _cachedLightSin = -math.sin(value.lightAngle);
     }
     _settings = value;
-    markNeedsPaint();
+    _updateBlurLayer(wasComposited);
   }
 
   LiquidShape _shape;
@@ -623,7 +625,17 @@ class _RenderLightweightGlass extends RenderProxyBox {
   bool get skipBlur => _skipBlur;
   set skipBlur(bool value) {
     if (_skipBlur == value) return;
+    final wasComposited = alwaysNeedsCompositing;
     _skipBlur = value;
+    _updateBlurLayer(wasComposited);
+  }
+
+  void _updateBlurLayer(bool wasComposited) {
+    // AttendEase patch: the backdrop filter needs a composited ancestor clip.
+    // The blur layer can become active after the shader loads asynchronously.
+    if (alwaysNeedsCompositing != wasComposited) {
+      markNeedsCompositingBitsUpdate();
+    }
     markNeedsPaint();
   }
 

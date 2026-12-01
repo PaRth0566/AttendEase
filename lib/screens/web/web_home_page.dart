@@ -58,7 +58,10 @@ class WebHomePage extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 1120,
-                  minHeight: viewport.maxHeight,
+                  // A phone requesting the desktop site can report a desktop
+                  // width and a very tall viewport. Keep that layout without
+                  // stretching the gaps between sections to fill the screen.
+                  minHeight: viewport.biggest.shortestSide,
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

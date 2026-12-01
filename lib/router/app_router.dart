@@ -36,6 +36,14 @@ class AppRouter {
   static final GlobalKey<NavigatorState> rootNavigatorKey =
       GlobalKey<NavigatorState>();
 
+  static bool _waitingForWebFirstRoute = false;
+
+  /// Defer the first frame while the initial browser redirect resolves.
+  static void deferWebFirstFrame() {
+    _waitingForWebFirstRoute = true;
+    WidgetsBinding.instance.deferFirstFrame();
+  }
+
   /// Router-level cache of "does this user have setup data yet?".
   ///
   /// The redirect below is async and runs on every navigation, so we memoise
@@ -93,6 +101,7 @@ class AppRouter {
   static final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
+    observers: [if (kIsWeb) _WebFirstRouteObserver()],
     // Never strand the user on go_router's Page Not Found screen.
     //
     // The case this exists for: a PDF opened from another app arrives as an
@@ -451,4 +460,13 @@ class AppRouter {
       ),
     ],
   );
+}
+
+class _WebFirstRouteObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (!AppRouter._waitingForWebFirstRoute) return;
+    AppRouter._waitingForWebFirstRoute = false;
+    Future.microtask(WidgetsBinding.instance.allowFirstFrame);
+  }
 }

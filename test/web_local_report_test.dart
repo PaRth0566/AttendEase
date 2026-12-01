@@ -12,7 +12,10 @@ import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_day_planner.dart';
 import 'package:attend_ease/screens/web/web_faq_page.dart';
+import 'package:attend_ease/screens/web/web_home_demo.dart'
+    show WebSamplePlanner;
 import 'package:attend_ease/screens/web/web_home_page.dart';
+import 'package:attend_ease/screens/web/web_lecture_budget.dart';
 import 'package:attend_ease/screens/web/web_links.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
 import 'package:attend_ease/screens/web/web_projection.dart' show WebProjectionChart;
@@ -250,12 +253,11 @@ void main() {
             clip.getClip(size).contains(origin - const Offset(90, 0)),
             isFalse,
           );
-          if (next == ThemeMode.light) {
-            await tester.pump(const Duration(milliseconds: 150));
-            expect(reveal, findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 70));
-            expect(reveal, findsNothing);
-          }
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(reveal, findsOneWidget);
+          expect(find.byIcon(outgoing), findsNothing);
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(reveal, findsNothing);
         }
         await tester.pumpAndSettle();
         expect(reveal, findsNothing);
@@ -1014,6 +1016,28 @@ void main() {
     }
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('home desktop view on a phone in ${mode.name}', (
+        tester,
+      ) async {
+        await pumpAt(
+          tester,
+          '/web/home',
+          size: const Size(980, 1840),
+          mode: mode,
+        );
+
+        final share = tester.getRect(shareButton);
+        final preview = tester.getRect(find.text('Dashboard preview'));
+        final budget = tester.getRect(find.byType(WebLectureBudget));
+        final footer = tester.getRect(find.text('Privacy'));
+        final planner = tester.getRect(find.byType(WebSamplePlanner));
+
+        expect(planner.left, greaterThan(share.right));
+        expect(preview.top - share.bottom, inInclusiveRange(52, 100));
+        expect(footer.top - budget.bottom, inInclusiveRange(36, 70));
+        expect(tester.takeException(), isNull);
+      });
+
       for (final size in const [Size(1440, 1000), Size(768, 900), Size(320, 700)]) {
         final tag = '${mode.name}_${size.width.toInt()}';
 
