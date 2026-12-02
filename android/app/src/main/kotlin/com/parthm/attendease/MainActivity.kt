@@ -13,6 +13,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -104,6 +106,31 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.parthm.attendease/local_install",
+        ).setMethodCallHandler { call, result ->
+            val marker = File(noBackupFilesDir, "account-install-checked")
+            try {
+                when (call.method) {
+                    "isFirstInstallLaunch" -> {
+                        // An in-place update keeps the guest on that install,
+                        // including upgrades from before this marker existed.
+                        @Suppress("DEPRECATION")
+                        val app = packageManager.getPackageInfo(packageName, 0)
+                        result.success(!marker.exists() && app.firstInstallTime == app.lastUpdateTime)
+                    }
+                    "markInstallChecked" -> {
+                        marker.createNewFile()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: IOException) {
+                result.error("install_check_failed", error.javaClass.simpleName, null)
+            }
+        }
 
         incomingPdf =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, incomingPdfChannel).apply {

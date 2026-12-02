@@ -147,17 +147,20 @@ class AppRouter {
           ? await WebAccountSession.ready
           : FirebaseAuth.instance;
       if (auth == null) return WebRoutes.start;
-      final user = auth.currentUser;
       final location = state.matchedLocation;
       final isLoggingIn = WebRoutes.isAuthLocation(location);
 
+      final User? user;
       try {
+        if (!kIsWeb) await AuthService.checkAndroidGuestInstall(auth);
+        user = auth.currentUser;
         if (user == null) {
           await AuthService.markSignedOutStorage();
         } else {
+          final uid = user.uid;
           await AuthService.prepareLocalAccount(
-            user.uid,
-            isCurrent: () => auth.currentUser?.uid == user.uid,
+            uid,
+            isCurrent: () => auth.currentUser?.uid == uid,
           );
         }
       } catch (_) {
