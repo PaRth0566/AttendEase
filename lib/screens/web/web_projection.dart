@@ -389,9 +389,10 @@ class _WebProjectionState extends State<WebProjection> {
     final pr = proj;
     final fmt = DateFormat('d MMM yyyy');
 
+    final narrow = webNarrow(context);
     final toolbar = Wrap(
       spacing: 20,
-      runSpacing: 10,
+      runSpacing: narrow ? 14 : 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (subjects.length > 1)
@@ -411,8 +412,10 @@ class _WebProjectionState extends State<WebProjection> {
           ),
         _Labeled(
           label: 'Term ends',
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _OutlineButton(
                 label: fmt.format(end),
@@ -434,7 +437,6 @@ class _WebProjectionState extends State<WebProjection> {
                   }
                 },
               ),
-              const SizedBox(width: 8),
               if (estimated)
                 AppTooltip(
                   glass: true,
@@ -514,40 +516,59 @@ class _WebProjectionState extends State<WebProjection> {
         ],
       );
     } else {
-      custom = Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      custom = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Text('Skip', style: sans(12.5, p.faint)),
-          ),
-          for (final e in pr.slots.entries)
-            _Chip(
-              label: e.value,
-              selected: _minutes!.contains(e.key),
-              onTap: () => setState(
-                () => _minutes!.contains(e.key)
-                    ? _minutes!.remove(e.key)
-                    : _minutes!.add(e.key),
-              ),
+          if (pr.slots.isNotEmpty) ...[
+            Text(
+              'Skip times',
+              style: sans(13, p.muted, weight: FontWeight.w600),
             ),
-          if (pr.slots.isNotEmpty)
-            Container(
-              width: 1,
-              height: 18,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              color: p.rule,
+            const SizedBox(height: 6),
+            WebControlGrid(
+              minItemWidth: 82,
+              maxColumns: 9,
+              children: [
+                for (final e in pr.slots.entries)
+                  WebChoiceChip(
+                    label: e.value,
+                    selected: _minutes!.contains(e.key),
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _minutes!.add(e.key);
+                      } else {
+                        _minutes!.remove(e.key);
+                      }
+                    }),
+                  ),
+              ],
             ),
-          for (final w in pr.weekdays)
-            _Chip(
-              label: _weekdayShort[w - 1],
-              selected: _days.contains(w),
-              onTap: () => setState(
-                () => _days.contains(w) ? _days.remove(w) : _days.add(w),
-              ),
+          ],
+          if (pr.weekdays.isNotEmpty) ...[
+            if (pr.slots.isNotEmpty) const SizedBox(height: 12),
+            Text(
+              'Skip days',
+              style: sans(13, p.muted, weight: FontWeight.w600),
             ),
+            const SizedBox(height: 6),
+            WebControlGrid(
+              minItemWidth: 44,
+              children: [
+                for (final w in pr.weekdays)
+                  WebChoiceChip(
+                    label: _weekdayShort[w - 1],
+                    selected: _days.contains(w),
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _days.add(w);
+                      } else {
+                        _days.remove(w);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
         ],
       );
     }
@@ -594,9 +615,9 @@ class _WebProjectionState extends State<WebProjection> {
         _TimetableCheck(report: r, projection: pr),
         const SizedBox(height: 18),
         toolbar,
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         custom,
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Text(
           'What-if controls change this preview. Your term end date is saved.',
           style: sans(12, p.muted, height: 1.4),
@@ -726,14 +747,21 @@ class _Labeled extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final caption = Text(label, style: sans(13, p.muted));
+    if (webNarrow(context)) {
+      return SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [caption, const SizedBox(height: 6), child],
+        ),
+      );
+    }
     return Wrap(
       spacing: 8,
       runSpacing: 5,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(label, style: sans(13, p.muted)),
-        child,
-      ],
+      children: [caption, child],
     );
   }
 }
@@ -752,7 +780,7 @@ class _Dropdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     return Container(
-      height: 32,
+      constraints: const BoxConstraints(minHeight: 36, maxWidth: 260),
       padding: const EdgeInsets.only(left: 10, right: 4),
       decoration: BoxDecoration(
         color: p.raised,
@@ -763,6 +791,7 @@ class _Dropdown extends StatelessWidget {
         child: DropdownButton<int>(
           value: value,
           isDense: true,
+          isExpanded: true,
           focusColor: Colors.transparent,
           dropdownColor: p.raised,
           borderRadius: BorderRadius.circular(6),
@@ -770,7 +799,14 @@ class _Dropdown extends StatelessWidget {
           style: sans(13, p.ink),
           items: [
             for (final e in items.entries)
-              DropdownMenuItem(value: e.key, child: Text(e.value)),
+              DropdownMenuItem(
+                value: e.key,
+                child: Text(
+                  e.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
           ],
           onChanged: (v) {
             if (v != null) onChanged(v);
@@ -867,28 +903,31 @@ class _Segmented extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final (i, o) in options.indexed)
-            Semantics(
-              button: true,
-              selected: i == selected,
-              child: Material(
-                color: i == selected ? p.raised : Colors.transparent,
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  onTap: () => onSelect(i),
-                  customBorder: const StadiumBorder(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    child: Text(
-                      o,
-                      style: sans(
-                        13,
-                        i == selected ? p.ink : p.muted,
-                        weight: i == selected
-                            ? FontWeight.w500
-                            : FontWeight.w400,
+            Flexible(
+              child: Semantics(
+                button: true,
+                selected: i == selected,
+                child: Material(
+                  color: i == selected ? p.raised : Colors.transparent,
+                  shape: const StadiumBorder(),
+                  child: InkWell(
+                    onTap: () => onSelect(i),
+                    customBorder: const StadiumBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      child: Text(
+                        o,
+                        textAlign: TextAlign.center,
+                        style: sans(
+                          13,
+                          i == selected ? p.ink : p.muted,
+                          weight: i == selected
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                        ),
                       ),
                     ),
                   ),
@@ -896,41 +935,6 @@ class _Segmented extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _Chip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return Semantics(
-      button: true,
-      toggled: selected,
-      child: Material(
-        color: selected ? p.ink : p.raised,
-        shape: StadiumBorder(side: BorderSide(color: selected ? p.ink : p.rule)),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const StadiumBorder(),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            child: Text(
-              label,
-              style: sans(12.5, selected ? p.paper : p.ink, tabular: true),
-            ),
-          ),
-        ),
       ),
     );
   }

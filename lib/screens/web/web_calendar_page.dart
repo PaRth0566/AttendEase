@@ -150,79 +150,91 @@ class _CalendarBodyState extends State<_CalendarBody> {
     final canPrev = _month.isAfter(_firstMonth);
     final canNext = _month.isBefore(_lastMonth);
 
-    final toolbar = Wrap(
-      spacing: 16,
-      runSpacing: 12,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final monthNavigation = Row(
+      mainAxisSize: narrow ? MainAxisSize.max : MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                DateFormat('MMMM yyyy').format(_month),
-                style: display(
-                  narrow ? 22 : 27,
-                  p.ink,
-                  weight: FontWeight.w700,
-                  spacing: -.6,
-                  height: 1.2,
-                ),
-              ),
+        Flexible(
+          fit: narrow ? FlexFit.tight : FlexFit.loose,
+          child: Text(
+            DateFormat('MMMM yyyy').format(_month),
+            style: display(
+              narrow ? 22 : 27,
+              p.ink,
+              weight: FontWeight.w700,
+              spacing: -.6,
+              height: 1.2,
             ),
-            const SizedBox(width: 10),
-            _Arrow(
-              icon: Icons.chevron_left_rounded,
-              tooltip: 'Previous month',
-              onTap: canPrev ? () => _shiftMonth(-1) : null,
-            ),
-            const SizedBox(width: 5),
-            _Arrow(
-              icon: Icons.chevron_right_rounded,
-              tooltip: 'Next month',
-              onTap: canNext ? () => _shiftMonth(1) : null,
-            ),
-          ],
+          ),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.sunken,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ViewTab(
-                      label: 'Month',
-                      selected: _view == _View.month,
-                      onTap: () => setState(() => _view = _View.month),
-                    ),
-                    _ViewTab(
-                      label: 'Register',
-                      selected: _view == _View.register,
-                      onTap: () => setState(() => _view = _View.register),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            WebButton.secondary(
-              label: 'Today',
-              compact: true,
-              onPressed: () => _select(DateTime.now()),
-            ),
-          ],
+        const SizedBox(width: 10),
+        _Arrow(
+          icon: Icons.chevron_left_rounded,
+          tooltip: 'Previous month',
+          onTap: canPrev ? () => _shiftMonth(-1) : null,
+        ),
+        const SizedBox(width: 6),
+        _Arrow(
+          icon: Icons.chevron_right_rounded,
+          tooltip: 'Next month',
+          onTap: canNext ? () => _shiftMonth(1) : null,
         ),
       ],
     );
+
+    final viewControls = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: narrow ? WrapAlignment.spaceBetween : WrapAlignment.start,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.sunken,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ViewTab(
+                  label: 'Month',
+                  selected: _view == _View.month,
+                  onTap: () => setState(() => _view = _View.month),
+                ),
+                _ViewTab(
+                  label: 'Register',
+                  selected: _view == _View.register,
+                  onTap: () => setState(() => _view = _View.register),
+                ),
+              ],
+            ),
+          ),
+        ),
+        WebButton.secondary(
+          label: 'Today',
+          compact: true,
+          onPressed: () => _select(DateTime.now()),
+        ),
+      ],
+    );
+
+    final toolbar = narrow
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              monthNavigation,
+              const SizedBox(height: 12),
+              viewControls,
+            ],
+          )
+        : Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [monthNavigation, viewControls],
+          );
 
     final main = _view == _View.month
         ? _MonthGrid(

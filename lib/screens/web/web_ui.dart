@@ -199,6 +199,92 @@ String statusWord(String s) => switch (s) {
 /// Phone-width browser window. Mirrors `AppBreakpoints.isWebMobile`.
 bool webNarrow(BuildContext context) => AppBreakpoints.isWebMobile(context);
 
+/// Equal-width controls, with the items distributed across as few rows as fit.
+class WebControlGrid extends StatelessWidget {
+  const WebControlGrid({
+    super.key,
+    required this.minItemWidth,
+    required this.children,
+    this.maxColumns = 7,
+  });
+
+  final double minItemWidth;
+  final List<Widget> children;
+  final int maxColumns;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    const gap = 8.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final minWidth = minItemWidth * math.max(1.0, textScale);
+        final capacity = ((width + gap) / (minWidth + gap)).floor().clamp(
+          1,
+          maxColumns,
+        );
+        final rows = (children.length / capacity).ceil();
+        final columns = (children.length / rows).ceil();
+        final itemWidth = (width - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final child in children)
+              SizedBox(width: itemWidth, child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class WebChoiceChip extends StatelessWidget {
+  const WebChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    return ChoiceChip(
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Align(
+          alignment: Alignment.center,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(label, textAlign: TextAlign.center),
+        ),
+      ),
+      selected: selected,
+      showCheckmark: false,
+      labelStyle: sans(
+        13,
+        selected ? p.accent : p.ink,
+        weight: FontWeight.w600,
+      ),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: p.raised,
+      selectedColor: p.accentSoft,
+      side: BorderSide(color: selected ? p.accent : p.rule),
+      onSelected: onSelected,
+    );
+  }
+}
+
 /// Opaque navigation surface; scrolling text stays clear of its controls.
 /// [edge] picks which side carries the hairline.
 class WebBlurBar extends StatelessWidget {

@@ -350,29 +350,20 @@ class _DayListState extends State<_DayList> {
         ? columns
         : columns.where((day) => day.weekday == selected);
 
-    Widget filterChip(int? weekday, String label) => ChoiceChip(
-      label: Text(label),
+    Widget filterChip(int? weekday, String label) => WebChoiceChip(
+      label: label,
       selected: selected == weekday,
-      showCheckmark: false,
-      labelStyle: sans(
-        13,
-        selected == weekday ? p.accent : p.muted,
-        weight: FontWeight.w600,
-      ),
-      backgroundColor: p.raised,
-      selectedColor: p.accentSoft,
-      side: BorderSide(color: selected == weekday ? p.accent : p.rule),
       onSelected: (_) => setState(() => _selected = weekday),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
+        filterChip(null, 'All days'),
+        const SizedBox(height: 8),
+        WebControlGrid(
+          minItemWidth: 44,
           children: [
-            filterChip(null, 'All days'),
             for (final day in columns)
               filterChip(
                 day.weekday,
@@ -412,12 +403,22 @@ class _DayListState extends State<_DayList> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
-                          width: 76,
+                          width:
+                              76 *
+                              (MediaQuery.textScalerOf(context).scale(12.5) /
+                                      12.5)
+                                  .clamp(1.0, 1.6),
                           child: Text(
                             l.time.isEmpty ? '—' : shortTime(l.time),
-                            style: sans(12.5, p.muted, tabular: true),
+                            style: sans(
+                              12.5,
+                              p.muted,
+                              tabular: true,
+                              height: 1.5,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             widget.report.subjectName(l.subjectId),

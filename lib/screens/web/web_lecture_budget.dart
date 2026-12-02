@@ -142,25 +142,14 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
     final report = widget.report;
     final budget = _budget;
     final pad = webNarrow(context) ? 18.0 : 24.0;
-    final controls = Wrap(
-      spacing: 6,
-      runSpacing: 4,
+    final controls = WebControlGrid(
+      minItemWidth: 100,
+      maxColumns: 2,
       children: [
         for (final n in [10, 20])
-          ChoiceChip(
-            showCheckmark: false,
-            label: Text(
-              'Next $n',
-              style: sans(
-                12,
-                _horizon == n ? p.onAccent : p.muted,
-                weight: FontWeight.w600,
-              ),
-            ),
+          WebChoiceChip(
+            label: 'Next $n',
             selected: _horizon == n,
-            backgroundColor: p.raised,
-            selectedColor: p.accent,
-            side: BorderSide(color: _horizon == n ? p.accent : p.rule),
             onSelected: (_) {
               if (n == _horizon) return;
               setState(() {
@@ -190,13 +179,18 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
-            runSpacing: 4,
+            runSpacing: 8,
             children: [
               Text(
                 'Lecture budget',
                 style: display(21, p.ink, weight: FontWeight.w700),
               ),
-              controls,
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: webNarrow(context) ? double.infinity : 224,
+                ),
+                child: controls,
+              ),
             ],
           ),
           const SizedBox(height: 12),
