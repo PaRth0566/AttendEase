@@ -1,9 +1,9 @@
-import 'dart:io' show File;
+import 'dart:io' show File, Platform;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
@@ -290,6 +290,44 @@ class AuthService {
   static const _cleanupRequired = 'cleanup-required';
   static const _storageEmpty = 'empty';
   static Future<void> _storageWork = Future.value();
+  static const _localInstall = MethodChannel(
+    'com.parthm.attendease/local_install',
+  );
+  static Future<void>? _installCheck;
+
+  /// A guest restored by Android backup belongs to another installation.
+  /// Verify the install before routing can adopt or read its local records.
+  static Future<void> checkAndroidGuestInstall(FirebaseAuth auth) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    final check = _installCheck ??= _checkAndroidGuestInstall(auth);
+    try {
+      await check;
+    } catch (_) {
+      if (identical(_installCheck, check)) _installCheck = null;
+      rethrow;
+    }
+  }
+
+  static Future<void> _checkAndroidGuestInstall(FirebaseAuth auth) async {
+    final firstLaunch =
+        await _localInstall.invokeMethod<bool>('isFirstInstallLaunch') ?? false;
+    if (firstLaunch) {
+      final restoredUser = await auth.authStateChanges().first;
+      if (restoredUser == null || restoredUser.isAnonymous) {
+        await _withAccountStorage((prefs) async {
+          final current = auth.currentUser;
+          if (current?.uid != restoredUser?.uid ||
+              current?.isAnonymous == false) {
+            return;
+          }
+          await _setStorageState(prefs, _cleanupRequired);
+          if (current != null) await auth.signOut();
+          AppRouter.invalidateDataCache();
+        });
+      }
+    }
+    await _localInstall.invokeMethod<void>('markInstallChecked');
+  }
 
   // Coordinate redirects, login and logout that share a database in this app.
   static Future<void> _withAccountStorage(
@@ -458,16 +496,15 @@ class AuthService {
     }
   }
 
-  // 6. ✅ NEW: SIGN IN ANONYMOUSLY (GUEST MODE)
   Future<User?> signInGuest() async {
     try {
-      // Check if they are already logged in from a previous session
-      if (_auth.currentUser != null) {
-        return _auth.currentUser;
-      }
+      if (_auth.currentUser != null) return null;
 
-      // If not, create a new anonymous guest account
-      UserCredential result = await _auth.signInAnonymously();
+      // Firebase can persist the guest before the login screen finishes. Stage
+      // the ownership check first so a restart cannot adopt unclaimed records.
+      await markSignedOutStorage();
+      if (_auth.currentUser != null) return null;
+      final result = await _auth.signInAnonymously();
       return result.user;
     } catch (e) {
       debugPrint("Error signing in anonymously: ${e.runtimeType}");

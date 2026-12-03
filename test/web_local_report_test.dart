@@ -24,7 +24,7 @@ import 'package:attend_ease/screens/web/web_share.dart';
 import 'package:attend_ease/screens/web/web_terms_page.dart';
 import 'package:attend_ease/screens/web/web_timetable_page.dart';
 import 'package:attend_ease/screens/web/web_ui.dart'
-    show WebThemeToggle, WebWordmark, kDisplay, marginLectures;
+    show WebControlGrid, WebThemeToggle, WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/services/auth_service.dart';
@@ -777,7 +777,10 @@ void main() {
       await tester.tap(find.text('Edit timetable'));
       await tester.pumpAndSettle();
       final save = tester.getRect(find.text('Save timetable'));
-      expect(save.bottom, lessThanOrEqualTo(844));
+      final dock = tester.getRect(
+        find.byKey(const ValueKey('web-phone-nav-dock')),
+      );
+      expect(save.bottom, lessThanOrEqualTo(dock.top));
       expect(save.top, greaterThan(0));
       await tester.tap(find.text('Save timetable'));
       await tester.pumpAndSettle();
@@ -807,10 +810,10 @@ void main() {
       expect(bounds.bottom, size.height);
       expect(
         tester.getRect(find.byType(WebPageScaffold)).bottom,
-        bounds.top,
+        size.height,
       );
       final dashboardTab = find.byKey(const ValueKey('Dashboard'));
-      expect(tester.getRect(dashboardTab).bottom, lessThan(size.height - 24));
+      expect(tester.getRect(dashboardTab).bottom, lessThan(bounds.bottom));
       expect(find.byType(BackdropFilter), findsNothing);
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
@@ -819,6 +822,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(WebProfilePage), findsOneWidget);
     });
+
+    for (final (mode, width, inset) in [
+      (ThemeMode.light, 320.0, 0.0),
+      (ThemeMode.dark, 640.0, 24.0),
+    ]) {
+      testWidgets('phone: only the visible dock blocks the page ($mode)', (
+        tester,
+      ) async {
+        await WebReportStore.instance.save(sampleReport());
+        const height = 844.0;
+        await pumpAt(
+          tester,
+          '/web/dashboard',
+          size: Size(width, height),
+          mode: mode,
+          bottomInset: inset,
+        );
+        final dock = find.byKey(const ValueKey('web-phone-nav-dock'));
+        final bounds = tester.getRect(dock);
+        final page = tester.renderObject(find.byType(WebPageScaffold));
+        bool hitsPage(Offset point) =>
+            tester.hitTestOnBinding(point).path.any((entry) {
+              final target = entry.target;
+              if (target is! RenderObject) return false;
+              RenderObject? ancestor = target;
+              while (ancestor != null) {
+                if (identical(ancestor, page)) return true;
+                ancestor = ancestor.parent;
+              }
+              return false;
+            });
+
+        expect(bounds.width, closeTo((width * 0.82).clamp(0, 420), 0.01));
+        expect(bounds.bottom, height);
+        expect(bounds.height, 60);
+        expect(hitsPage(bounds.topCenter - const Offset(0, 1)), isTrue);
+        expect(hitsPage(bounds.centerLeft - const Offset(1, 0)), isTrue);
+        expect(hitsPage(bounds.centerRight + const Offset(1, 0)), isTrue);
+        expect(hitsPage(bounds.bottomLeft + const Offset(1, -1)), isTrue);
+        expect(hitsPage(bounds.center), isFalse);
+        expect(hitsPage(bounds.topCenter + const Offset(0, 1)), isFalse);
+      });
+    }
 
     testWidgets('phone: seven planner days fit in one row at 320 px', (tester) async {
       await WebReportStore.instance.save(sampleReport());
@@ -884,12 +930,23 @@ void main() {
 
     testWidgets('phone: timetable can focus on one day of the week', (tester) async {
       await WebReportStore.instance.save(sampleReport());
-      await pumpAt(tester, '/web/timetable', size: const Size(390, 844));
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Mon'));
+      await pumpAt(tester, '/web/timetable', size: const Size(320, 844));
+      final allDays = find.widgetWithText(ChoiceChip, 'All days');
+      final monday = find.widgetWithText(ChoiceChip, 'Mon');
+      final tuesday = find.widgetWithText(ChoiceChip, 'Tue');
+      final thursday = find.widgetWithText(ChoiceChip, 'Thu');
+      expect(tester.getTopLeft(monday).dy, tester.getTopLeft(tuesday).dy);
+      expect(tester.getTopLeft(monday).dx, tester.getTopLeft(thursday).dx);
+      expect(tester.getSize(monday), tester.getSize(thursday));
+      expect(
+        tester.getRect(allDays).bottom,
+        lessThan(tester.getRect(monday).top),
+      );
+      await tester.tap(monday);
       await tester.pumpAndSettle();
       expect(find.text('Monday'), findsOneWidget);
       expect(find.text('Tuesday'), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'All days'));
+      await tester.tap(allDays);
       await tester.pumpAndSettle();
       expect(find.text('Tuesday'), findsOneWidget);
     });
@@ -902,6 +959,28 @@ void main() {
         },
       ));
       await pumpAt(tester, '/web/dashboard', size: const Size(320, 700));
+      final dateGrid = find.descendant(
+        of: find.byType(WebDayPlanner),
+        matching: find.byType(WebControlGrid),
+      );
+      final dates = find.descendant(
+        of: dateGrid,
+        matching: find.byType(ChoiceChip),
+      );
+      expect(dates, findsNWidgets(4));
+      final firstDate = tester.getRect(dates.at(0));
+      expect(tester.getRect(dates.at(1)).top, firstDate.top);
+      expect(tester.getRect(dates.at(2)).left, firstDate.left);
+      expect(tester.getSize(dates.at(3)), firstDate.size);
+      final picker = find.widgetWithText(ActionChip, 'Pick a date');
+      expect(tester.getSize(picker), firstDate.size);
+      expect(
+        tester.getRect(picker).top,
+        greaterThan(tester.getRect(dates.at(3)).bottom),
+      );
+      final time = find.widgetWithText(ChoiceChip, '10:20 AM');
+      final skipDays = find.text('Skip days');
+      expect(tester.getRect(skipDays).top, greaterThan(tester.getRect(time).bottom));
       final missAll = find.descendant(of: find.byType(WebDayPlanner), matching: find.text('Miss all'));
       await Scrollable.ensureVisible(tester.element(missAll), alignment: 0.5);
       await tester.pumpAndSettle();
@@ -921,6 +1000,18 @@ void main() {
       await tester.tap(missNumber);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1440, 1000);
+      await tester.pumpAndSettle();
+      final lastDate = tester.getRect(dates.at(3));
+      expect(tester.getSize(picker), lastDate.size);
+      expect(tester.getRect(picker).top, lastDate.top);
+      expect(tester.getRect(picker).left - lastDate.right, 8);
+      await Scrollable.ensureVisible(tester.element(picker), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
     });
 
     testWidgets('a returning browser opens the saved dashboard directly', (tester) async {

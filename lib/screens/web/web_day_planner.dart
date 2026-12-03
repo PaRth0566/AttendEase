@@ -211,39 +211,29 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
               lecture.key,
         };
     final plan = evaluateDayPlan(report, date, missed);
+    final narrow = webNarrow(context);
 
     return WebSection(
       title: 'Plan a day off',
       note: 'Pick a date, then mark the lectures you would miss.',
       child: WebPanel(
-        padding: EdgeInsets.all(webNarrow(context) ? 15 : 22),
+        padding: EdgeInsets.all(narrow ? 15 : 22),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            WebControlGrid(
+              minItemWidth: 84,
+              maxColumns: 5,
               children: [
                 for (final day in days)
-                  ChoiceChip(
-                    label: Text(
-                      DateFormat('EEE d MMM').format(day),
-                      style: sans(13, p.ink),
-                    ),
+                  WebChoiceChip(
+                    label: DateFormat('EEE d MMM').format(day),
                     selected: day == date,
-                    backgroundColor: p.raised,
-                    selectedColor: p.accentSoft,
-                    checkmarkColor: p.accent,
-                    side: BorderSide(
-                      color: day == date ? p.accent : p.ruleStrong,
-                    ),
                     onSelected: (_) {
                       if (date != day) _select(day);
                     },
                   ),
-                WebButton.secondary(
-                  compact: true,
+                WebChoiceChip.action(
                   icon: Icons.calendar_month_outlined,
                   label: 'Pick a date',
                   onPressed: () => _pick(first, last, date),
@@ -308,28 +298,35 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
                           }),
                         ),
                       const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                      Row(
                         children: [
-                          WebButton.secondary(
-                            compact: true,
-                            label: plan.missed == plan.slots.length
-                                ? 'Attend all'
-                                : 'Miss all',
-                            onPressed: () => setState(() {
-                              _selected = date;
-                              _missed = plan.missed == plan.slots.length
-                                  ? <String>{}
-                                  : {for (final slot in plan.slots) slot.key};
-                            }),
+                          Flexible(
+                            flex: 5,
+                            fit: narrow ? FlexFit.tight : FlexFit.loose,
+                            child: WebButton.secondary(
+                              compact: true,
+                              label: plan.missed == plan.slots.length
+                                  ? 'Attend all'
+                                  : 'Miss all',
+                              onPressed: () => setState(() {
+                                _selected = date;
+                                _missed = plan.missed == plan.slots.length
+                                    ? <String>{}
+                                    : {for (final slot in plan.slots) slot.key};
+                              }),
+                            ),
                           ),
-                          WebButton(
-                            compact: true,
-                            label: _saving ? 'Saving…' : 'Save to Calendar',
-                            onPressed: _saving
-                                ? null
-                                : () => _save(date, missed),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            flex: 7,
+                            fit: narrow ? FlexFit.tight : FlexFit.loose,
+                            child: WebButton(
+                              compact: true,
+                              label: _saving ? 'Saving…' : 'Save to Calendar',
+                              onPressed: _saving
+                                  ? null
+                                  : () => _save(date, missed),
+                            ),
                           ),
                         ],
                       ),

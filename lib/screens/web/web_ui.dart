@@ -199,6 +199,182 @@ String statusWord(String s) => switch (s) {
 /// Phone-width browser window. Mirrors `AppBreakpoints.isWebMobile`.
 bool webNarrow(BuildContext context) => AppBreakpoints.isWebMobile(context);
 
+/// Compact, equal-width controls with balanced rows and a fixed gap.
+class WebControlGrid extends StatelessWidget {
+  const WebControlGrid({
+    super.key,
+    required this.minItemWidth,
+    required this.children,
+    this.maxColumns = 7,
+  });
+
+  final double minItemWidth;
+  final List<Widget> children;
+  final int maxColumns;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    const gap = 8.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minWidth = minItemWidth * math.max(1.0, textScale);
+        final width = constraints.maxWidth;
+        final capacity = ((width + gap) / (minWidth + gap)).floor().clamp(
+          1,
+          maxColumns,
+        );
+        final rows = (children.length / capacity).ceil();
+        final columns = (children.length / rows).ceil();
+        final itemWidth = math.min(
+          minWidth + 16 * math.max(1.0, textScale),
+          (width - (columns - 1) * gap) / columns,
+        );
+        final lines = <Widget>[];
+        var start = 0;
+        for (var row = 0; row < rows; row++) {
+          final count =
+              children.length ~/ rows + (row < children.length % rows ? 1 : 0);
+          if (row > 0) lines.add(const SizedBox(height: gap));
+          lines.add(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: gap,
+              children: [
+                for (final child in children.getRange(start, start + count))
+                  SizedBox(width: itemWidth, child: child),
+              ],
+            ),
+          );
+          start += count;
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: lines,
+        );
+      },
+    );
+  }
+}
+
+class WebChoiceChip extends StatelessWidget {
+  const WebChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required ValueChanged<bool> this.onSelected,
+  }) : icon = null,
+       onPressed = null;
+
+  const WebChoiceChip.action({
+    super.key,
+    required this.label,
+    required IconData this.icon,
+    required VoidCallback this.onPressed,
+  }) : selected = false,
+       onSelected = null;
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    const labelPadding = EdgeInsets.symmetric(horizontal: 2);
+    const padding = EdgeInsets.symmetric(horizontal: 5, vertical: 8);
+    final title = Text(label, textAlign: TextAlign.center);
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 28),
+      child: Align(
+        heightFactor: 1,
+        child: icon == null
+            ? title
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 4,
+                children: [
+                  Icon(icon, size: 14, color: p.accent),
+                  Flexible(child: title),
+                ],
+              ),
+      ),
+    );
+    final style = sans(
+      13,
+      selected || onPressed != null ? p.accent : p.ink,
+      weight: FontWeight.w600,
+    );
+    if (onPressed != null) {
+      return CustomPaint(
+        foregroundPainter: WebDashedBorder(color: p.accent, radius: 8),
+        child: ActionChip(
+          label: content,
+          labelStyle: style,
+          labelPadding: labelPadding,
+          padding: padding,
+          visualDensity: VisualDensity.standard,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          backgroundColor: p.sunken,
+          side: const BorderSide(color: Colors.transparent),
+          onPressed: onPressed,
+        ),
+      );
+    }
+    return ChoiceChip(
+      label: content,
+      selected: selected,
+      showCheckmark: false,
+      labelStyle: style,
+      labelPadding: labelPadding,
+      padding: padding,
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: p.raised,
+      selectedColor: p.accentSoft,
+      side: BorderSide(color: selected ? p.accent : p.rule),
+      onSelected: onSelected,
+    );
+  }
+}
+
+/// A dashed rounded rectangle, like a cut-here line on a form.
+class WebDashedBorder extends CustomPainter {
+  final Color color;
+  final double radius;
+  const WebDashedBorder({required this.color, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.75),
+          Radius.circular(radius),
+        ),
+      );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        canvas.drawPath(metric.extractPath(d, d + 6), paint);
+        d += 11;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(WebDashedBorder old) =>
+      old.color != color || old.radius != radius;
+}
+
 /// Opaque navigation surface; scrolling text stays clear of its controls.
 /// [edge] picks which side carries the hairline.
 class WebBlurBar extends StatelessWidget {
