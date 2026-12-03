@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../services/haptics.dart';
 import '../theme/glass_nav_theme.dart';
 
 /// A floating action pill cut from the same glass as the bottom nav bar.
@@ -51,7 +52,10 @@ class GlassActionButton extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 280),
       child: IntrinsicWidth(
         child: GlassButton.custom(
-          onTap: onPressed,
+          onTap: () {
+            Haptics.tap();
+            onPressed();
+          },
           label: label,
           height: GlassNavTheme.actionHeight,
           shape: const LiquidRoundedSuperellipse(

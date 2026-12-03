@@ -8,6 +8,7 @@ import '../../models/subject.dart';
 import '../../models/timetable_entry.dart';
 import '../../router/app_router.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_tooltip.dart';
@@ -109,6 +110,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
       // Auto-sync after editing timetable
       CloudSyncService().backupDataToCloud();
 
+      Haptics.success();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Timetable updated!')));
@@ -132,6 +134,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
     await CloudSyncService().backupDataToCloud();
 
     if (!mounted) return;
+    Haptics.success();
     context.go('/app/dashboard');
   }
 
@@ -257,6 +260,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<Subject>(
+                          onTap: Haptics.tap,
                           initialValue: _selectedSubject,
                           isExpanded: true,
                           dropdownColor:

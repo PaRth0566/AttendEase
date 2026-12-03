@@ -62,7 +62,11 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''What date range does it fetch?''',
-      '''Your current semester, from its start up to today. Dates follow the SVKM calendar: odd semesters run June–October, even semesters November–March. AttendEase picks the semester in the portal for you, so there are no dates to set.''',
+      '''Your current semester, from its start up to today. Dates follow the SVKM calendar: odd semesters run June–October, even semesters November–March. AttendEase picks the semester in the portal for you, so there are no dates to set. For Junior College it fetches your whole FYJC or SYJC year, from 1 June up to today.''',
+    ),
+    FaqItem(
+      '''Does it work for 11th and 12th (Junior College)?''',
+      '''Yes. Choose "Junior College" under College Section when you sign in to SAP. AttendEase finds out from the portal whether you are in FYJC or SYJC. If you connected with the wrong choice, disconnect SAP Portal in Profile → Auto-Refresh from SAP and connect again.''',
     ),
     FaqItem(
       '''Can I get my previous semesters' attendance?''',
@@ -70,7 +74,7 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''Can it fetch automatically every night?''',
-      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch" and pick a time between 6:00 PM and 6:59 AM. AttendEase fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. It runs right at the time you pick — even if you swiped the app away — and retries 15 minutes later if the portal can't be reached. Set the app's battery use to "Unrestricted" (AttendEase asks the first time you open it): without that, Android may run it up to 10 minutes late or stop it.''',
+      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch" and pick a time between 6:00 PM and 6:59 AM. AttendEase fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. It runs right at the time you pick — even if you swiped the app away — and tries again up to twice, 15 minutes apart, if the portal can't be reached. Set the app's battery use to "Unrestricted" (AttendEase asks the first time you open it): without that, Android may run it up to 10 minutes late or stop it.''',
     ),
     FaqItem(
       '''Does it stay logged in to SAP all the time?''',

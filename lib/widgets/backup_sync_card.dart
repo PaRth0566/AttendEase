@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/cloud_sync_service.dart';
+import '../services/haptics.dart';
 
 class BackupSyncCard extends StatefulWidget {
   /// Called after a successful sync so parent screens can reload data.
@@ -93,6 +94,9 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
           message = 'Sync failed. Please try again.';
       }
 
+      result == 'restored' || result == 'backed_up'
+          ? Haptics.success()
+          : Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
@@ -106,6 +110,7 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
       }
     } catch (e) {
       if (mounted) {
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Sync failed. Please check your connection and try again.')),
         );

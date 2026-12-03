@@ -12,6 +12,7 @@ import '../database/subject_dao.dart';
 import '../firebase_options.dart';
 import 'auto_refresh_service.dart';
 import 'notification_service.dart';
+import 'portal/portal_scraper.dart' show fyjcSemester, periodName, syjcSemester;
 
 /// The alarm side of the nightly fetch, in Android (NightlyFetch.kt).
 const MethodChannel _channel = MethodChannel('com.parthm.attendease/nightly');
@@ -76,6 +77,17 @@ class ScheduledFetchService {
   /// How long to wait before trying again after the portal couldn't be
   /// reached, while the window is still open.
   static const Duration _retryAfter = Duration(minutes: 15);
+
+  /// How many times one night's fetch is tried. Each try signs in to the
+  /// student's college account, so a problem that lasts must not go on all
+  /// night.
+  @visibleForTesting
+  static const int maxTries = 3;
+
+  /// Failed tries so far, and the download window they were made in (its start,
+  /// epoch ms), so a count left over from another night is never carried on.
+  static const String _failedTriesKey = 'nightly_fetch_failed_tries';
+  static const String _failedWindowKey = 'nightly_fetch_failed_window';
 
   /// Whether [time] is inside the portal's download window, 6:00 PM to
   /// 6:59 AM (it closes at 7).
@@ -175,13 +187,13 @@ class ScheduledFetchService {
   }
 
   /// One scheduled run (from [nightlyFetchMain]): fetch, notify, and
-  /// schedule the next run — or a retry later tonight if the portal couldn't
-  /// be reached.
-  static Future<void> runScheduled() async {
+  /// schedule the next run — or a retry later tonight if it failed, up to
+  /// [maxTries] tries.
+  static Future<void> runScheduled({@visibleForTesting DateTime? at}) async {
     final s = await load();
     final prefs = await SharedPreferences.getInstance();
     if (!_canRun(prefs)) return;
-    final now = DateTime.now();
+    final now = at ?? DateTime.now();
 
     NightlyFetchResult result;
     try {
@@ -193,13 +205,28 @@ class ScheduledFetchService {
     await prefs.reload();
     if (!_canRun(prefs)) return;
 
-    if (result.outcome == NightlyOutcome.failed && retryFitsWindow(now, _retryAfter)) {
+    if (result.outcome == NightlyOutcome.failed &&
+        await countFailedTry(prefs, now) < maxTries &&
+        retryFitsWindow(now, _retryAfter)) {
       await _schedule(now.add(_retryAfter));
       return;
     }
+    await prefs.remove(_failedTriesKey);
+    await prefs.remove(_failedWindowKey);
 
     await _notify(result);
-    await _schedule(nextRun(DateTime.now(), s.time));
+    await _schedule(nextRun(at ?? DateTime.now(), s.time));
+  }
+
+  /// Records a failed try made at [now] and returns how many tonight has had.
+  @visibleForTesting
+  static Future<int> countFailedTry(SharedPreferences prefs, DateTime now) async {
+    final window = AutoRefreshService.fetchWindowStart(now).millisecondsSinceEpoch;
+    final before =
+        prefs.getInt(_failedWindowKey) == window ? prefs.getInt(_failedTriesKey) ?? 0 : 0;
+    await prefs.setInt(_failedWindowKey, window);
+    await prefs.setInt(_failedTriesKey, before + 1);
+    return before + 1;
   }
 
   static Future<void> _notify(NightlyFetchResult result) async {
@@ -226,13 +253,13 @@ class ScheduledFetchService {
       case NightlyOutcome.needsAttention:
         await NotificationService.showFetchResult(
           title: 'Attendance not updated',
-          body: 'The report looked like a different student or course. Open '
-              'AttendEase and fetch from the dashboard to check.',
+          body: result.message ?? 'Open AttendEase and fetch from the dashboard to check.',
         );
       case NightlyOutcome.failed:
         await NotificationService.showFetchResult(
           title: 'Couldn\'t fetch attendance tonight',
-          body: 'The SVKM portal couldn\'t be reached. AttendEase will try again tomorrow night.',
+          body: '${result.message ?? 'The SVKM portal couldn\'t be reached.'}\n'
+              'AttendEase will try again tomorrow night.',
         );
     }
   }
@@ -243,6 +270,9 @@ class ScheduledFetchService {
     try {
       final semester = await const AutoRefreshService().currentSemester();
       if (semester == null) return null;
+      final label = semester == fyjcSemester || semester == syjcSemester
+          ? periodName(semester)
+          : 'Sem $semester';
       final subjects = await SubjectDao().getSubjectsBySemester(semester);
       final stats = await AttendanceDao().getAttendanceStats(semester);
       var attended = 0, total = 0;
@@ -252,9 +282,9 @@ class ScheduledFetchService {
         attended += s['attended'] ?? 0;
         total += s['total'] ?? 0;
       }
-      if (total == 0) return 'Sem $semester: no lectures recorded yet.';
+      if (total == 0) return '$label: no lectures recorded yet.';
       final pct = (attended / total * 100).toStringAsFixed(1);
-      return 'Sem $semester · $pct% overall ($attended/$total lectures).';
+      return '$label · $pct% overall ($attended/$total lectures).';
     } catch (e) {
       debugPrint('[Nightly] summary failed: $e');
       return null;

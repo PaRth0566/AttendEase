@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
@@ -42,6 +43,7 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
       final fileBytes = result.files.first.bytes;
       if (fileBytes == null) {
         if (mounted) {
+          Haptics.error();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Could not read the selected PDF file.'),
@@ -63,6 +65,7 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
           ).timeout(_parseTimeout);
 
       if (!mounted) return;
+      Haptics.success();
       context.go('/setup/basic', extra: parsedData);
     } catch (e) {
       if (mounted) {
@@ -72,6 +75,7 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
             : e is FormatException
             ? e.message
             : 'Something went wrong. Please try again with a valid attendance PDF.';
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
         );
@@ -87,6 +91,7 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
     final Uri url = Uri.parse('https://sdc-sppap1.svkm.ac.in:50001/irj/portal');
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (mounted) {
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: const Text('Could not launch SAP Portal.')),
         );

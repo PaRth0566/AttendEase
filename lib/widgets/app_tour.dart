@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 
+import '../services/haptics.dart';
+
 /// App-wide guided tour: one walkthrough across Dashboard → Calendar → Profile.
 ///
 /// [RootScreen] owns the tabs, so it drives the sequence (switching tabs
@@ -203,7 +205,17 @@ class AppTour extends ChangeNotifier {
       // already glides along with the scroll, and the bubble fades in once it
       // lands, so show nothing in between.
       scrollLoadingWidget: const SizedBox.shrink(),
-      onBarrierClick: () => ShowcaseView.get().next(),
+      // showcaseview's own target tap, plus the haptic.
+      disposeOnTap: false,
+      onTargetClick: () {
+        Haptics.tap();
+        final view = ShowcaseView.get();
+        if (!view.isShowCaseCompleted) view.completed(key);
+      },
+      onBarrierClick: () {
+        Haptics.tap();
+        ShowcaseView.get().next();
+      },
       child: _TourAnchor(stepKey: key, child: child),
     );
   }
@@ -421,7 +433,10 @@ class _TourBubbleState extends State<TourBubble> {
                     excludeSemantics: false,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: widget.onNext,
+                      onTap: () {
+                        Haptics.tap();
+                        widget.onNext();
+                      },
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -967,7 +982,10 @@ class _TourCardLayerState extends State<_TourCardLayer> with SingleTickerProvide
             label: 'Continue',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _finish(true),
+              onTap: () {
+                Haptics.tap();
+                _finish(true);
+              },
             ),
           ),
         ),

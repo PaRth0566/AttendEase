@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
 import '../../services/auth_service.dart';
+import '../../services/haptics.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
 
@@ -28,6 +29,7 @@ class _SignupScreenState extends State<SignupScreen> {
   Future<void> _signUp() async {
     if (_emailController.text.trim().isEmpty ||
         _passwordController.text.isEmpty) {
+      Haptics.error();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Please fill all fields')));
@@ -35,6 +37,7 @@ class _SignupScreenState extends State<SignupScreen> {
     }
 
     if (_passwordController.text != _confirmPasswordController.text) {
+      Haptics.error();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Passwords do not match')));
@@ -45,6 +48,7 @@ class _SignupScreenState extends State<SignupScreen> {
         .checkConnectivity());
     if (connectivityResult.contains(ConnectivityResult.none)) {
       if (mounted) {
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('No internet connection. Please connect to sign up.'),
@@ -121,6 +125,7 @@ class _SignupScreenState extends State<SignupScreen> {
         errorMessage = e.message ?? errorMessage;
       }
 
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(errorMessage),
@@ -130,6 +135,7 @@ class _SignupScreenState extends State<SignupScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Sign up failed. Please try again.')),
       );

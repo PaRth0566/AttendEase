@@ -12,6 +12,7 @@ import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
@@ -201,6 +202,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // GoRouter can change the branch from outside (deep link, back button).
     final int? shellIndex = widget.navigationShell?.currentIndex;
     if (shellIndex == null || shellIndex == _currentIndex) return;
+    // Unchanged means this rebuild isn't about the branch: a slide in progress
+    // has moved [_currentIndex] on and tells the shell when it ends.
+    if (shellIndex == oldWidget.navigationShell?.currentIndex) return;
     _currentIndex = shellIndex;
     _navTarget = shellIndex;
     // Only chase the shell when the strip is not already heading there — during
@@ -402,6 +406,14 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// The three tab pages, created once and handed back on every rebuild.
+  ///
+  /// Flutter skips a subtree whose widget is the identical instance. Creating
+  /// them inline instead rebuilt all three whole screens on every rebuild of
+  /// this one, including the one that ends each slide. Theme and data changes
+  /// still reach them: they come through inherited widgets and [reloadData].
+  late final List<Widget> _pages = [for (int i = 0; i < 3; i++) _buildPage(i)];
+
   /// Build the page for the given index.
   ///
   /// Keyed by [GlobalKey] rather than the old `ValueKey('dashboard_$n')`: the
@@ -457,9 +469,11 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// to cover every tab once the app has settled, so each page is built while
   /// nothing on screen is moving, and every later slide only has to paint.
   Widget _buildBody() {
-    return NotificationListener<ScrollUpdateNotification>(
+    return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.depth != 0) return false;
+        if (notification is ScrollEndNotification) _onSlideEnded();
+        if (notification is! ScrollUpdateNotification) return false;
         final ScrollMetrics metrics = notification.metrics;
         if (metrics is! PageMetrics) return false;
         final int page = metrics.page!.round();
@@ -481,11 +495,11 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
           SliverFillViewport(
             delegate: SliverChildBuilderDelegate(
               (context, i) => TickerMode(
-                // Compare against the settled index, not the live position:
+                // Compare against the arrived index, not the live position:
                 // during a drag both neighbours must keep painting, and only
                 // the one you land on should resume its tickers.
-                enabled: _currentIndex == i,
-                child: _buildPage(i),
+                enabled: _arrivedIndex == i,
+                child: _pages[i],
               ),
               childCount: 3,
             ),
@@ -503,9 +517,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   bool _prebuildPages = false;
   Timer? _prebuildTimer;
 
-  /// Fires when the strip settles on a new page (drag release or tap animation).
-  /// The drag already moved the strip, so this only syncs GoRouter and schedules
-  /// the deferred reload.
+  /// The tab the strip last came to rest on. Trails [_currentIndex], which
+  /// moves as a slide passes the half-way point.
+  late int _arrivedIndex = _currentIndex;
+
+  /// Fires when a slide passes the half-way point to a new page (drag or tap
+  /// animation). Moves the bar's selection there and schedules the deferred
+  /// reload; the heavier arrival work waits for [_onSlideEnded].
   ///
   /// `PageView.onPageChanged` fires for *every* page the strip crosses, so a far
   /// tap (Dashboard→Profile) reports the crossed Calendar page mid-flight. Doing
@@ -515,7 +533,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// the middle of the slide and is exactly why a far tap stuttered while an
   /// adjacent one did not. A crossing is therefore skipped here entirely: the
   /// pill is already tracking the physical position through [_pagePosition], and
-  /// the router + index + icons are all synced once, on arrival at [_navTarget].
+  /// the index + icons are synced once, on the way into [_navTarget].
   void _onPageSettled(int index) {
     if (index == _currentIndex) return;
     // Only the destination does arrival work. A page merely crossed on the way
@@ -524,17 +542,37 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // it follows the continuous [_pagePosition], not this discrete callback.
     final bool isCrossing = _navTarget != null && _navTarget != index;
     if (isCrossing) return;
-    setState(() {
-      _currentIndex = index;
-      _iconIndex = index;
-      _iconEpoch++;
-    });
+    // No target means the strip was swiped here; a tap already had its haptic.
+    if (_navTarget == null) Haptics.selection();
+    // No setState: only the bar reads these, and the scroll update that led
+    // here has already marked it to rebuild through [_pagePosition]. A setState
+    // would rebuild the Scaffold and the PageView mid-slide for nothing.
+    _currentIndex = index;
+    _iconIndex = index;
+    _iconEpoch++;
     _navTarget = null;
-    widget.navigationShell?.goBranch(index);
     _reloadTimer?.cancel();
     _reloadTimer = Timer(_pillSettleDelay, () {
       if (mounted) _pageState(index)?.reloadData();
     });
+  }
+
+  /// Fires once the strip is at rest. Hands the tickers to the page on screen
+  /// and tells GoRouter, whose branch switch rebuilds this whole screen: at
+  /// 120 Hz that cost several frames when it landed in the middle of the slide.
+  void _onSlideEnded() {
+    // Whatever the strip was heading for, it has stopped. A target left over
+    // from a branch change outside this screen, or from a tap the user grabbed
+    // mid-flight, would make the next swipe look like a page being crossed.
+    _navTarget = null;
+    final int? landed = _pageController.page?.round();
+    if (landed != null) _onPageSettled(landed);
+    if (_arrivedIndex == _currentIndex) return;
+    setState(() => _arrivedIndex = _currentIndex);
+    final StatefulNavigationShell? shell = widget.navigationShell;
+    if (shell != null && shell.currentIndex != _currentIndex) {
+      shell.goBranch(_currentIndex);
+    }
   }
 
   @override
@@ -660,7 +698,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                 // (pos / (count - 1)) * 2 - 1; 2 is hard-coded to match the three
                 // hard-coded tabs below.
                 alignmentOverride: (pagePosition / 2).clamp(0.0, 1.0) * 2 - 1,
-                onTabSelected: _onTabSelected,
+                onTabSelected: (index) {
+                  Haptics.selection();
+                  _onTabSelected(index);
+                },
                 settings: glassSettings,
 
                 // Proportions — a floating object, not a full-width toolbar.

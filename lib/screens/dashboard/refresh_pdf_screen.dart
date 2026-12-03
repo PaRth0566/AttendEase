@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_report_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -63,6 +64,7 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
       // The tabs behind this screen are still mounted, so they are told to
       // re-read rather than left showing the previous report.
       AppRefreshBus.instance.refreshAll();
+      Haptics.success();
 
       setState(() {
         _isUploading = false;
@@ -78,6 +80,7 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
           _statusMessage =
               'Select your latest attendance PDF to sync new records.';
         });
+        Haptics.error();
         // The snackbar surface follows the active theme; the danger colour
         // rides on the icon rather than flooding the bar.
         ScaffoldMessenger.of(context).showSnackBar(
@@ -107,6 +110,7 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         final c = context.appColors;
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(

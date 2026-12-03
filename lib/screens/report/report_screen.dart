@@ -13,6 +13,7 @@ import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../models/subject.dart';
 import '../../services/attendance_report_pdf.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -134,6 +135,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
+    Haptics.error();
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
@@ -688,6 +690,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
         if (!mounted) return;
         Navigator.pop(context);
+        Haptics.success();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
         );
@@ -706,6 +709,7 @@ class _ReportScreenState extends State<ReportScreen> {
     } catch (e) {
       if (!mounted) return;
       Navigator.pop(context);
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -840,12 +844,15 @@ class _ReportScreenState extends State<ReportScreen> {
                       children: [
                         RadioGroup<int>(
                           groupValue: _reportType,
-                          onChanged: (val) => setState(() {
-                            if (val != null) {
-                              _reportType = val;
-                              _reportGenerated = false;
-                            }
-                          }),
+                          onChanged: (val) {
+                            Haptics.selection();
+                            setState(() {
+                              if (val != null) {
+                                _reportType = val;
+                                _reportGenerated = false;
+                              }
+                            });
+                          },
                           child: Row(
                             children: [
                               Expanded(

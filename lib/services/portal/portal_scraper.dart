@@ -29,27 +29,78 @@ const _mobileUa =
 
 const _timeout = Duration(seconds: 45);
 
-// Web Dynpro control IDs, from the verified captures. Checked against the
-// rendered page before use.
-const _yearCombo = 'WD2B'; // "Academic Year": keys are the start year, "2024" = 2024-25
-const _semesterCombo = 'WD34'; // "Trimester/Semester": lists only that year's semesters
-const _reportTypeCombo = 'WD3A'; // "Monthly/Detailed"
-const _dateFrom = 'WD47';
-const _dateTo = 'WD4C';
-const _downloadButton = 'WD52';
+// The attendance form's fields: the label the student sees, and the Web Dynpro
+// id it had in the capture of a third-year degree student. The label finds the
+// field (see [findFieldId]); the id is only a fallback for a page whose labels
+// can't be read, because it shifts with the number of academic years listed.
+const _yearField = (label: 'Academic Year', id: 'WD2B');
+const _termField = (label: 'Trimester/Semester', id: 'WD34');
+const _reportTypeField = (label: 'Monthly/Detailed', id: 'WD3A');
+const _dateFromField = (label: 'Start Date', id: 'WD47');
+const _dateToField = (label: 'End Date', id: 'WD4C');
+const _submitButton = (label: 'SUBMIT', id: 'WD52');
 // "Detail Report" in the report-type combo, used only if its label can't be
 // read off the page. The year and semester keys are never hardcoded: they
 // are read from the options the portal lists for this student.
 const _detailReportKey = '02';
 
-/// Every failure carries a machine-readable [code] so callers can tell a
-/// rejected password (`invalid_credentials`) from "SVKM changed the portal"
-/// (`portal_changed`) from a network blip (`network`) or an empty window
-/// (`no_pdf`).
+/// Which side of SVKM the portal login belongs to. Both use the same attendance
+/// app, but list their terms differently: see [_pickSemester] and
+/// [_pickJuniorTerm].
+enum PortalProgram {
+  degree,
+  junior;
+
+  /// The program for a stored `college_type` value; anything but `junior` is
+  /// degree, as everywhere else in the app.
+  static PortalProgram fromCollegeType(String? value) =>
+      value == 'junior' ? junior : degree;
+}
+
+/// Junior college terms are stored as semesters 11 and 12, so they never
+/// collide with a degree semester.
+const fyjcSemester = 11;
+const syjcSemester = 12;
+
+/// What to call [semester] in front of a student: "FYJC", "SYJC" or
+/// "Semester 4".
+String periodName(int semester) => switch (semester) {
+      fyjcSemester => 'FYJC',
+      syjcSemester => 'SYJC',
+      _ => 'Semester $semester',
+    };
+
+/// Every failure carries a machine-readable [code] so callers can tell them
+/// apart; [userMessage] says each one to the student.
+///
+/// * `invalid_credentials`: the portal rejected the ID or password.
+/// * `network`: the portal could not be reached.
+/// * `portal_error`: the portal answered with a server error.
+/// * `portal_changed`: the page was not what this code expects.
+/// * `no_pdf`: the form gave no report.
+/// * `wrong_program`: a degree login fetched as junior college, or the reverse.
+/// * `term_not_listed`: a new academic year is listed without its terms yet.
+/// * `semester_unavailable`, `not_started`: the asked-for semester isn't there.
 class PortalException implements Exception {
   PortalException(this.code, this.message);
   final String code;
   final String message;
+
+  /// What to tell the student.
+  String get userMessage => switch (code) {
+        'invalid_credentials' => 'The SVKM portal rejected your ID or password.',
+        'network' => 'Could not reach the SVKM portal. Check your connection and try again.',
+        'portal_error' => 'The SVKM portal is having problems right now. Please try again later.',
+        'portal_changed' => 'The SVKM portal page was not what AttendEase expected. Please try '
+            'again later, and report a bug from Profile if it keeps happening.',
+        'no_pdf' => 'The SVKM portal had no attendance report right now. Please try again later.',
+        'term_not_listed' => 'Your new academic year isn\'t ready on the SVKM portal yet. Please '
+            'try again in a few days.',
+        // Written for the student where they are thrown.
+        'wrong_program' || 'semester_unavailable' || 'not_started' => message,
+        _ => 'Something went wrong. Please try again.',
+      };
+
   @override
   String toString() => 'PortalException($code): $message';
 }
@@ -232,6 +283,20 @@ bool isOddSemesterSeason(DateTime date) => date.month >= 6 && date.month <= 10;
   return (from: from, to: today.isBefore(end) ? today : end);
 }
 
+/// The report window for a junior college term (FYJC or SYJC) in the academic
+/// year starting [academicYearStart]. A junior term is the whole year, 1 June to
+/// 31 May, not a half-year semester. The end is capped at [today]; null when the
+/// year has not started yet.
+({DateTime from, DateTime to})? juniorTermWindow({
+  required int academicYearStart,
+  required DateTime today,
+}) {
+  final from = DateTime(academicYearStart, 6, 1);
+  final end = DateTime(academicYearStart + 1, 5, 31);
+  if (today.isBefore(from)) return null;
+  return (from: from, to: today.isBefore(end) ? today : end);
+}
+
 /// One option of a Web Dynpro dropdown, as the page lists it.
 typedef PortalOption = ({String key, String label});
 
@@ -290,9 +355,83 @@ List<({String key, int semester})> parseSemesterOptions(String html) {
   return out;
 }
 
+/// The portal's keys for the junior terms, as seen on real accounts.
+const _juniorTermKeys = {fyjcSemester: '090', syjcSemester: '091'};
+
+/// Junior college terms ("F.Y.J.C" → 11, "S.Y.J.C" → 12), each at most once.
+///
+/// The name decides: "S.Y.J.C" is SYJC whatever its key, and that key is what
+/// gets sent back. The known keys (090 / 091) fill in for whichever half is
+/// missing: an option with no usable name is recognised by its key, and a named
+/// one with no key is sent with the known key.
+@visibleForTesting
+List<({String key, int semester})> parseJuniorTermOptions(String html) {
+  final named = <int, String>{};
+  final byKey = <int, String>{};
+  for (final m in RegExp(r'<div\b[^>]*\bdata-item(?:key|value1)="[^>]*>', caseSensitive: false)
+      .allMatches(_decodeEntities(html))) {
+    String attr(String name) =>
+        RegExp('\\b$name="([^"]*)"', caseSensitive: false)
+            .firstMatch(m.group(0)!)
+            ?.group(1)
+            ?.trim() ??
+        '';
+    final key = attr('data-itemkey');
+    final letters = attr('data-itemvalue1').toUpperCase().replaceAll(RegExp('[^A-Z]'), '');
+    if (letters.startsWith('FYJC')) {
+      named.putIfAbsent(fyjcSemester, () => key);
+    } else if (letters.startsWith('SYJC')) {
+      named.putIfAbsent(syjcSemester, () => key);
+    } else {
+      for (final known in _juniorTermKeys.entries) {
+        if (key == known.value) byKey.putIfAbsent(known.key, () => key);
+      }
+    }
+  }
+  return [
+    for (final known in _juniorTermKeys.entries)
+      if (named[known.key] ?? byKey[known.key] case final key?)
+        (key: key.isEmpty ? known.value : key, semester: known.key),
+  ];
+}
+
+/// The id of the input that follows the form label [label], or null when that
+/// field has none right now (the date fields only appear for a Detail Report).
+///
+/// Web Dynpro numbers controls as it renders them, so an id depends on how many
+/// options the dropdowns before it list, and differs between students. The
+/// label's own `for` is no use either: the portal points "End Date" at the
+/// Start Date field.
+@visibleForTesting
+String? findFieldId(String html, String label) {
+  final decoded = _decodeEntities(html);
+  final tag = RegExp('<label\\b[^>]*"3":"${RegExp.escape(label)}"[^>]*>', caseSensitive: false)
+      .firstMatch(decoded);
+  if (tag == null) return null;
+  final next = decoded.indexOf(RegExp(r'<label\b', caseSensitive: false), tag.end);
+  final field = decoded.substring(tag.end, next < 0 ? decoded.length : next);
+  return RegExp(r'<input\b[^>]*?\bid="(WD[0-9A-F]+)"', caseSensitive: false)
+      .firstMatch(field)
+      ?.group(1);
+}
+
+/// The id of the form's SUBMIT button, or null.
+@visibleForTesting
+String? findSubmitButtonId(String html) => RegExp(
+        r'<div\b[^>]*?\bid="(WD[0-9A-F]+)"\s+ct="B"[^>]*?"0":"SUBMIT"',
+        caseSensitive: false)
+    .firstMatch(_decodeEntities(html))
+    ?.group(1);
+
+/// A server error is the portal's own trouble; any other unexpected status
+/// means it no longer works the way this code expects.
+PortalException _badStatus(String what, int status) =>
+    PortalException(status >= 500 ? 'portal_error' : 'portal_changed', '$what returned $status.');
+
 Future<String> _getLoginPage(_Session s) async {
   final res = await s.request('GET', Uri.parse('$_portalBase/irj/portal'),
       headers: {'accept': 'text/html,application/xhtml+xml'});
+  if (res.statusCode >= 500) throw _badStatus('Login page', res.statusCode);
   if (res.statusCode != 200 || !RegExp('<input', caseSensitive: false).hasMatch(res.body)) {
     throw PortalException('portal_changed', 'Login page unexpected (status ${res.statusCode}).');
   }
@@ -320,7 +459,7 @@ Future<String> _portalLogin(_Session s, String username, String password) async 
   };
   final portal = Uri.parse('$_portalBase/irj/portal');
   final res = await s.postForm(portal, body, referer: '$_portalBase/irj/portal');
-  if (res.statusCode >= 400) throw PortalException('network', 'Login POST returned ${res.statusCode}.');
+  if (res.statusCode >= 400) throw _badStatus('Login POST', res.statusCode);
 
   // Follow the 302 chain to the landed page. A rejected login re-renders the
   // login form; j_salt only exists there, so its presence is the rejection.
@@ -380,7 +519,7 @@ Future<String> _navigateToApp(_Session s, String homeHtml, String navUrl) async 
     'Embedded': 'true',
     'SessionKeysAvailable': 'true',
   }, referer: '$_portalBase/irj/portal');
-  if (res.statusCode != 200) throw PortalException('portal_changed', 'Navigate returned ${res.statusCode}.');
+  if (res.statusCode != 200) throw _badStatus('Navigate', res.statusCode);
   return res.body;
 }
 
@@ -398,7 +537,7 @@ Future<_App> _launchApp(_Session s, String navHtml) async {
   if (action.isEmpty) throw PortalException('portal_changed', 'Web Dynpro launch form not found.');
 
   final res = await s.postForm(Uri.parse(_wdBase).resolve(action), _hiddenInputs(navHtml));
-  if (res.statusCode != 200) throw PortalException('portal_changed', 'App launch returned ${res.statusCode}.');
+  if (res.statusCode != 200) throw _badStatus('App launch', res.statusCode);
   final appHtml = res.body;
 
   final candidates = <String>[
@@ -461,44 +600,79 @@ String _comboQueue(String launchUrl, List<({String id, String key, bool submit})
   return q + _formRequest;
 }
 
-String _dateDownloadQueue(String launchUrl, String from, String to) {
+String _dateDownloadQueue(
+  String launchUrl,
+  String from,
+  String to, {
+  required String fromId,
+  required String toId,
+  required String buttonId,
+}) {
   String input(String id, String v) =>
       '~E001InputField_Change~E002Id~E004$id~E005Value~E004$v'
       '~E003~E002ResponseData~E004delta~E005EnqueueCardinality~E004single~E005Delay~E004full~E003~E002~E003';
-  return '${_clientUrl(launchUrl)}${input(_dateFrom, from)}${input(_dateTo, to)}'
-      '~E001Button_Press~E002Id~E004$_downloadButton~E003~E002ResponseData~E004delta'
+  return '${_clientUrl(launchUrl)}${input(fromId, from)}${input(toId, to)}'
+      '~E001Button_Press~E002Id~E004$buttonId~E003~E002ResponseData~E004delta'
       '~E005ClientAction~E004submit~E003~E002~E003$_formRequest';
 }
 
 Future<String> _roundtrip(_Session s, _App app, String queue, String label) async {
   final res = await _sendEvents(s, app, queue);
-  if (res.statusCode != 200) {
-    throw PortalException('portal_changed', 'Event roundtrip ($label) returned ${res.statusCode}.');
-  }
+  if (res.statusCode != 200) throw _badStatus('Event roundtrip ($label)', res.statusCode);
   return res.body;
 }
 
-void _checkControls(String html, List<String> ids, String when) {
-  for (final id in ids) {
-    if (!html.contains('"$id"')) {
-      throw PortalException('portal_changed', 'Control $id missing $when; layout changed.');
-    }
-  }
+/// The id to use for [field] in [html], or a `portal_changed` failure when the
+/// page has no such field.
+String _requireField(String html, ({String label, String id}) field, String when) {
+  final found = field == _submitButton ? findSubmitButtonId(html) : findFieldId(html, field.label);
+  if (found != null) return found;
+  if (html.contains('"${field.id}"')) return field.id;
+  throw PortalException('portal_changed', '"${field.label}" missing $when; layout changed.');
 }
 
-/// A semester picked in the portal's own dropdowns.
+/// A semester (or junior term) picked in the portal's own dropdowns.
 class _PickedSemester {
-  _PickedSemester(this.semester, this.semesterKey, this.academicYearStart);
+  _PickedSemester(this.semester, this.semesterKey, this.academicYearStart, this.html);
   final int semester;
   final String semesterKey;
   final int academicYearStart;
+
+  /// The form after its year was chosen, holding the fields to fill in next.
+  final String html;
 }
 
-Future<String> _selectYear(_Session s, _App app, String yearKey) async {
-  final html = await _roundtrip(
-      s, app, _comboQueue(app.launchUrl, [(id: _yearCombo, key: yearKey, submit: true)]), 'year');
-  _checkControls(html, [_semesterCombo, _reportTypeCombo], 'after year select');
-  return html;
+/// The attendance form once it has rendered: what it lists, and how to choose
+/// an academic year in it.
+class _Form {
+  _Form(this._s, this._app, this._yearId, this.years, this.detailKey);
+  final _Session _s;
+  final _App _app;
+  final String _yearId;
+  final List<({String key, int startYear})> years;
+  final String detailKey;
+
+  Future<String> selectYear(String yearKey) => _roundtrip(_s, _app,
+      _comboQueue(_app.launchUrl, [(id: _yearId, key: yearKey, submit: true)]), 'year');
+}
+
+/// Why the current year's dropdown lists none of the terms asked for. [other]
+/// is whether it lists the other program's instead.
+@visibleForTesting
+PortalException noTermsError(
+    {required bool other, required PortalProgram asked, required int startYear, required DateTime today}) {
+  if (other) {
+    return PortalException(
+        'wrong_program',
+        asked == PortalProgram.junior
+            ? 'This SVKM login is for Degree College, not Junior College.'
+            : 'This SVKM login is for Junior College (FYJC/SYJC), not Degree College.');
+  }
+  // The portal opens a new year before it files each student's term under it.
+  if (startYear == academicYearStartFor(today) && today.month >= 6 && today.month <= 8) {
+    return PortalException('term_not_listed', 'No terms listed under $startYear yet.');
+  }
+  return PortalException('portal_changed', 'No terms listed for $startYear.');
 }
 
 /// Picks the academic year and semester. With [wanted] null that is the
@@ -506,8 +680,8 @@ Future<String> _selectYear(_Session s, _App app, String yearKey) async {
 /// June–October or its even one otherwise. With a number it is that semester,
 /// found in whichever year lists it. Each year select is one roundtrip, the
 /// same as a person choosing from the dropdown.
-Future<_PickedSemester> _pickSemester(
-    _Session s, _App app, List<({String key, int startYear})> years, int? wanted, DateTime today) async {
+Future<_PickedSemester> _pickSemester(_Form form, int? wanted, DateTime today) async {
+  final years = form.years;
   if (wanted == null) {
     final currentYear = academicYearStartFor(today);
     // Normally today's academic year is listed. Early in June the portal may
@@ -515,18 +689,23 @@ Future<_PickedSemester> _pickSemester(
     // newest report there is.
     final listed = years.where((y) => y.startYear == currentYear);
     final year = listed.isNotEmpty ? listed.first : years.last;
-    final sems = parseSemesterOptions(await _selectYear(s, app, year.key));
+    final html = await form.selectYear(year.key);
+    final sems = parseSemesterOptions(html);
     debugPrint('[Portal] ${year.startYear} lists semesters '
         '${sems.map((o) => '${o.semester}=${o.key}').join(', ')}');
     if (sems.isEmpty) {
-      throw PortalException('portal_changed', 'No semesters listed for ${year.startYear}.');
+      throw noTermsError(
+          other: parseJuniorTermOptions(html).isNotEmpty,
+          asked: PortalProgram.degree,
+          startYear: year.startYear,
+          today: today);
     }
     final wantOdd = isOddSemesterSeason(today);
     final bySeason = sems.where((o) => o.semester.isOdd == wantOdd);
     final pick = listed.isNotEmpty && bySeason.isNotEmpty
         ? bySeason.first
         : sems.reduce((a, b) => b.semester > a.semester ? b : a);
-    return _PickedSemester(pick.semester, pick.key, year.startYear);
+    return _PickedSemester(pick.semester, pick.key, year.startYear, html);
   }
 
   // Semesters I–II are usually in the first listed year, III–IV the second,
@@ -539,66 +718,120 @@ Future<_PickedSemester> _pickSemester(
       if (guess < 0 || guess >= years.length || y != years[guess]) y,
   ];
   for (final year in order) {
-    final sems = parseSemesterOptions(await _selectYear(s, app, year.key));
+    final html = await form.selectYear(year.key);
+    final sems = parseSemesterOptions(html);
     debugPrint('[Portal] ${year.startYear} lists semesters '
         '${sems.map((o) => '${o.semester}=${o.key}').join(', ')}');
     for (final o in sems) {
-      if (o.semester == wanted) return _PickedSemester(wanted, o.key, year.startYear);
+      if (o.semester == wanted) return _PickedSemester(wanted, o.key, year.startYear, html);
     }
   }
   throw PortalException(
-      'semester_unavailable', 'Semester $wanted is not listed on the portal for this student.');
+      'semester_unavailable', 'The SVKM portal doesn\'t list Semester $wanted for your account.');
+}
+
+/// The junior college counterpart of [_pickSemester]. With [wanted] null that is
+/// the term of the newest academic year that has started; with 11 or 12 it is
+/// the latest year that lists FYJC or SYJC.
+Future<_PickedSemester> _pickJuniorTerm(_Form form, int? wanted, DateTime today) async {
+  final currentYear = academicYearStartFor(today);
+  final started = form.years.reversed.where((y) => y.startYear <= currentYear).toList();
+  if (started.isEmpty) {
+    throw PortalException('not_started', 'Your academic year hasn\'t started yet.');
+  }
+  for (final year in started) {
+    final html = await form.selectYear(year.key);
+    final terms = parseJuniorTermOptions(html);
+    debugPrint('[Portal] ${year.startYear} lists junior terms '
+        '${terms.map((o) => '${periodName(o.semester)}=${o.key}').join(', ')}');
+    if (wanted == null && terms.isEmpty) {
+      throw noTermsError(
+          other: parseSemesterOptions(html).isNotEmpty,
+          asked: PortalProgram.junior,
+          startYear: year.startYear,
+          today: today);
+    }
+    final term = wanted == null
+        ? terms.reduce((a, b) => b.semester > a.semester ? b : a)
+        : terms.where((o) => o.semester == wanted).firstOrNull;
+    if (term != null) return _PickedSemester(term.semester, term.key, year.startYear, html);
+  }
+  throw PortalException('semester_unavailable',
+      'The SVKM portal doesn\'t list ${periodName(wanted!)} for your account.');
 }
 
 /// Drives the attendance form to a PDF link. Returns the link with the
 /// semester and date window the portal was asked for.
 Future<({String url, int semester, DateTime from, DateTime to})> _requestPdfUrl(
-    _Session s, _App app, int? wanted, DateTime today) async {
+    _Session s, _App app, int? wanted, DateTime today, PortalProgram program) async {
   // Progressive render: launch → shell, render → year combo, pick year →
-  // semester + report-type combos, pick "Detail Report" → date range. Guard
-  // each control at the step that first exposes it.
-  final render = await _sendEvents(s, app, _renderQueue(app.launchUrl));
-  if (render.statusCode != 200) {
-    throw PortalException('portal_changed', 'Initial render returned ${render.statusCode}.');
-  }
-  _checkControls(render.body, [_yearCombo], 'after render');
-  final years = parseYearOptions(render.body);
+  // semester + report-type combos, pick "Detail Report" → date range. Each
+  // field is looked up in the response that first exposes it.
+  final render = await _roundtrip(s, app, _renderQueue(app.launchUrl), 'render');
+  final yearId = _requireField(render, _yearField, 'after render');
+  final years = parseYearOptions(render);
   if (years.isEmpty) {
     throw PortalException('portal_changed', 'No academic years listed after render.');
   }
-  final detailKey = parsePortalOptions(render.body)
+  final detailKey = parsePortalOptions(render)
           .where((o) => RegExp('detail', caseSensitive: false).hasMatch(o.label))
           .map((o) => o.key)
           .firstOrNull ??
       _detailReportKey;
-
   debugPrint('[Portal] years listed: ${years.map((y) => y.startYear).join(', ')}; '
       'detail key $detailKey');
-  final picked = await _pickSemester(s, app, years, wanted, today);
-  final window = semesterWindow(
-      semester: picked.semester, academicYearStart: picked.academicYearStart, today: today);
-  debugPrint('[Portal] picked Semester ${picked.semester} (key ${picked.semesterKey}, '
+
+  final form = _Form(s, app, yearId, years, detailKey);
+  final junior = program == PortalProgram.junior;
+  final picked = junior
+      ? await _pickJuniorTerm(form, wanted, today)
+      : await _pickSemester(form, wanted, today);
+  final window = junior
+      ? juniorTermWindow(academicYearStart: picked.academicYearStart, today: today)
+      : semesterWindow(
+          semester: picked.semester, academicYearStart: picked.academicYearStart, today: today);
+  debugPrint('[Portal] picked ${periodName(picked.semester)} (key ${picked.semesterKey}, '
       'AY ${picked.academicYearStart}), window '
       '${window == null ? 'not started' : '${formatPortalDate(window.from)} → ${formatPortalDate(window.to)}'}');
   if (window == null) {
-    throw PortalException('not_started', 'Semester ${picked.semester} has not started yet.');
+    throw PortalException('not_started', '${periodName(picked.semester)} hasn\'t started yet.');
   }
 
   final afterTerm = await _roundtrip(
       s,
       app,
       _comboQueue(app.launchUrl, [
-        (id: _semesterCombo, key: picked.semesterKey, submit: false),
-        (id: _reportTypeCombo, key: detailKey, submit: true),
+        (
+          id: _requireField(picked.html, _termField, 'after year select'),
+          key: picked.semesterKey,
+          submit: false,
+        ),
+        (
+          id: _requireField(picked.html, _reportTypeField, 'after year select'),
+          key: detailKey,
+          submit: true,
+        ),
       ]),
       'term');
-  _checkControls(afterTerm, [_dateFrom, _dateTo, _downloadButton], 'after term select');
 
-  final from = formatPortalDate(window.from);
-  final to = formatPortalDate(window.to);
-  final last = await _roundtrip(s, app, _dateDownloadQueue(app.launchUrl, from, to), 'download');
+  final last = await _roundtrip(
+      s,
+      app,
+      _dateDownloadQueue(
+        app.launchUrl,
+        formatPortalDate(window.from),
+        formatPortalDate(window.to),
+        fromId: _requireField(afterTerm, _dateFromField, 'after term select'),
+        toId: _requireField(afterTerm, _dateToField, 'after term select'),
+        buttonId: _requireField(afterTerm, _submitButton, 'after term select'),
+      ),
+      'download');
+  return (url: _pdfUrl(last), semester: picked.semester, from: window.from, to: window.to);
+}
 
-  final xml = _decodeEntities(last);
+/// The report's URL in the response to the form's download button.
+String _pdfUrl(String html) {
+  final xml = _decodeEntities(html);
   final link = RegExp(
           '${RegExp.escape(_appPath)}[^"\'<>\\s]*~wd_key[^"\'<>\\s]*${RegExp.escape(_pdfName)}[^"\'<>\\s]*',
           caseSensitive: false)
@@ -607,12 +840,7 @@ Future<({String url, int semester, DateTime from, DateTime to})> _requestPdfUrl(
   if (link == null) {
     throw PortalException('no_pdf', 'Download produced no PDF link (empty window, or flow changed).');
   }
-  return (
-    url: Uri.parse(_wdBase).resolve(link).toString(),
-    semester: picked.semester,
-    from: window.from,
-    to: window.to,
-  );
+  return Uri.parse(_wdBase).resolve(link).toString();
 }
 
 /// An attendance report downloaded from the portal.
@@ -626,7 +854,8 @@ class PortalReport {
 
   final Uint8List bytes;
 
-  /// The semester the portal's own dropdown named for this report.
+  /// The semester the portal's own dropdown named for this report. Junior
+  /// college is 11 for FYJC and 12 for SYJC.
   final int semester;
 
   /// The date window the report was requested for.
@@ -678,8 +907,14 @@ class PortalSession {
   /// a fresh Web Dynpro instance after a short, slightly randomised pause, so
   /// it reads like a person reopening the page. A rejected password is never
   /// retried (lockout risk), nor is an answer the portal gave on purpose
-  /// (`semester_unavailable`, `not_started`).
-  Future<PortalReport> fetch({int? semester}) async {
+  /// (`semester_unavailable`, `not_started`, `wrong_program`).
+  ///
+  /// [program] picks the form flow: degree semesters, or junior college terms
+  /// (where [semester] is 11 for FYJC, 12 for SYJC).
+  Future<PortalReport> fetch({
+    int? semester,
+    PortalProgram program = PortalProgram.degree,
+  }) async {
     // A short, slightly randomised gap between downloads on one session, like
     // a person picking the next semester from the dropdown.
     if (_downloads > 0) {
@@ -688,16 +923,17 @@ class PortalSession {
     _downloads++;
     PortalReport report;
     try {
-      report = await _navigateLaunchFetch(_s, _home, semester, _today);
+      report = await _navigateLaunchFetch(_s, _home, semester, _today, program);
     } on PortalException catch (e) {
       debugPrint('[Portal] attempt failed: $e');
-      if (const {'invalid_credentials', 'semester_unavailable', 'not_started'}.contains(e.code)) {
+      if (const {'invalid_credentials', 'semester_unavailable', 'not_started', 'wrong_program'}
+          .contains(e.code)) {
         rethrow;
       }
       await Future<void>.delayed(Duration(milliseconds: 2000 + Random().nextInt(2500)));
-      report = await _navigateLaunchFetch(_s, _home, semester, _today);
+      report = await _navigateLaunchFetch(_s, _home, semester, _today, program);
     }
-    debugPrint('[Portal] Semester ${report.semester} downloaded at ${_clock.elapsedMilliseconds} ms');
+    debugPrint('[Portal] ${periodName(report.semester)} downloaded at ${_clock.elapsedMilliseconds} ms');
     return report;
   }
 
@@ -719,10 +955,10 @@ class PortalScraper {
   /// including `semester_unavailable` (the portal does not list it) and
   /// `not_started`.
   Future<PortalReport> fetchSemesterReport(String username, String password,
-      {int? semester}) async {
+      {int? semester, PortalProgram program = PortalProgram.degree}) async {
     final session = await PortalSession.signIn(username, password);
     try {
-      return await session.fetch(semester: semester);
+      return await session.fetch(semester: semester, program: program);
     } finally {
       session.close();
     }
@@ -737,6 +973,7 @@ class PortalScraper {
     String username,
     String password,
     List<int> semesters, {
+    PortalProgram program = PortalProgram.degree,
     void Function(int index, int semester)? onProgress,
   }) async {
     final session = await PortalSession.signIn(username, password);
@@ -745,7 +982,7 @@ class PortalScraper {
       for (var i = 0; i < semesters.length; i++) {
         onProgress?.call(i, semesters[i]);
         try {
-          final report = await session.fetch(semester: semesters[i]);
+          final report = await session.fetch(semester: semesters[i], program: program);
           out.add((semester: semesters[i], report: report, error: null));
         } on PortalException catch (e) {
           out.add((semester: semesters[i], report: null, error: e));
@@ -771,11 +1008,11 @@ class PortalScraper {
 }
 
 Future<PortalReport> _navigateLaunchFetch(
-    _Session s, String home, int? semester, DateTime today) async {
+    _Session s, String home, int? semester, DateTime today, PortalProgram program) async {
   final navUrl = _findAttendanceNavUrl(home);
   final navHtml = await _navigateToApp(s, home, navUrl);
   final app = await _launchApp(s, navHtml);
-  final pdf = await _requestPdfUrl(s, app, semester, today);
+  final pdf = await _requestPdfUrl(s, app, semester, today, program);
   final res = await s.request('GET', Uri.parse(pdf.url),
       headers: {'accept': 'application/pdf,text/html', 'referer': app.launchUrl});
   final bytes = res.bodyBytes;

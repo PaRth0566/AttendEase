@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/auto_refresh_service.dart';
+import '../services/haptics.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
@@ -75,9 +76,11 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
     final IconData icon;
     final Color color;
     if (result.isSuccess) {
+      Haptics.success();
       icon = Icons.check_circle_outline_rounded;
       color = c.success;
     } else if (result.isError) {
+      Haptics.error();
       icon = Icons.error_outline_rounded;
       color = c.danger;
     } else {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_buttons.dart';
@@ -25,6 +26,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
     final desc = _descController.text.trim();
 
     if (title.isEmpty || desc.isEmpty) {
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please fill out both the title and description.')),
       );
@@ -32,6 +34,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
     }
 
     if (title.length > 200 || desc.length > 5000) {
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Title or description is too long.')),
       );
@@ -52,12 +55,14 @@ class _BugReportScreenState extends State<BugReportScreen> {
       });
 
       if (!mounted) return;
+      Haptics.success();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Bug report submitted successfully! Thank you.')),
       );
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to submit bug report. Please check your connection and try again.')),
       );

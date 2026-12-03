@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
+import 'haptics.dart';
 import 'notification_service.dart';
 import 'local_data_reset_service.dart';
 import 'incoming_pdf_service.dart';
@@ -423,6 +424,8 @@ class AuthService {
     await prefs.reload();
     final protectedKeys = {
       _accountStorageKey,
+      // How this phone should feel, not whose account is on it.
+      Haptics.preferenceKey,
       if (preserveBrowserPreferences) ...WebReportStore.browserPreferenceKeys,
     };
     final accountKeys = prefs.getKeys().difference(protectedKeys);

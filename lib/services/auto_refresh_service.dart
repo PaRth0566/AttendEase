@@ -102,6 +102,16 @@ class AutoRefreshService {
   // The semester the portal last named as current. Anything below it is a past
   // semester the dashboard can offer to fetch.
   static const _currentSemesterKey = 'portal_current_semester';
+  // Whether the saved login is a degree or a junior college one ('degree' /
+  // 'junior'), as the student picked when they connected it. Device-local like
+  // the login itself.
+  static const _programKey = 'portal_program';
+
+  // When the last refresh on app open failed after reaching the portal. A
+  // problem that lasts would otherwise sign in again on every app open.
+  static const _openFailedKey = 'auto_refresh_open_failed_at';
+  static const _openRetryAfter = Duration(hours: 2);
+
   // How old the last fetch must be before opening the app refreshes on its
   // own. The portal serves reports one evening-to-morning window a day, so
   // this amounts to "once per window".
@@ -127,7 +137,9 @@ class AutoRefreshService {
   /// login saved and not rejected, inside the portal's 6 PM–7 AM window, and
   /// the last fetch more than [_staleAfter] ago. It never asks anything — a
   /// report that looks like a different student is left alone for a manual
-  /// fetch to raise. Returns true when new data was imported.
+  /// fetch to raise. After a failure that wasn't just the network it waits
+  /// [_openRetryAfter] before signing in again. Returns true when new data was
+  /// imported.
   Future<bool> refreshIfStale() async {
     if (_running || !isWithinFetchWindow()) return false;
     final prefs = await SharedPreferences.getInstance();
@@ -138,7 +150,10 @@ class AutoRefreshService {
     if (!(prefs.getBool('is_setup_complete') ?? false)) return false;
     if (prefs.getBool(_rejectedKey) ?? false) return false;
     final last = prefs.getInt(_lastFetchedKey) ?? 0;
-    if (DateTime.now().millisecondsSinceEpoch - last < _staleAfter.inMilliseconds) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - last < _staleAfter.inMilliseconds) return false;
+    final failed = prefs.getInt(_openFailedKey) ?? 0;
+    if (now - failed < _openRetryAfter.inMilliseconds) return false;
     if (!await _store.has()) return false;
 
     _running = true;
@@ -149,6 +164,9 @@ class AutoRefreshService {
       return check.imported;
     } catch (e) {
       debugPrint('[AutoRefresh] on open failed: $e');
+      if (e is! PortalException || e.code != 'network') {
+        await prefs.setInt(_openFailedKey, DateTime.now().millisecondsSinceEpoch);
+      }
       return false;
     } finally {
       _running = false;
@@ -161,8 +179,9 @@ class AutoRefreshService {
   /// Same gates as [refreshIfStale] except staleness: it always fetches at
   /// the time the student picked, even if the app already fetched earlier
   /// tonight — lectures may have been marked since, and they're expecting the
-  /// notification. One sign-in a night. Never asks anything. Returns what
-  /// happened, for the notification.
+  /// notification. One sign-in per run; `ScheduledFetchService` limits the
+  /// runs in a night. Never asks anything. Returns what happened, for the
+  /// notification.
   Future<NightlyFetchResult> scheduledFetch({DateTime? now}) async {
     final at = now ?? DateTime.now();
     if (!isWithinFetchWindow(at)) return const NightlyFetchResult(NightlyOutcome.skipped);
@@ -178,7 +197,10 @@ class AutoRefreshService {
     try {
       final check = await _scrapeAndImport();
       if (check.needsConfirmation) {
-        return NightlyFetchResult(NightlyOutcome.needsAttention, check.message);
+        return const NightlyFetchResult(
+            NightlyOutcome.needsAttention,
+            'The report looked like a different student or course. Open '
+            'AttendEase and fetch from the dashboard to check.');
       }
       return NightlyFetchResult(
         check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate,
@@ -188,11 +210,25 @@ class AutoRefreshService {
       if (e.code == 'invalid_credentials') {
         return const NightlyFetchResult(NightlyOutcome.rejected);
       }
-      return NightlyFetchResult(NightlyOutcome.failed, e.message);
+      debugPrint('[Nightly] $e');
+      // Trying again tonight can't fix these.
+      if (const {'wrong_program', 'term_not_listed', 'not_started'}.contains(e.code)) {
+        return NightlyFetchResult(NightlyOutcome.needsAttention, _portalMessage(e));
+      }
+      return NightlyFetchResult(NightlyOutcome.failed, _portalMessage(e));
     } catch (e) {
-      return NightlyFetchResult(NightlyOutcome.failed, '$e');
+      debugPrint('[Nightly] $e');
+      return const NightlyFetchResult(
+          NightlyOutcome.failed, 'The report from the SVKM portal could not be read.');
     }
   }
+
+  /// [PortalException.userMessage] for a login that is already saved, where a
+  /// wrong Junior/Degree choice is put right in Settings.
+  static String _portalMessage(PortalException e) => e.code == 'wrong_program'
+      ? '${e.userMessage} Disconnect it in Profile → Auto-Refresh from SAP and '
+          'connect again with the right College Section.'
+      : e.userMessage;
 
   /// The start of the portal's current (or most recent) download window:
   /// 6 PM IST today, or yesterday when it's before 6 PM. As a UTC instant.
@@ -261,12 +297,8 @@ class AutoRefreshService {
         return const FetchResult(FetchOutcome.rejected,
             'The SVKM portal rejected your saved password. Update it in Profile → Auto-Refresh from SAP.');
       }
-      if (e.code == 'no_pdf') {
-        return const FetchResult(FetchOutcome.failed,
-            'No attendance report was available right now. Please try again later.');
-      }
-      return const FetchResult(FetchOutcome.failed,
-          'Could not reach the SVKM portal. Check your connection and try again.');
+      debugPrint('[AutoRefresh] manual fetch failed: $e');
+      return FetchResult(FetchOutcome.failed, _portalMessage(e));
     } on FormatException catch (e) {
       // Already user-facing: a semester mismatch or a parser message.
       return FetchResult(FetchOutcome.failed, e.message);
@@ -348,6 +380,7 @@ class AutoRefreshService {
         creds.username,
         creds.password,
         semesters,
+        program: await program(),
         onProgress: onProgress,
       );
     } on PortalException catch (e) {
@@ -357,8 +390,8 @@ class AutoRefreshService {
         return const FetchResult(FetchOutcome.rejected,
             'The SVKM portal rejected your saved password. Update it in Profile → Auto-Refresh from SAP.');
       }
-      return const FetchResult(FetchOutcome.failed,
-          'Could not reach the SVKM portal. Check your connection and try again.');
+      debugPrint('[AutoRefresh] past fetch sign-in failed: $e');
+      return FetchResult(FetchOutcome.failed, _portalMessage(e));
     } catch (_) {
       return const FetchResult(FetchOutcome.failed, 'Something went wrong. Please try again.');
     }
@@ -396,7 +429,7 @@ class AutoRefreshService {
         failures[f.semester] = 'could not be imported';
       }
     }
-    if (openSemester != null) await prefs.setInt('semester', openSemester);
+    if (openSemester != null) await _openSemester(prefs, openSemester);
     if (imported.isNotEmpty) {
       AppRefreshBus.instance.refreshAll();
       // One upload for the whole run instead of one per semester.
@@ -414,10 +447,12 @@ class AutoRefreshService {
       fetchPastSemesters([semester], confirmReplace: confirmReplace);
 
   static String _pastFetchError(PortalException e, int semester) => switch (e.code) {
-        'semester_unavailable' => 'the SVKM portal doesn\'t list Semester $semester for your account',
-        'not_started' => 'Semester $semester hasn\'t started yet',
-        'no_pdf' => 'the portal had no attendance report for Semester $semester',
-        _ => 'could not reach the SVKM portal',
+        'semester_unavailable' => 'the SVKM portal doesn\'t list ${periodName(semester)} for your account',
+        'not_started' => '${periodName(semester)} hasn\'t started yet',
+        'no_pdf' => 'the portal had no attendance report for ${periodName(semester)}',
+        'network' => 'could not reach the SVKM portal',
+        'portal_error' => 'the SVKM portal is having problems right now',
+        _ => 'the SVKM portal page was not what AttendEase expected',
       };
 
   static FetchResult _pastFetchResult(
@@ -426,7 +461,7 @@ class AutoRefreshService {
     Map<int, String> failures,
     bool ownerMismatch,
   ) {
-    String sems(Iterable<int> s) => s.length == 1 ? 'Semester ${s.first}' : 'Semesters ${s.join(', ')}';
+    String sems(Iterable<int> s) => s.length == 1 ? periodName(s.first) : 'Semesters ${s.join(', ')}';
     String sentence(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
     if (failures.isEmpty) {
@@ -443,7 +478,7 @@ class AutoRefreshService {
         '${sentence(reason)}.',
       );
     }
-    final failed = failures.entries.map((e) => 'Semester ${e.key}: ${e.value}').join('; ');
+    final failed = failures.entries.map((e) => '${periodName(e.key)}: ${e.value}').join('; ');
     if (imported.isEmpty) {
       return FetchResult(FetchOutcome.failed, 'Nothing was imported. $failed.');
     }
@@ -462,6 +497,38 @@ class AutoRefreshService {
     await prefs.setInt(_currentSemesterKey, semester);
   }
 
+  /// Which portal flow the saved login uses. A login saved before the choice
+  /// existed is what the portal last answered for it, or else follows the
+  /// profile's college section. The portal's answer goes first because opening
+  /// someone else's PDF can change the profile, but not whose login this is.
+  Future<PortalProgram> program() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_programKey);
+    if (saved != null) return PortalProgram.fromCollegeType(saved);
+    final current = prefs.getInt(_currentSemesterKey);
+    if (current != null) {
+      return current >= fyjcSemester ? PortalProgram.junior : PortalProgram.degree;
+    }
+    return PortalProgram.fromCollegeType(prefs.getString('college_type'));
+  }
+
+  /// Saves the student's Junior/Degree choice. Switching forgets the portal's
+  /// "current semester", which belonged to the other one.
+  Future<void> setProgram(PortalProgram program) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (await this.program() != program) await prefs.remove(_currentSemesterKey);
+    await prefs.setString(_programKey, program.name);
+  }
+
+  /// Puts the student on [semester]. Junior screens also read the `term` name,
+  /// so the two always move together.
+  static Future<void> _openSemester(SharedPreferences prefs, int semester) async {
+    await prefs.setInt('semester', semester);
+    if (semester == fyjcSemester || semester == syjcSemester) {
+      await prefs.setString('term', periodName(semester));
+    }
+  }
+
   /// Reads stored creds → downloads the current semester's report → imports
   /// the PDF the same way a manual upload does. Callers gate the time window
   /// and cooldown first (see [manualFetch], [refreshIfStale]).
@@ -478,6 +545,7 @@ class AutoRefreshService {
     }
     final prefs = await SharedPreferences.getInstance();
     final previous = prefs.getInt(_currentSemesterKey);
+    final program = await this.program();
     const sync = AttendanceReportSyncService();
 
     final PortalSession session;
@@ -493,7 +561,7 @@ class AutoRefreshService {
     String? finalized;
     var wrote = false;
     try {
-      report = await session.fetch();
+      report = await session.fetch(program: program);
       result = await sync.syncFromBytes(
         report.bytes,
         confirmReplace: confirmReplace,
@@ -502,6 +570,7 @@ class AutoRefreshService {
         backup: false,
       );
       await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
+      await prefs.remove(_openFailedKey);
       await prefs.remove(_rejectedKey);
       if (result != null) {
         await setCurrentSemester(report.semester);
@@ -513,7 +582,7 @@ class AutoRefreshService {
         // costs the old semester's last weeks, which a past-semester fetch can
         // still pick up.
         try {
-          final old = await session.fetch(semester: previous);
+          final old = await session.fetch(semester: previous, program: program);
           final oldResult = await sync.syncFromBytes(
             old.bytes,
             expectedSemester: previous,
@@ -522,14 +591,14 @@ class AutoRefreshService {
             backup: false,
           );
           if (oldResult != null && !oldResult.unchanged) {
-            finalized = 'Semester $previous';
+            finalized = periodName(previous);
             wrote = true;
           }
         } catch (e) {
-          debugPrint('[AutoRefresh] finalizing Semester $previous failed: $e');
+          debugPrint('[AutoRefresh] finalizing ${periodName(previous)} failed: $e');
         }
         // The old semester's import switched the open semester to it.
-        await prefs.setInt('semester', report.semester);
+        await _openSemester(prefs, report.semester);
       }
     } finally {
       session.close();
@@ -570,6 +639,7 @@ class AutoRefreshService {
     return {
       'enrolled': true,
       'paused': isPaused(prefs),
+      'program': (await program()).name,
       'usernameMasked': masked,
       if (prefs.getBool(_rejectedKey) ?? false) 'lastError': 'invalid_credentials',
     };
@@ -578,8 +648,9 @@ class AutoRefreshService {
   /// Verifies the pair against the live portal, then stores it on-device.
   /// Throws [FormatException] with user-facing text on a rejected password.
   /// Returns a warning when stored but the portal could not be reached to
-  /// prove the pair works, else null.
-  Future<String?> enroll(String username, String password) async {
+  /// prove the pair works, else null. [program] is the student's Junior/Degree
+  /// choice; null keeps the saved one.
+  Future<String?> enroll(String username, String password, {PortalProgram? program}) async {
     username = username.trim();
     String? warning;
     try {
@@ -591,7 +662,9 @@ class AutoRefreshService {
       warning = 'Saved, but the portal could not be reached to verify right now.';
     }
     await _store.write(username, password);
+    if (program != null) await setProgram(program);
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_openFailedKey);
     await prefs.remove(_rejectedKey);
     return warning;
   }
@@ -601,9 +674,11 @@ class AutoRefreshService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_pausedKey);
     await prefs.remove(_lastFetchedKey);
+    await prefs.remove(_openFailedKey);
     await prefs.remove(_rejectedKey);
     await prefs.remove(_legacyTermStartKey);
     await prefs.remove(_currentSemesterKey);
+    await prefs.remove(_programKey);
   }
 
   /// Re-stores the password for the already-enrolled account (e.g. after the

@@ -15,6 +15,7 @@ import 'screens/web/web_platform.dart';
 import 'screens/web/web_pull_to_refresh.dart';
 import 'screens/web/web_rendering.dart';
 import 'screens/web/website_theme.dart';
+import 'services/haptics.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
@@ -108,6 +109,7 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   final savedMode = prefs.getString('themeMode');
   themeProvider.initializeTheme(savedMode);
+  Haptics.initialize(prefs);
 
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,

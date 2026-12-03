@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../database/attendance_dao.dart';
 import '../../models/subject.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../utils/calculation_utils.dart';
@@ -269,6 +270,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     String currentStatus,
     String? originalStatus,
   ) async {
+    Haptics.impact();
     String newStatus;
     if (currentStatus == 'NU') {
       newStatus = 'P';
@@ -831,8 +833,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                           child: const Text('Cancel'),
                                         ),
                                         TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(ctx, true),
+                                          onPressed: () {
+                                            Haptics.heavy();
+                                            Navigator.pop(ctx, true);
+                                          },
                                           child: const Text(
                                             'Delete',
                                             style: TextStyle(

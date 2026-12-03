@@ -5,10 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/db_helper.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
 import '../../services/pdf_attendance_import_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/app_buttons.dart';
+import '../../widgets/college_section_selector.dart';
 
 class BasicInfoScreen extends StatefulWidget {
   final bool isEditMode;
@@ -176,6 +178,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
         _yearController.text.trim().isEmpty ||
         _startDate == null ||
         _endDate == null) {
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please fill all required fields, including both dates'),
@@ -306,12 +309,22 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
 
                           const SizedBox(height: 16),
 
-                          _buildCollegeSectionSelector(theme),
+                          CollegeSectionSelector(
+                            isJunior: _collegeType == 'junior',
+                            onChanged: (junior) async {
+                              setState(() {
+                                _collegeType = junior ? 'junior' : 'degree';
+                                _periodFromReport = false;
+                              });
+                              await _loadDates();
+                            },
+                          ),
 
                           const SizedBox(height: 16),
 
                           if (_collegeType == 'junior')
                             DropdownButtonFormField<String>(
+                              onTap: Haptics.tap,
                               initialValue: _selectedTerm,
                               decoration: _inputDecoration('Term', theme).copyWith(
                                 helperText: widget.prefilledData == null
@@ -351,6 +364,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                             )
                           else
                             DropdownButtonFormField<int>(
+                              onTap: Haptics.tap,
                               initialValue: _selectedSemester,
                               decoration: _inputDecoration('Semester', theme)
                                   .copyWith(
@@ -476,131 +490,6 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCollegeSectionSelector(ThemeData theme) {
-    final isDark = theme.brightness == Brightness.dark;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'College Section',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.8),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.dividerColor),
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.04)
-                : Colors.black.withValues(alpha: 0.02),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _collegeSectionPill(
-                  label: 'Degree College',
-                  isSelected: _collegeType == 'degree',
-                  onTap: () async {
-                    if (_collegeType != 'degree') {
-                      setState(() {
-                        _collegeType = 'degree';
-                        _periodFromReport = false;
-                      });
-                      await _loadDates();
-                    }
-                  },
-                  theme: theme,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: _collegeSectionPill(
-                  label: 'Junior College',
-                  isSelected: _collegeType == 'junior',
-                  onTap: () async {
-                    if (_collegeType != 'junior') {
-                      setState(() {
-                        _collegeType = 'junior';
-                        _periodFromReport = false;
-                      });
-                      await _loadDates();
-                    }
-                  },
-                  theme: theme,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _collegeSectionPill({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-    required ThemeData theme,
-  }) {
-    final primary = theme.colorScheme.primary;
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
-            color: isSelected
-                ? (isDark
-                    ? primary.withValues(alpha: 0.25)
-                    : primary.withValues(alpha: 0.15))
-                : Colors.transparent,
-            border: Border.all(
-              color: isSelected ? primary : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                isSelected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 16,
-                color: isSelected
-                    ? primary
-                    : theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.5),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  color: isSelected
-                      ? (isDark ? Colors.white : primary)
-                      : theme.textTheme.bodyMedium?.color,
-                ),
-              ),
-            ],
           ),
         ),
       ),

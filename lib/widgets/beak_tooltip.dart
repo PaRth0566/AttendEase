@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../services/haptics.dart';
 import '../theme/app_dimens.dart';
 import 'app_tooltip.dart';
 import 'beak_bubble.dart';
@@ -87,6 +88,7 @@ class _BeakTooltipState extends State<BeakTooltip> {
   }
 
   void _toggle() {
+    Haptics.selection();
     if (_bubble != null) {
       _hide();
       return;

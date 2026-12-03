@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../services/auth_service.dart';
 import '../../router/web_routes.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -92,6 +93,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         await user.reauthenticateWithCredential(credential);
         return true;
       } catch (_) {
+        Haptics.error();
         _showSnackBar('Re-authentication failed. Please try again.');
         return false;
       }
@@ -141,6 +143,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 success = true;
                 if (ctx.mounted) Navigator.pop(ctx);
               } on FirebaseAuthException {
+                Haptics.error();
                 _showSnackBar('Incorrect password. Please try again.');
               }
             },
@@ -155,6 +158,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   Future<void> _changePassword() async {
     final user = _auth.currentUser;
     if (user == null || user.email == null || user.isAnonymous) {
+      Haptics.error();
       _showSnackBar('No verified email available to trigger a password reset.');
       return;
     }
@@ -172,12 +176,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       setState(() => _isLoading = true);
       try {
         await _auth.sendPasswordResetEmail(email: user.email!);
+        Haptics.success();
         _showSnackBar(
           'Password reset link sent to ${user.email}. Check your inbox.',
         );
       } on FirebaseAuthException {
+        Haptics.error();
         _showSnackBar('Could not send reset email. Please try again.');
       } catch (e) {
+        Haptics.error();
         _showSnackBar('Something went wrong. Please try again.');
       } finally {
         setState(() => _isLoading = false);
@@ -231,10 +238,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 final newPass = newPassCtrl.text;
                 final confirmPass = confirmPassCtrl.text;
                 if (newPass.isEmpty || newPass.length < 6) {
+                  Haptics.error();
                   _showSnackBar('Password must be at least 6 characters.');
                   return;
                 }
                 if (newPass != confirmPass) {
+                  Haptics.error();
                   _showSnackBar('Passwords do not match.');
                   return;
                 }
@@ -246,6 +255,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     password: newPass,
                   );
                   await user.linkWithCredential(credential);
+                  Haptics.success();
                   _showSnackBar(
                     'Password set! You can now sign in with email & password.',
                   );
@@ -253,16 +263,20 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   if (e.code == 'provider-already-linked') {
                     try {
                       await user.updatePassword(newPass);
+                      Haptics.success();
                       _showSnackBar('Password updated successfully!');
                     } catch (updateErr) {
+                      Haptics.error();
                       _showSnackBar(
                         'Could not update password. Please try again.',
                       );
                     }
                   } else {
+                    Haptics.error();
                     _showSnackBar('Could not set password. Please try again.');
                   }
                 } catch (e) {
+                  Haptics.error();
                   _showSnackBar('Something went wrong. Please try again.');
                 } finally {
                   setState(() => _isLoading = false);
@@ -298,6 +312,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
       if (googleAuth.idToken == null) {
+        Haptics.error();
         _showSnackBar(
           'Google did not return a sign-in token. '
           'The app\'s Google configuration is incomplete.',
@@ -312,6 +327,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
       final user = _auth.currentUser;
       if (user == null) {
+        Haptics.error();
         _showSnackBar('You are no longer signed in. Please log in again.');
         if (mounted) setState(() => _isLoading = false);
         return;
@@ -330,6 +346,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
       if (!mounted) return;
       setState(() {});
+      Haptics.success();
       _showSnackBar(
         synced
             ? 'Successfully linked to Google and synced your data!'
@@ -340,29 +357,37 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       if (e.code == '10' ||
           e.message?.contains('10:') == true ||
           e.message?.contains('DEVELOPER_ERROR') == true) {
+        Haptics.error();
         _showSnackBar(
           'Google Sign-In is not configured for this build '
           '(certificate not registered).',
         );
       } else if (e.code == 'network_error') {
+        Haptics.error();
         _showSnackBar('Network error. Check your connection and try again.');
       } else {
+        Haptics.error();
         _showSnackBar('Could not link your Google account. Please try again.');
       }
     } on FirebaseAuthException catch (e) {
       if (e.code == 'credential-already-in-use') {
+        Haptics.error();
         _showSnackBar(
           'This Google account is already linked to another AttendEase account. Please choose a different Google account.',
         );
       } else if (e.code == 'provider-already-linked') {
+        Haptics.error();
         _showSnackBar('This account is already linked to Google.');
       } else if (e.code == 'network-request-failed') {
+        Haptics.error();
         _showSnackBar('Network error. Check your connection and try again.');
       } else {
+        Haptics.error();
         _showSnackBar('Could not link your Google account. Please try again.');
       }
     } catch (e) {
       debugPrint('Link Google error: ${e.runtimeType} $e');
+      Haptics.error();
       _showSnackBar('Something went wrong. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -412,11 +437,13 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             ),
             onPressed: () async {
               if (deleteController.text == 'DELETE') {
+                Haptics.heavy();
                 Navigator.pop(ctx);
                 final bool reAuthed = await _reAuthenticate();
                 if (!reAuthed) return;
                 await _performDeletion();
               } else {
+                Haptics.error();
                 ScaffoldMessenger.of(ctx).showSnackBar(
                   const SnackBar(
                     content: Text('Verification failed. Account not deleted.'),
@@ -442,10 +469,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => _isLoading = false);
       if (e.code == 'requires-recent-login') {
+        Haptics.error();
         _showSnackBar(
           'Security requirement: Please log out, log back in, and try deleting your account again.',
         );
       } else {
+        Haptics.error();
         _showSnackBar('Could not delete account. Please try again.');
       }
     } catch (e) {
@@ -457,6 +486,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         );
         context.go(kIsWeb ? WebRoutes.start : '/login');
       } else {
+        Haptics.error();
         _showSnackBar('Could not delete your account. Please try again.');
       }
     }

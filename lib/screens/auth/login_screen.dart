@@ -12,6 +12,7 @@ import '../../router/app_router.dart';
 import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/container_transform.dart';
 import '../../utils/db_utils.dart';
@@ -272,6 +273,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _loginWithEmail() async {
     if (_emailController.text.trim().isEmpty ||
         _passwordController.text.isEmpty) {
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please enter both your email and password.'),
@@ -285,6 +287,7 @@ class _LoginScreenState extends State<LoginScreen> {
           .checkConnectivity());
       if (connectivityResult.contains(ConnectivityResult.none)) {
         if (mounted) {
+          Haptics.error();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -334,6 +337,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       if (mounted) {
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage),
@@ -344,6 +348,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loadingAction = null);
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Login failed. Please try again.')),
         );
@@ -358,6 +363,7 @@ class _LoginScreenState extends State<LoginScreen> {
           .checkConnectivity());
       if (connectivityResult.contains(ConnectivityResult.none)) {
         if (mounted) {
+          Haptics.error();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -383,6 +389,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       if (mounted) {
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(e.message),
@@ -393,6 +400,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loadingAction = null);
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Google Sign-In failed. Please try again.'),
@@ -411,6 +419,7 @@ class _LoginScreenState extends State<LoginScreen> {
           .checkConnectivity());
       if (connectivityResult.contains(ConnectivityResult.none)) {
         if (mounted) {
+          Haptics.error();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -429,6 +438,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (user == null) {
         if (mounted) {
           setState(() => _loadingAction = null);
+          Haptics.error();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Guest Login failed. Please try again.'),
@@ -441,6 +451,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loadingAction = null);
+        Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Guest Login failed. Please try again.'),

@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -13,6 +15,7 @@ import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../services/review_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
@@ -320,6 +323,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
   /// Pull-to-refresh: bidirectional cloud sync then reload
   Future<void> _syncAndReload() async {
+    Haptics.impact();
     await CloudSyncService().syncBidirectional();
     await _loadProfileData();
   }
@@ -407,7 +411,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(dialogCtx, true),
+            onPressed: () {
+              Haptics.heavy();
+              Navigator.pop(dialogCtx, true);
+            },
             child: const Text('Log Out & Delete'),
           ),
         ],
@@ -435,7 +442,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(dialogCtx, true),
+            onPressed: () {
+              Haptics.heavy();
+              Navigator.pop(dialogCtx, true);
+            },
             child: const Text('Log Out'),
           ),
         ],
@@ -511,6 +521,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     }
 
     if (logoutError != null && rootContext.mounted) {
+      Haptics.error();
       ScaffoldMessenger.of(rootContext).showSnackBar(
         const SnackBar(
           content: Text(
@@ -566,6 +577,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                         _heroCard(),
 
                         _themeToggleTile(),
+
+                        // Browsers mostly cannot vibrate, so only the app asks.
+                        if (!kIsWeb) _hapticsToggleTile(),
 
                         _profileTile(
                           icon: Icons.person_rounded,
@@ -1192,6 +1206,42 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             );
             setState(() {});
           },
+        ),
+      ),
+    );
+  }
+
+  /// Turns every vibration in the app on or off. See [Haptics].
+  Widget _hapticsToggleTile() {
+    final theme = Theme.of(context);
+    final on = Haptics.enabled;
+
+    return Card(
+      elevation: 0,
+      margin: _tileGap,
+      color: theme.cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppDimens.brMd,
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: MergeSemantics(
+        child: ListTile(
+          leading: Icon(
+            on ? Icons.vibration_rounded : Icons.mobile_off_rounded,
+            color: theme.colorScheme.primary,
+          ),
+          title: const Text(
+            'Haptic Feedback',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          trailing: SmoothThemeSwitch(
+            value: on,
+            crossfadeTheme: false,
+            onChanged: (value) {
+              unawaited(Haptics.setEnabled(value));
+              setState(() {});
+            },
+          ),
         ),
       ),
     );

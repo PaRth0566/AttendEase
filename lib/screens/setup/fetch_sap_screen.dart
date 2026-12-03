@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/auto_refresh_service.dart';
+import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
 import '../../services/notification_service.dart';
 import '../../services/portal/portal_credentials_store.dart';
@@ -14,6 +15,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/college_section_selector.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Setup option: fetch attendance straight from the SVKM portal with the
@@ -37,6 +39,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   bool _obscure = true;
   bool _keepSignedIn = true;
 
+  /// Junior college (11th/12th) and degree use different forms on the portal.
+  PortalProgram _program = PortalProgram.degree;
+  bool get _isJunior => _program == PortalProgram.junior;
+
   // The nightly fetch, offered here so it's set up with the login. It needs
   // the saved login, so it only applies while "Keep me signed in" is ticked.
   bool _nightly = true;
@@ -51,8 +57,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     super.dispose();
   }
 
+  /// Every message here is a problem, so each one carries the error haptic.
   void _snack(String text) {
     if (!mounted) return;
+    Haptics.error();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(text), duration: const Duration(seconds: 4)),
     );
@@ -61,7 +69,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   // PLACEHOLDER_FETCH_BODY
 
   Future<void> _fetch() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      Haptics.error();
+      return;
+    }
     if (!const AutoRefreshService().isWithinFetchWindow()) {
       _snack('The SVKM portal only allows downloads between 6 PM and 7 AM. '
           'Try this evening, or use "Smart PDF Extraction" or "Manual" for now.');
@@ -74,11 +85,15 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
 
       // The current semester and its dates come from the portal's own
       // dropdowns and the semester calendar — nothing for the student to pick.
-      final report = await const PortalScraper().fetchSemesterReport(id, pass);
+      final report = await const PortalScraper()
+          .fetchSemesterReport(id, pass, program: _program);
       final data =
           await LocalPdfParser.extractAttendanceFromPdf(report.bytes).timeout(_parseTimeout);
       // The portal named the semester; a header without one still lands right.
-      if (data['semesterNumber'] == null) {
+      if (_isJunior) {
+        data['collegeType'] = 'junior';
+        data['term'] ??= periodName(report.semester);
+      } else if (data['semesterNumber'] == null) {
         data['semesterNumber'] = report.semester;
         data['semester'] = 'Semester ${report.semester}';
       }
@@ -86,19 +101,20 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       // Remember which semester is current (older ones can be fetched later
       // from their empty dashboard) and, unless the student opted out, keep
       // the login on-device for auto-refresh. Nothing leaves the phone.
+      await const AutoRefreshService().setProgram(_program);
       await const AutoRefreshService().setCurrentSemester(report.semester);
       if (_keepSignedIn) await const PortalCredentialsStore().write(id, pass);
       if (_keepSignedIn && _nightly) await _scheduleNightly();
 
       if (!mounted) return;
+      Haptics.success();
       // Same destination as the PDF-upload path: the parsed data prefills the
       // setup wizard for the student to confirm.
       context.go('/setup/basic', extra: data);
     } on PortalException catch (e) {
       _snack(switch (e.code) {
-        'invalid_credentials' => 'The SVKM portal rejected your ID or password.',
-        'no_pdf' => 'No attendance report was found for the current term.',
-        _ => 'Could not reach the SVKM portal. Check your connection and try again.',
+        'wrong_program' => '${e.userMessage} Change College Section and try again.',
+        _ => e.userMessage,
       });
     } on TimeoutException {
       _snack('The report took too long to read. Please try again.');
@@ -144,7 +160,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       children: [
         CheckboxListTile(
           value: _nightly,
-          onChanged: (v) => setState(() => _nightly = v ?? true),
+          onChanged: (v) {
+            Haptics.selection();
+            setState(() => _nightly = v ?? true);
+          },
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
           title: const Text('Fetch automatically every night'),
@@ -253,6 +272,12 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
                 'SVKM portal. It is never sent to any server.',
           ),
           const SizedBox(height: AppDimens.space24),
+          CollegeSectionSelector(
+            isJunior: _isJunior,
+            onChanged: (junior) => setState(() =>
+                _program = junior ? PortalProgram.junior : PortalProgram.degree),
+          ),
+          const SizedBox(height: AppDimens.space16),
           TextFormField(
             controller: _usernameController,
             decoration: const InputDecoration(
@@ -285,7 +310,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           const SizedBox(height: AppDimens.space8),
           CheckboxListTile(
             value: _keepSignedIn,
-            onChanged: (v) => setState(() => _keepSignedIn = v ?? true),
+            onChanged: (v) {
+              Haptics.selection();
+              setState(() => _keepSignedIn = v ?? true);
+            },
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
             title: const Text('Keep me signed in to auto-refresh attendance'),
@@ -296,8 +324,11 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           if (_keepSignedIn) _nightlyOption(theme),
           const SizedBox(height: AppDimens.space8),
           Text(
-            'AttendEase fetches your current semester. Older semesters can be '
-            'fetched later from their dashboard.',
+            _isJunior
+                ? 'AttendEase fetches your current year, FYJC or SYJC, from 1 June '
+                    'to today.'
+                : 'AttendEase fetches your current semester. Older semesters can be '
+                    'fetched later from their dashboard.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppDimens.space16),

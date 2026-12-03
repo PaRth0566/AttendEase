@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/haptics.dart';
+
 /// A quiet "by using the app you accept our Terms" line, shown on the login
 /// screen and in Profile settings.
 ///
@@ -32,8 +34,13 @@ class _TermsNoticeState extends State<TermsNotice> {
     super.dispose();
   }
 
-  Future<void> _open() =>
-      launchUrl(TermsNotice.termsUrl, mode: LaunchMode.externalApplication);
+  Future<void> _open() {
+    Haptics.tap();
+    return launchUrl(
+      TermsNotice.termsUrl,
+      mode: LaunchMode.externalApplication,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

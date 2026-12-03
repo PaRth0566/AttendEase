@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_dimens.dart';
 import 'app_page_transition.dart';
+import 'haptic_splash.dart';
 
 class AppTheme {
   static const Color primaryBlue = Color(0xFF2563EB);
@@ -79,7 +80,10 @@ class AppTheme {
     );
   }
 
-  static final ThemeData lightTheme = ThemeData(
+  static final ThemeData lightTheme = HapticSplashFactory.applyTo(_light);
+  static final ThemeData darkTheme = HapticSplashFactory.applyTo(_dark);
+
+  static final ThemeData _light = ThemeData(
     useMaterial3: true,
     fontFamily: fontFamily,
     brightness: Brightness.light,
@@ -362,7 +366,7 @@ class AppTheme {
     ),
   );
 
-  static final ThemeData darkTheme = ThemeData(
+  static final ThemeData _dark = ThemeData(
     useMaterial3: true,
     fontFamily: fontFamily,
     brightness: Brightness.dark,

@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../../services/auto_refresh_service.dart';
+import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
+import '../../services/portal/portal_scraper.dart' show PortalProgram;
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
+import '../../widgets/college_section_selector.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
@@ -36,6 +39,9 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   bool _obscure = true;
   bool _disclosed = false; // the user expanded the "what this means" note
   Map<String, dynamic> _status = {'enrolled': false};
+
+  /// Junior college (11th/12th) or degree; starts from the student's profile.
+  PortalProgram _program = PortalProgram.degree;
   NightlySchedule _nightly = const NightlySchedule(
     enabled: false,
     time: ScheduledFetchService.defaultTime,
@@ -58,9 +64,11 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     try {
       final status = await _service.status();
       final nightly = await ScheduledFetchService.load();
+      final program = await _service.program();
       if (!mounted) return;
       setState(() {
         _status = status;
+        _program = program;
         _nightly = nightly;
         _loading = false;
       });
@@ -109,6 +117,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     );
     if (picked == null || !mounted) return;
     if (!ScheduledFetchService.isAllowedTime(picked)) {
+      Haptics.error();
       _showSnackBar('Pick a time between 6:00 PM and 6:59 AM — the SVKM portal '
           'only allows attendance downloads then.');
       return;
@@ -128,7 +137,12 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: on,
-          onChanged: _busy ? null : _setNightly,
+          onChanged: _busy
+              ? null
+              : (on) {
+                  Haptics.selection();
+                  _setNightly(on);
+                },
           secondary: Icon(Icons.nightlight_round, color: theme.colorScheme.primary),
           title: const Text('Nightly fetch', style: TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(
@@ -163,15 +177,20 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   }
 
   Future<void> _enroll() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      Haptics.error();
+      return;
+    }
     setState(() => _busy = true);
     try {
       final warning = await _service.enroll(
         _usernameController.text,
         _passwordController.text,
+        program: _program,
       );
       if (!mounted) return;
       _passwordController.clear();
+      Haptics.success();
       if (warning != null) {
         _showSnackBar('Saved. $warning');
       } else {
@@ -179,8 +198,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       }
       await _loadStatus();
     } on FormatException catch (e) {
+      Haptics.error();
       _showSnackBar(e.message);
     } catch (_) {
+      Haptics.error();
       _showSnackBar('Could not enable auto-refresh. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -198,6 +219,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       }
       _showSnackBar(paused ? 'Auto-refresh paused.' : 'Auto-refresh resumed.');
     } catch (_) {
+      Haptics.error();
       _showSnackBar('Could not ${paused ? 'pause' : 'resume'} auto-refresh. Try again.');
     } finally {
       await _loadStatus();
@@ -220,7 +242,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () {
+              Haptics.heavy();
+              Navigator.of(context).pop(true);
+            },
             child: const Text('Disconnect'),
           ),
         ],
@@ -235,6 +260,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       await ScheduledFetchService.disable();
       _showSnackBar('SAP Portal disconnected. Your saved login was removed.');
     } catch (_) {
+      Haptics.error();
       _showSnackBar('Could not disconnect SAP Portal. Try again.');
     } finally {
       await _loadStatus();
@@ -248,6 +274,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     setState(() => _busy = true);
     try {
       final result = await _service.manualFetch();
+      if (result.isSuccess) Haptics.success();
+      if (result.isError) Haptics.error();
       _showSnackBar(result.message);
       await _loadStatus();
     } finally {
@@ -267,11 +295,14 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     setState(() => _busy = true);
     try {
       final warning = await _service.updatePassword(newPass);
+      Haptics.success();
       _showSnackBar(warning ?? 'Password updated.');
       await _loadStatus();
     } on FormatException catch (e) {
+      Haptics.error();
       _showSnackBar(e.message);
     } catch (_) {
+      Haptics.error();
       _showSnackBar('Could not update the password. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -458,6 +489,12 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           key: _formKey,
           child: Column(
             children: [
+              CollegeSectionSelector(
+                isJunior: _program == PortalProgram.junior,
+                onChanged: (junior) => setState(() =>
+                    _program = junior ? PortalProgram.junior : PortalProgram.degree),
+              ),
+              const SizedBox(height: AppDimens.space16),
               TextFormField(
                 controller: _usernameController,
                 decoration: const InputDecoration(
@@ -540,6 +577,9 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             Text(
               paused
                   ? 'Your SAP login is saved. Automatic checks stay paused until you resume.'
+                  : _program == PortalProgram.junior
+                  ? 'Junior College: fetches your current year, FYJC or SYJC, from '
+                      '1 June to today.'
                   : 'Fetches your current semester. Semester dates follow the SVKM '
                       'calendar: odd semesters June–October, even semesters '
                       'November–March.',

@@ -6,6 +6,7 @@ import '../../database/subject_dao.dart';
 import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_overlays.dart';
@@ -151,6 +152,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
   }
 
   void _deleteSubject(int index) {
+    Haptics.heavy();
     setState(() {
       final removed = _subjects.removeAt(index);
       if (removed.id != null) {
@@ -188,6 +190,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
     CloudSyncService().backupDataToCloud();
 
     if (widget.isEditMode) {
+      Haptics.success();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Subjects saved successfully')),
       );
@@ -198,6 +201,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
   }
 
   void _showError(String msg) {
+    Haptics.error();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 

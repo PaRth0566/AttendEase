@@ -9,6 +9,7 @@ import '../database/subject_dao.dart';
 import 'cloud_sync_service.dart';
 import 'local_pdf_parser.dart';
 import 'pdf_attendance_import_service.dart';
+import 'portal/portal_scraper.dart' show periodName;
 import 'report_owner_check.dart';
 
 /// What `_applyData` did: where the report landed, and whether it was skipped
@@ -313,8 +314,8 @@ class AttendanceReportSyncService {
 
     if (expectedSemester != null && targetSemester != expectedSemester) {
       throw FormatException(
-        'The portal sent a Semester $targetSemester report instead of '
-        'Semester $expectedSemester, so nothing was imported.',
+        'The portal sent a ${periodName(targetSemester)} report instead of '
+        '${periodName(expectedSemester)}, so nothing was imported.',
       );
     }
 
@@ -330,6 +331,11 @@ class AttendanceReportSyncService {
         (await SubjectDao().getSubjectsBySemester(targetSemester)).isNotEmpty) {
       await PdfAttendanceImportService.updateSemesterBounds(data, targetSemester);
       await prefs.setInt('semester', targetSemester);
+      // A junior student may have been looking at their other term.
+      if (targetTerm != null) {
+        await prefs.setString('college_type', targetCollegeType);
+        await prefs.setString('term', targetTerm);
+      }
       debugPrint('[Import] Semester $targetSemester unchanged since the last import; skipped.');
       return (
         semester: targetSemester,

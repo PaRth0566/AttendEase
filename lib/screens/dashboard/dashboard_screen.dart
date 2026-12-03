@@ -12,7 +12,9 @@ import '../../models/subject.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../services/portal/portal_credentials_store.dart';
+import '../../services/portal/portal_scraper.dart' show fyjcSemester, periodName;
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -208,7 +210,6 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
 
       _emptyKind = null;
       if (_subjects.isEmpty &&
-          _collegeType != 'junior' &&
           widget.overrideSubjects == null &&
           !kIsWeb) {
         _emptyKind = await _classifyEmptySemester();
@@ -286,6 +287,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
   }
 
   Future<void> _syncAndReload() async {
+    Haptics.impact();
     await CloudSyncService().syncBidirectional();
     await _loadDashboardData();
   }
@@ -297,6 +299,16 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
   Future<_EmptySemesterKind?> _classifyEmptySemester() async {
     _missingPast = const [];
     final fromPortal = await const AutoRefreshService().currentSemester();
+    if (_collegeType == 'junior') {
+      // Only two terms, so only the portal's word tells which one is current;
+      // without it (or with a degree login's) there is nothing to say.
+      if (fromPortal == null || fromPortal < fyjcSemester) return null;
+      if (_activeSemester < fromPortal) {
+        _missingPast = [_activeSemester];
+        return _EmptySemesterKind.past;
+      }
+      return _activeSemester > fromPortal ? _EmptySemesterKind.notStarted : null;
+    }
     final withData = {
       for (final s in await _subjectDao.getAllSubjects())
         if (s.semester <= 10) s.semester,
@@ -331,8 +343,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         if (!mounted) return;
         setState(() {
           _fetchProgress = semesters.length == 1
-              ? 'Fetching Semester $semester…'
-              : 'Fetching Semester $semester (${i + 1} of ${semesters.length})…';
+              ? 'Fetching ${periodName(semester)}…'
+              : 'Fetching ${periodName(semester)} (${i + 1} of ${semesters.length})…';
         });
       },
     );
@@ -341,6 +353,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
       _fetchingPast = false;
       _fetchProgress = null;
     });
+    if (result.isSuccess) Haptics.success();
+    if (result.isError) Haptics.error();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -358,7 +372,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     switch (_emptyKind) {
       case _EmptySemesterKind.past when _portalConnected:
         message =
-            'Fetch Semester $_activeSemester from the SVKM portal, or upload '
+            'Fetch ${periodName(_activeSemester)} from the SVKM portal, or upload '
             'its PDF report.';
         final others = _missingPast.length > 1;
         action = _fetchingPast
@@ -380,7 +394,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                   FilledButton.icon(
                     onPressed: () => _fetchPastSemesters([_activeSemester]),
                     icon: const Icon(Icons.cloud_download_outlined),
-                    label: Text('Fetch Semester $_activeSemester from SAP'),
+                    label: Text('Fetch ${periodName(_activeSemester)} from SAP'),
                   ),
                   if (others) ...[
                     const SizedBox(height: AppDimens.space8),
@@ -396,10 +410,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
               );
       case _EmptySemesterKind.past:
         message =
-            'Upload this semester\'s PDF report, or connect your SVKM account '
+            'Upload this $semesterLabel\'s PDF report, or connect your SVKM account '
             'in Profile → Auto-Refresh from SAP to fetch it.';
       case _EmptySemesterKind.notStarted:
-        message = 'Semester $_activeSemester hasn\'t started yet.';
+        message = '${periodName(_activeSemester)} hasn\'t started yet.';
       case null:
         message = 'Upload a PDF report or add subjects to get started.';
     }
@@ -1249,6 +1263,7 @@ class _DayCellState extends State<_DayCell> {
   }
 
   void _togglePopover() {
+    Haptics.selection();
     if (_popover != null) {
       _removePopover();
       return;

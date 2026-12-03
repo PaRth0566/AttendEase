@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/haptics.dart';
 import 'theme_crossfade.dart';
 
 /// A custom, ultra-smooth animated theme toggle switch with no inner icons.
@@ -11,12 +12,22 @@ class SmoothThemeSwitch extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.crossfadeTheme = true,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
 
+  /// Dissolves the whole screen along with the thumb. Turn off for a setting
+  /// that is not the theme, where nothing but the switch changes.
+  final bool crossfadeTheme;
+
   void _handleTap(BuildContext context) {
+    Haptics.selection();
+    if (!crossfadeTheme) {
+      onChanged(!value);
+      return;
+    }
     final renderBox = context.findRenderObject() as RenderBox?;
     Rect? maskRect;
     if (renderBox != null && renderBox.hasSize) {
@@ -44,43 +55,46 @@ class SmoothThemeSwitch extends StatelessWidget {
     final primary = theme.colorScheme.primary;
     final inactiveColor = const Color(0xFFCBD5E1);
 
-    return GestureDetector(
-      onTap: () => _handleTap(context),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOutCubic,
-        width: 52,
-        height: 30,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          color: isDark ? primary : inactiveColor,
-          boxShadow: [
-            BoxShadow(
-              color: (isDark ? primary : Colors.black).withValues(alpha: 0.2),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: AnimatedAlign(
+    return Semantics(
+      toggled: value,
+      child: GestureDetector(
+        onTap: () => _handleTap(context),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeInOutCubic,
-          alignment: isDark ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 24,
-            height: 24,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black26,
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
+          width: 52,
+          height: 30,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: isDark ? primary : inactiveColor,
+            boxShadow: [
+              BoxShadow(
+                color: (isDark ? primary : Colors.black).withValues(alpha: 0.2),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOutCubic,
+            alignment: isDark ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 4,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

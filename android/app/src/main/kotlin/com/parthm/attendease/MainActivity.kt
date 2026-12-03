@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
     private val playReviewChannel = "com.parthm.attendease/play_review"
     private val batteryChannel = "com.parthm.attendease/battery"
     private val downloadsChannel = "com.parthm.attendease/downloads"
+    private val hapticsChannel = "com.parthm.attendease/haptics"
 
     /** The channel Dart listens on, once the engine is up. Null before that. */
     private var incomingPdf: MethodChannel? = null
@@ -180,6 +181,20 @@ class MainActivity : FlutterActivity() {
                                 result.error("save_failed", error.message, null)
                             }
                         }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Profile's "Haptic Feedback" switch. Flutter performs all haptics on the
+        // decor view, including ones its own widgets ask for (date and time
+        // pickers, text selection), so this flag is what makes "off" mean off.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticsChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setEnabled" -> {
+                        window.decorView.isHapticFeedbackEnabled = call.arguments as? Boolean ?: true
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }

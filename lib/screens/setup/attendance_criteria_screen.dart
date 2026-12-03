@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_preferences_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../widgets/app_buttons.dart';
 
@@ -102,6 +103,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
       // Auto-sync after editing criteria
       CloudSyncService().backupDataToCloud();
 
+      Haptics.success();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Attendance criteria saved')),
       );
@@ -112,6 +114,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
   }
 
   void _showError(String message) {
+    Haptics.error();
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));

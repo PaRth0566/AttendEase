@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/app_refresh_bus.dart';
 import '../services/attendance_report_sync_service.dart';
+import '../services/haptics.dart';
 import '../services/review_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
@@ -165,6 +166,7 @@ class _SyncReportButtonState extends State<SyncReportButton> {
   /// messages; the text already says what happened, and an error carries the
   /// danger colour on its icon instead of flooding the whole chip.
   void _showMessage(String text, {required bool isError}) {
+    isError ? Haptics.error() : Haptics.success();
     final c = context.appColors;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()

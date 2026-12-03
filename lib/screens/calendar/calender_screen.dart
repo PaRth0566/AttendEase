@@ -13,6 +13,7 @@ import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
 import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
@@ -488,6 +489,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
     final c = context.appColors;
     final int n = plan.entries.length;
+    Haptics.success();
     _showDayMessage(
       n == 1 ? 'Marked 1 lecture $word.' : 'Marked $n lectures $word.',
       icon: status == 'P'
@@ -859,7 +861,10 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
               backgroundColor: c.danger,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(dialogCtx, true),
+            onPressed: () {
+              Haptics.heavy();
+              Navigator.pop(dialogCtx, true);
+            },
             icon: const Icon(Icons.delete_outline_rounded, size: 18),
             label: const Text('Delete'),
           ),
@@ -1012,6 +1017,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
   /// Pull-to-refresh: bidirectional cloud sync then reinitialize calendar
   Future<void> _syncAndReload() async {
+    Haptics.impact();
     await CloudSyncService().syncBidirectional();
     await _initCalendarDates();
   }
@@ -1024,6 +1030,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     final available = List<Subject>.from(_allSubjects);
 
     if (available.isEmpty) {
+      Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('No subjects found. Please add subjects first.'),
@@ -1087,6 +1094,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
                 // Subject picker
                 DropdownButtonFormField<Subject>(
+                  onTap: Haptics.tap,
                   initialValue: selectedSubject,
                   decoration: InputDecoration(
                     labelText: 'Select Subject',
@@ -1172,6 +1180,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                     onPressed: selectedSubject == null
                         ? null
                         : () async {
+                            Haptics.impact();
                             final sub = selectedSubject!;
                             final seedId = await _timetableDao.ensureSeedEntry(
                               sub.id!,
@@ -1245,7 +1254,10 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     required VoidCallback onTap,
   }) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        Haptics.selection();
+        onTap();
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1707,6 +1719,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   ),
                                   onDaySelected: (selectedDay, focusedDay) {
                                     if (!isSameDay(_selectedDay, selectedDay)) {
+                                      Haptics.selection();
                                       setState(() {
                                         _selectedDay = selectedDay;
                                         _focusedDay = focusedDay;
@@ -1715,6 +1728,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                     }
                                   },
                                   onPageChanged: (focusedDay) {
+                                    Haptics.selection();
                                     // Keep focus inside the semester range; a page
                                     // at the very edge can report a day just past
                                     // the bound, which TableCalendar's base asserts.
@@ -2322,7 +2336,10 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     required VoidCallback onTap,
   }) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        Haptics.impact();
+        onTap();
+      },
       // Min width keeps the 'P'/'A'/'NU' pills the same size as the wider
       // 'Present'/'Absent' pills so clusters line up across rows. The max is
       // what stops a larger system font from inflating the 'Present' pill until

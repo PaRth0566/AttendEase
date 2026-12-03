@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'dart:ui';
 import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
+import '../../services/haptics.dart';
 import '../../theme/container_transform.dart';
 import '../../widgets/app_tooltip.dart';
 import '../web/web_account_navigation.dart';
@@ -45,6 +46,7 @@ class SetupChoiceScreen extends StatelessWidget {
                   return;
                 }
                 if (context.mounted) {
+                  Haptics.error();
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Could not log out. Please try again.'),

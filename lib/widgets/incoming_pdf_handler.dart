@@ -8,6 +8,7 @@ import '../database/db_helper.dart';
 import '../router/app_router.dart';
 import '../services/app_refresh_bus.dart';
 import '../services/attendance_report_sync_service.dart';
+import '../services/haptics.dart';
 import '../services/incoming_pdf_service.dart';
 import '../services/local_pdf_parser.dart';
 import '../services/report_owner_check.dart';
@@ -242,6 +243,7 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   Future<void> _showParseError(String message) async {
     final uiContext = _uiContext;
     if (uiContext == null) return;
+    Haptics.error();
     final retry = await showAppDialog<bool>(
       context: uiContext,
       builder: (dialogContext) => _errorDialog(
@@ -528,6 +530,7 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   /// The status colour rides on the leading icon rather than filling the bar, so
   /// these read the same as every other message in the app.
   void _showMessage(String text, {required bool isError}) {
+    isError ? Haptics.error() : Haptics.success();
     final uiContext = _uiContext;
     if (uiContext == null) return;
     final messenger = ScaffoldMessenger.maybeOf(uiContext);

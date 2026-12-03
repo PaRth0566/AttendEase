@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/haptics.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_tooltip.dart';
@@ -53,6 +54,7 @@ class SapPortalButton extends StatelessWidget {
     // Keep the status colour on the icon; the snackbar surface follows the
     // active light/dark theme.
     final c = context.appColors;
+    Haptics.error();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
