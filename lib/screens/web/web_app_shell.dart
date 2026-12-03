@@ -30,7 +30,7 @@ const double _phoneBarHeight = 57;
 /// Frame around the post-upload screens.
 ///
 /// Wide windows get a ruled header with text tabs. Phones get a sliding top
-/// bar and a bottom navigation dock with its own space below the page.
+/// bar and a floating bottom navigation dock.
 class WebAppShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -128,6 +128,7 @@ class _WebAppShellState extends State<WebAppShell> {
 
     return Scaffold(
       backgroundColor: p.paper,
+      extendBody: true,
       extendBodyBehindAppBar: true,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(_phoneBarHeight),
@@ -505,60 +506,71 @@ class _PhoneTabBar extends StatelessWidget {
     );
     const capsule = StadiumBorder();
     final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    final media = MediaQuery.of(context);
+    final availableWidth = media.size.width - media.padding.horizontal;
 
-    return FractionallySizedBox(
-      widthFactor: 0.82,
-      alignment: Alignment.bottomCenter,
-      child: Material(
-        key: const ValueKey('web-phone-nav-dock'),
-        color: p.raised,
-        shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
-        clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: SizedBox(
-              height: 52,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: FractionallySizedBox(
-                        alignment: AlignmentDirectional.centerStart,
-                        widthFactor: 1 / _dests.length,
-                        heightFactor: 1,
-                        child: AnimatedSlide(
-                          duration: motion,
-                          curve: Curves.easeOutCubic,
-                          offset: Offset(index.toDouble() * direction, 0),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: p.accentSoft,
-                                shape: capsule,
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Align(
+        heightFactor: 1,
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          width: (availableWidth * 0.82).clamp(0.0, 420.0),
+          child: Material(
+            key: const ValueKey('web-phone-nav-dock'),
+            color: p.raised,
+            shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
+            clipBehavior: Clip.antiAlias,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: SizedBox(
+                  height: 52,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: FractionallySizedBox(
+                            alignment: AlignmentDirectional.centerStart,
+                            widthFactor: 1 / _dests.length,
+                            heightFactor: 1,
+                            child: AnimatedSlide(
+                              duration: motion,
+                              curve: Curves.easeOutCubic,
+                              offset: Offset(index.toDouble() * direction, 0),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: p.accentSoft,
+                                    shape: capsule,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (var i = 0; i < _dests.length; i++)
-                        Expanded(
-                          child: _PhoneTab(
-                            key: ValueKey(_dests[i].label),
-                            dest: _dests[i],
-                            selected: i == index,
-                            onTap: () => onSelect(i),
-                          ),
-                        ),
+                      Row(
+                        children: [
+                          for (var i = 0; i < _dests.length; i++)
+                            Expanded(
+                              child: _PhoneTab(
+                                key: ValueKey(_dests[i].label),
+                                dest: _dests[i],
+                                selected: i == index,
+                                onTap: () => onSelect(i),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -624,8 +636,8 @@ class _PhoneTab extends StatelessWidget {
 
 /// Scrollable, width-capped page body shared by the three screens.
 ///
-/// The top bar can slide over the page. The Scaffold reserves the space for
-/// the bottom dock, and editors can request extra padding for pinned actions.
+/// The bars sit over the page. The scroll padding lets the last item clear the
+/// dock, and editors can request extra padding for pinned actions.
 class WebPageScaffold extends StatelessWidget {
   final List<Widget> children;
   final double maxWidth;

@@ -218,6 +218,7 @@ void main() {
 
     testWidgets('long terms scroll on phones and include recorded Saturdays', (tester) async {
       final report = _report(termEnd: '2026-12-31');
+      tester.view.padding = const FakeViewPadding(top: 57, bottom: 60);
       await pump(
         tester,
         WebTermHeatmap(report: report.copyWith(lectures: [
@@ -231,11 +232,34 @@ void main() {
         ])),
         size: const Size(320, 700),
       );
+      await tester.pumpAndSettle();
       final grid = find.byKey(const ValueKey('term-attendance-grid'));
       final before = tester.getRect(grid);
       final scrollbar = tester.widget<RawScrollbar>(find.byType(RawScrollbar));
       expect(scrollbar.thumbVisibility, isTrue);
       expect(scrollbar.scrollbarOrientation, ScrollbarOrientation.bottom);
+      final scrollbarPaint = find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint && widget.foregroundPainter is ScrollbarPainter,
+      );
+      final painter =
+          tester.widget<CustomPaint>(scrollbarPaint).foregroundPainter!
+              as ScrollbarPainter;
+      final paintBounds = tester.getRect(scrollbarPaint);
+      expect(
+        painter.hitTestOnlyThumbInteractive(
+          Offset(10, paintBounds.height - 3),
+          PointerDeviceKind.mouse,
+        ),
+        isTrue,
+      );
+      expect(
+        painter.hitTestOnlyThumbInteractive(
+          Offset(10, before.bottom - paintBounds.top - 1),
+          PointerDeviceKind.mouse,
+        ),
+        isFalse,
+      );
       await tester.tapAt(before.bottomLeft + const Offset(40, -12));
       await tester.pumpAndSettle();
       expect(find.text('Saturday 22 Aug'), findsOneWidget);

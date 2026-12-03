@@ -15,6 +15,27 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  Future<void> openLocalStorage(String filename) async {
+    AndroidFlutterLocalNotificationsPlugin.registerWith();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('dexterous.com/flutter/local_notifications'),
+      (call) async => call.method == 'initialize' ? true : null,
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('com.parthm.attendease/nightly'),
+      (_) async => null,
+    );
+    DBHelper.databaseFileName = filename;
+    final dbPath = path.join(await getDatabasesPath(), filename);
+    await deleteDatabase(dbPath);
+    addTearDown(() async {
+      await DBHelper.resetForTest();
+      await deleteDatabase(dbPath);
+    });
+  }
+
   test(
     'an account switch waits for local cleanup and can retry after a failure',
     () async {
@@ -22,27 +43,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({
         'svkm_portal_username': 'first',
       });
-      AndroidFlutterLocalNotificationsPlugin.registerWith();
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        const MethodChannel('dexterous.com/flutter/local_notifications'),
-        (call) async => call.method == 'initialize' ? true : null,
-      );
-      messenger.setMockMethodCallHandler(
-        const MethodChannel('com.parthm.attendease/nightly'),
-        (_) async => null,
-      );
-      DBHelper.databaseFileName = 'account_storage_switch_test.db';
-      final dbPath = path.join(
-        await getDatabasesPath(),
-        DBHelper.databaseFileName,
-      );
-      await deleteDatabase(dbPath);
-      addTearDown(() async {
-        await DBHelper.resetForTest();
-        await deleteDatabase(dbPath);
-      });
+      await openLocalStorage('account_storage_switch_test.db');
 
       await SubjectDao().insertSubject(
         Subject(name: 'Original subject', requiredPercent: 75, semester: 1),
@@ -71,6 +72,33 @@ void main() {
         await const FlutterSecureStorage().read(key: 'svkm_portal_username'),
         isNull,
       );
+    },
+  );
+
+  test(
+    'a guest login interrupted by restart cannot adopt old records',
+    () async {
+      SharedPreferences.setMockInitialValues({'full_name': 'Previous guest'});
+      FlutterSecureStorage.setMockInitialValues({});
+      await openLocalStorage('guest_login_restart_test.db');
+      final subjects = SubjectDao();
+      await subjects.insertSubject(
+        Subject(name: 'Previous subject', requiredPercent: 75, semester: 1),
+      );
+
+      // signInGuest stages this before Firebase can persist a new guest UID.
+      await AuthService.markSignedOutStorage();
+      // A cold launch can reach the router before the login screen finishes.
+      await AuthService.prepareLocalAccount('new-guest');
+      expect(await subjects.getAllSubjects(), isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('full_name'), isNull);
+
+      await subjects.insertSubject(
+        Subject(name: 'New subject', requiredPercent: 75, semester: 1),
+      );
+      await AuthService.prepareLocalAccount('new-guest');
+      expect((await subjects.getAllSubjects()).single.name, 'New subject');
     },
   );
 

@@ -66,9 +66,22 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   final TimetableDao _timetableDao = TimetableDao();
 
   DateTime _focusedDay = DateTime.now();
+  late PageController _calendarPageController;
   DateTime? _selectedDay;
   DateTime _firstDay = DateTime.now().subtract(const Duration(days: 365));
   DateTime _lastDay = DateTime.now().add(const Duration(days: 365));
+  late final AppLifecycleListener _calendarLifecycle;
+
+  // A semester starting in a later month leaves the current page visible
+  // with no selectable dates until its starting month arrives.
+  DateTime get _calendarFirstDay =>
+      _firstDay.isAfter(_lastDay) ? _lastDay : _firstDay;
+
+  DateTime _clampCalendarDay(DateTime day) {
+    if (day.isBefore(_calendarFirstDay)) return _calendarFirstDay;
+    if (day.isAfter(_lastDay)) return _lastDay;
+    return day;
+  }
 
   bool _loading = true;
   // Bumped on every load so the loading spinner gets a fresh AnimatedSwitcher
@@ -122,11 +135,21 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   @override
   void initState() {
     super.initState();
+    _calendarLifecycle = AppLifecycleListener(
+      onResume: () {
+        final now = DateTime.now();
+        if (_isCalendarReady &&
+            (now.year != _lastDay.year || now.month != _lastDay.month)) {
+          unawaited(reloadData());
+        }
+      },
+    );
     _initCalendarDates();
   }
 
   @override
   void dispose() {
+    _calendarLifecycle.dispose();
     _undoTimer?.cancel();
     super.dispose();
   }
@@ -189,15 +212,15 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       parsedEnd = parsedStart.add(const Duration(days: 180));
     }
 
-    // Today is a floor, not a ceiling: a stale/past end date cannot lock the
-    // calendar behind the current date, but a semester_end the user owns in
-    // Profile is allowed to run into the future — nothing truncates it. That is
-    // what lets the calendar reach tomorrow without re-importing the PDF.
+    // Keep today reachable after a stale semester end, and keep read-only
+    // previews through the rest of this month where the semester allows them.
     final now = DateTime.now();
     if (parsedEnd.isBefore(now)) parsedEnd = now;
 
     final DateTime newFirst = normalize(parsedStart);
-    final DateTime newLast = normalize(parsedEnd);
+    final monthEnd = DateTime.utc(now.year, now.month + 1, 0);
+    final semesterEnd = normalize(parsedEnd);
+    final newLast = semesterEnd.isAfter(monthEnd) ? monthEnd : semesterEnd;
 
     final bool changed =
         _activeSemester != sem || _firstDay != newFirst || _lastDay != newLast;
@@ -210,15 +233,18 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     // tighter bounds first (and clamping in a later frame) would rebuild
     // TableCalendar with focusedDay outside [firstDay, lastDay], which its base
     // asserts — the calendar's "sometimes errors, sometimes breaks on tap" bug.
-    DateTime clampDay(DateTime d) =>
-        d.isBefore(newFirst) ? newFirst : (d.isAfter(newLast) ? newLast : d);
-
     setState(() {
       _activeSemester = sem;
       _firstDay = newFirst;
       _lastDay = newLast;
-      _focusedDay = clampDay(_focusedDay);
-      if (_selectedDay != null) _selectedDay = clampDay(_selectedDay!);
+      _focusedDay = _clampCalendarDay(_focusedDay);
+      if (_firstDay.isAfter(_lastDay)) {
+        _selectedDay = null;
+        _dayRecords = [];
+        _loading = false;
+      } else if (_isCalendarReady) {
+        _selectedDay = _clampCalendarDay(_selectedDay ?? normalize(now));
+      }
     });
     return true;
   }
@@ -227,11 +253,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     await _loadSemesterBounds();
 
     final now = DateTime.now();
-    DateTime normalize(DateTime d) => DateTime.utc(d.year, d.month, d.day);
-
-    DateTime initialFocus = now;
-    if (normalize(now).isBefore(_firstDay)) initialFocus = _firstDay;
-    if (normalize(initialFocus).isAfter(_lastDay)) initialFocus = _lastDay;
+    final initialFocus = _clampCalendarDay(
+      DateTime.utc(now.year, now.month, now.day),
+    );
 
     // Load all subjects once for the add-record sheet
     final subjects = await _subjectDao.getSubjectsBySemester(_activeSemester);
@@ -242,14 +266,14 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
     if (!mounted) return;
     setState(() {
-      _focusedDay = normalize(initialFocus);
-      _selectedDay = normalize(initialFocus);
+      _focusedDay = initialFocus;
+      _selectedDay = _firstDay.isAfter(_lastDay) ? null : initialFocus;
       _allSubjects = subjects;
       _isCalendarReady = true;
     });
 
     await _fetchMonthData(_focusedDay);
-    await _loadForDate(_selectedDay!);
+    await _loadForDate(_selectedDay);
   }
 
   Future<void> _fetchMonthData(DateTime month) async {
@@ -336,34 +360,20 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       setState(() => _allSubjects = subjects);
     }
 
-    // Keep the user where they were, but do not strand focus/selection outside
-    // a range that just shrank.
-    DateTime focus = _focusedDay;
-    if (focus.isBefore(_firstDay)) focus = _firstDay;
-    if (focus.isAfter(_lastDay)) focus = _lastDay;
-    if (focus != _focusedDay && mounted) setState(() => _focusedDay = focus);
-
     await _fetchMonthData(_focusedDay);
-    final DateTime? current = _selectedDay;
-    if (current != null) {
-      DateTime selected = current;
-      if (selected.isBefore(_firstDay)) selected = _firstDay;
-      if (selected.isAfter(_lastDay)) selected = _lastDay;
-      if (selected != current && mounted) {
-        setState(() => _selectedDay = selected);
-      }
-      if (mounted) await _loadForDate(selected);
-    }
+    await _loadForDate(_selectedDay);
   }
 
   /// Loads actual SAP records for imported report dates. Timetable-only slots
   /// appear as "Not Updated" only while that date has no imported SAP coverage.
-  Future<void> _loadForDate(DateTime date) async {
+  Future<void> _loadForDate(DateTime? date) async {
+    if (!mounted || date == null || !isSameDay(_selectedDay, date)) return;
     setState(() {
       _loading = true;
       _loadSeq++;
     });
 
+    final loadSeq = _loadSeq;
     final dateKey = DateFormat('yyyy-MM-dd').format(date);
 
     final records = await _attendanceDao.getDaySchedule(
@@ -371,7 +381,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       _activeSemester,
     );
 
-    if (!mounted) return;
+    if (!mounted || _loadSeq != loadSeq || !isSameDay(_selectedDay, date)) {
+      return;
+    }
     setState(() {
       _dayRecords = records;
       _loading = false;
@@ -413,7 +425,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       source: 'pdf',
       originalStatus: 'NU',
     );
-    await _loadForDate(_selectedDay!);
+    await _loadForDate(_selectedDay);
   }
 
   // ── Mark the whole day ──────────────────────────────────────────────────────
@@ -902,7 +914,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     );
 
     if (!mounted) return;
-    if (_selectedDay != null) await _loadForDate(_selectedDay!);
+    await _loadForDate(_selectedDay);
     if (!mounted) return;
     await _fetchMonthData(_focusedDay);
     CloudSyncService().backupDataToCloud();
@@ -1012,7 +1024,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       originalStatus: deleted.originalStatus,
     );
     if (!mounted) return;
-    if (_selectedDay != null) await _loadForDate(_selectedDay!);
+    await _loadForDate(_selectedDay);
   }
 
   /// Pull-to-refresh: bidirectional cloud sync then reinitialize calendar
@@ -1215,7 +1227,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                             );
                             if (!ctx.mounted) return;
                             Navigator.pop(ctx);
-                            await _loadForDate(_selectedDay!);
+                            await _loadForDate(_selectedDay);
                           },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: theme.colorScheme.primary,
@@ -1340,6 +1352,55 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMonthHeader(BuildContext context, DateTime focusedDay) {
+    final theme = Theme.of(context);
+    final canGoBack = !DateUtils.isSameMonth(focusedDay, _calendarFirstDay);
+    final canGoForward = !DateUtils.isSameMonth(focusedDay, _lastDay);
+    const duration = Duration(milliseconds: 300);
+    const curve = Curves.easeOut;
+    final arrowBackground = theme.brightness == Brightness.dark
+        ? Colors.white.withAlpha(25)
+        : Colors.grey.withAlpha(30);
+
+    return Row(
+      children: [
+        _MonthArrow(
+          icon: Icons.chevron_left,
+          tooltip: 'Previous month',
+          backgroundColor: arrowBackground,
+          onPressed: canGoBack
+              ? () => _calendarPageController.previousPage(
+                  duration: duration,
+                  curve: curve,
+                )
+              : null,
+        ),
+        Expanded(
+          child: Text(
+            DateFormat.yMMMM().format(focusedDay),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: theme.textTheme.bodyLarge?.color,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        _MonthArrow(
+          icon: Icons.chevron_right,
+          tooltip: 'Next month',
+          backgroundColor: arrowBackground,
+          onPressed: canGoForward
+              ? () => _calendarPageController.nextPage(
+                  duration: duration,
+                  curve: curve,
+                )
+              : null,
         ),
       ],
     );
@@ -1498,9 +1559,16 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   ),
                                 )
                               : TableCalendar(
-                                  firstDay: _firstDay,
+                                  // The page index is relative to the first day.
+                                  key: ValueKey(_calendarFirstDay),
+                                  firstDay: _calendarFirstDay,
                                   lastDay: _lastDay,
                                   focusedDay: _focusedDay,
+                                  enabledDayPredicate: (day) =>
+                                      !day.isBefore(_firstDay),
+                                  onCalendarCreated: (controller) {
+                                    _calendarPageController = controller;
+                                  },
                                   selectedDayPredicate: (day) =>
                                       isSameDay(_selectedDay, day),
                                   calendarFormat: CalendarFormat.month,
@@ -1513,43 +1581,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                       (MediaQuery.sizeOf(context).width / 7.2)
                                           .clamp(44.0, 58.0),
                                   daysOfWeekHeight: 16,
-                                  headerStyle: HeaderStyle(
+                                  headerStyle: const HeaderStyle(
                                     formatButtonVisible: false,
-                                    titleCentered: true,
+                                    leftChevronVisible: false,
+                                    rightChevronVisible: false,
                                     headerPadding: EdgeInsets.zero,
-                                    titleTextStyle: TextStyle(
-                                      color: theme.textTheme.bodyLarge?.color,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    leftChevronIcon: Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: BoxDecoration(
-                                        color: isDark
-                                            ? Colors.white.withAlpha(25)
-                                            : Colors.grey.withAlpha(30),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.chevron_left,
-                                        color: theme.iconTheme.color,
-                                        size: 15,
-                                      ),
-                                    ),
-                                    rightChevronIcon: Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: BoxDecoration(
-                                        color: isDark
-                                            ? Colors.white.withAlpha(25)
-                                            : Colors.grey.withAlpha(30),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.chevron_right,
-                                        color: theme.iconTheme.color,
-                                        size: 15,
-                                      ),
-                                    ),
                                   ),
                                   daysOfWeekStyle: DaysOfWeekStyle(
                                     weekdayStyle: TextStyle(
@@ -1570,6 +1606,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                         ).format(date).toUpperCase(),
                                   ),
                                   calendarBuilders: CalendarBuilders(
+                                    headerTitleBuilder: _buildMonthHeader,
                                     prioritizedBuilder: (context, day, focusedDay) {
                                       final normalizedDay = DateTime.utc(
                                         day.year,
@@ -1729,15 +1766,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   },
                                   onPageChanged: (focusedDay) {
                                     Haptics.selection();
-                                    // Keep focus inside the semester range; a page
-                                    // at the very edge can report a day just past
-                                    // the bound, which TableCalendar's base asserts.
-                                    final clamped =
-                                        focusedDay.isBefore(_firstDay)
-                                        ? _firstDay
-                                        : (focusedDay.isAfter(_lastDay)
-                                              ? _lastDay
-                                              : focusedDay);
+                                    final clamped = _clampCalendarDay(
+                                      focusedDay,
+                                    );
                                     _focusedDay = clamped;
                                     _fetchMonthData(clamped);
                                   },
@@ -1859,6 +1890,16 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                               child: CircularProgressIndicator(
                                 color: theme.colorScheme.primary,
                               ),
+                            ),
+                          )
+                        : _selectedDay == null
+                        ? const SizedBox(
+                            height: 320,
+                            key: ValueKey('semester-not-started'),
+                            child: EmptyState(
+                              icon: Icons.event_note_outlined,
+                              message: 'This semester hasn’t started yet',
+                              compact: true,
                             ),
                           )
                         : isSunday
@@ -2133,7 +2174,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                           'NU',
                                                     );
                                                     await _loadForDate(
-                                                      _selectedDay!,
+                                                      _selectedDay,
                                                     );
                                                   },
                                                 ),
@@ -2153,7 +2194,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                           'NU',
                                                     );
                                                     await _loadForDate(
-                                                      _selectedDay!,
+                                                      _selectedDay,
                                                     );
                                                   },
                                                 ),
@@ -2174,7 +2215,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                       isPresent ? 'A' : 'P',
                                                     );
                                                     await _loadForDate(
-                                                      _selectedDay!,
+                                                      _selectedDay,
                                                     );
                                                   },
                                                 ),
@@ -2366,6 +2407,45 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
               color: selected ? color : theme.textTheme.bodyMedium?.color,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthArrow extends StatelessWidget {
+  const _MonthArrow({
+    required this.icon,
+    required this.tooltip,
+    required this.backgroundColor,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color backgroundColor;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        color: theme.iconTheme.color,
+        disabledColor: theme.disabledColor,
+        constraints: const BoxConstraints(minWidth: 37, minHeight: 37),
+        padding: const EdgeInsets.all(8),
+        iconSize: 15,
+        icon: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon),
         ),
       ),
     );

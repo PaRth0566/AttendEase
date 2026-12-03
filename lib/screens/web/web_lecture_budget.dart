@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
@@ -121,7 +122,11 @@ class WebLectureBudget extends StatefulWidget {
 }
 
 class _WebLectureBudgetState extends State<WebLectureBudget> {
+  // Reports without a term end can generate an open-ended weekly schedule.
+  static const _maxCustomHorizon = 10000;
   int _horizon = 10;
+  int? _customHorizon;
+  bool _usingCustom = false;
   bool _expanded = false;
   late LectureBudget? _budget = LectureBudget.fromReport(
     widget.report,
@@ -136,39 +141,107 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
     }
   }
 
+  void _selectHorizon(int count, {bool custom = false}) {
+    if (_horizon == count && _usingCustom == custom) return;
+    setState(() {
+      _horizon = count;
+      _usingCustom = custom;
+      if (custom) _customHorizon = count;
+      _budget = LectureBudget.fromReport(widget.report, count);
+    });
+  }
+
+  Future<void> _pickHorizon() async {
+    final form = GlobalKey<FormState>();
+    var value = '${_customHorizon ?? _horizon}';
+    final count = await showWebDialog<int>(
+      context: context,
+      maxWidth: 360,
+      builder: (context) {
+        final p = WebPalette.of(context);
+        void apply() {
+          if (form.currentState!.validate()) {
+            Navigator.of(context).pop(int.parse(value));
+          }
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Custom lecture budget',
+                  style: display(20, p.ink, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  initialValue: value,
+                  decoration: const InputDecoration(
+                    labelText: 'Number of lectures',
+                  ),
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onChanged: (text) => value = text,
+                  onFieldSubmitted: (_) => apply(),
+                  validator: (text) {
+                    final count = int.tryParse(text ?? '');
+                    if (count == null ||
+                        count < 1 ||
+                        count > _maxCustomHorizon) {
+                      return 'Enter a number from 1 to 10,000.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    WebButton.secondary(
+                      label: 'Cancel',
+                      compact: true,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    WebButton(label: 'Apply', compact: true, onPressed: apply),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted && count != null) _selectHorizon(count, custom: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final report = widget.report;
     final budget = _budget;
     final pad = webNarrow(context) ? 18.0 : 24.0;
-    final controls = Wrap(
-      spacing: 6,
-      runSpacing: 4,
+    final controls = WebControlGrid(
+      minItemWidth: 72,
+      maxColumns: 3,
       children: [
         for (final n in [10, 20])
-          ChoiceChip(
-            showCheckmark: false,
-            label: Text(
-              'Next $n',
-              style: sans(
-                12,
-                _horizon == n ? p.onAccent : p.muted,
-                weight: FontWeight.w600,
-              ),
-            ),
-            selected: _horizon == n,
-            backgroundColor: p.raised,
-            selectedColor: p.accent,
-            side: BorderSide(color: _horizon == n ? p.accent : p.rule),
-            onSelected: (_) {
-              if (n == _horizon) return;
-              setState(() {
-                _horizon = n;
-                _budget = LectureBudget.fromReport(report, n);
-              });
-            },
+          WebChoiceChip(
+            label: 'Next $n',
+            selected: !_usingCustom && _horizon == n,
+            onSelected: (_) => _selectHorizon(n),
           ),
+        WebChoiceChip(
+          label: 'Custom',
+          selected: _usingCustom,
+          onSelected: (_) => _pickHorizon(),
+        ),
       ],
     );
     final dates = DateFormat('d MMM');
@@ -187,10 +260,9 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
-            runSpacing: 4,
+            runSpacing: 8,
             children: [
               Text(
                 'Lecture budget',
@@ -207,9 +279,18 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
             )
           else ...[
             Text(
-              'From your report · ${dateRange(budget)}',
+              _usingCustom
+                  ? 'Next $_horizon lectures · ${dateRange(budget)}'
+                  : 'From your report · ${dateRange(budget)}',
               style: sans(12.5, p.muted, weight: FontWeight.w500),
             ),
+            if (_usingCustom && budget.scheduled < _horizon) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Only ${budget.scheduled} scheduled before the term ends.',
+                style: sans(12.5, p.muted),
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
               !budget.reachable
@@ -237,24 +318,27 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
             ),
             if (budget.reachable && budget.open > 0) ...[
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  for (var slot = 0; slot < budget.open; slot++) ...[
-                    if (slot > 0) const SizedBox(width: 3),
-                    Expanded(
-                      child: Container(
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: slot < budget.minimum
-                              ? p.accent
-                              : p.ruleStrong,
-                          borderRadius: BorderRadius.circular(2),
+              if (budget.open > 20)
+                WebMeter(value: budget.minimum / budget.open, color: p.accent)
+              else
+                Row(
+                  children: [
+                    for (var slot = 0; slot < budget.open; slot++) ...[
+                      if (slot > 0) const SizedBox(width: 3),
+                      Expanded(
+                        child: Container(
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: slot < budget.minimum
+                                ? p.accent
+                                : p.ruleStrong,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
+                ),
               const SizedBox(height: 8),
               Text(
                 budget.minimum == budget.open

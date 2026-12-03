@@ -184,6 +184,49 @@ void main() {
     await tester.tap(find.text('Next 20'));
     await tester.pumpAndSettle();
     expect(find.text('Attend 15 of 20'), findsOneWidget);
+
+    Rect buttonSurface(String label) => tester.getRect(
+      find.descendant(
+        of: find.widgetWithText(ChoiceChip, label),
+        matching: find.byType(Ink),
+      ),
+    );
+    expect(buttonSurface('Next 20').left - buttonSurface('Next 10').right, 8);
+    expect(buttonSurface('Custom').left - buttonSurface('Next 20').right, 8);
+
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '0');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a number from 1 to 10,000.'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '37');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Attend 28 of 37'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Custom'))
+          .selected,
+      isTrue,
+    );
+
+    await tester.tap(find.text('Next 10'));
+    await tester.pumpAndSettle();
+    expect(find.text('Attend 7 of 10'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(buttonSurface('Next 20').left - buttonSurface('Next 10').right, 8);
+    expect(buttonSurface('Custom').left - buttonSurface('Next 20').right, 8);
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    final field = find.byType(EditableText);
+    expect(tester.widget<EditableText>(field).controller.text, '37');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Attend 7 of 10'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

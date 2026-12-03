@@ -774,6 +774,9 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                     controller: _gridScrollController,
                     thumbVisibility: true,
                     scrollbarOrientation: ScrollbarOrientation.bottom,
+                    // The shell's padding accounts for its floating bars.
+                    // This scrollbar is positioned inside its own grid.
+                    padding: EdgeInsets.zero,
                     thumbColor: p.faint,
                     thickness: 6,
                     radius: const Radius.circular(3),
