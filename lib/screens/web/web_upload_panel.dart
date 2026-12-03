@@ -419,7 +419,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         onTap: working ? null : _pick,
         child: RepaintBoundary(
           child: CustomPaint(
-            foregroundPainter: _DashedBorder(
+            foregroundPainter: WebDashedBorder(
               color: active ? p.accent : p.ruleStrong,
               radius: 12,
             ),
@@ -604,39 +604,6 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       ],
     );
   }
-}
-
-/// A dashed rounded rectangle, like a cut-here line on a form.
-class _DashedBorder extends CustomPainter {
-  final Color color;
-  final double radius;
-  const _DashedBorder({required this.color, required this.radius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(0.75),
-          Radius.circular(radius),
-        ),
-      );
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    for (final metric in path.computeMetrics()) {
-      var d = 0.0;
-      while (d < metric.length) {
-        canvas.drawPath(metric.extractPath(d, d + 6), paint);
-        d += 11;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorder old) =>
-      old.color != color || old.radius != radius;
 }
 
 /// Opens the uploader in a dialog. Resolves true once a report was saved.

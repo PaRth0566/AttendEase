@@ -972,8 +972,10 @@ void main() {
       expect(tester.getRect(dates.at(1)).top, firstDate.top);
       expect(tester.getRect(dates.at(2)).left, firstDate.left);
       expect(tester.getSize(dates.at(3)), firstDate.size);
+      final picker = find.widgetWithText(ActionChip, 'Pick a date');
+      expect(tester.getSize(picker), firstDate.size);
       expect(
-        tester.getRect(find.text('Pick a date')).top,
+        tester.getRect(picker).top,
         greaterThan(tester.getRect(dates.at(3)).bottom),
       );
       final time = find.widgetWithText(ChoiceChip, '10:20 AM');
@@ -998,6 +1000,18 @@ void main() {
       await tester.tap(missNumber);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1440, 1000);
+      await tester.pumpAndSettle();
+      final lastDate = tester.getRect(dates.at(3));
+      expect(tester.getSize(picker), lastDate.size);
+      expect(tester.getRect(picker).top, lastDate.top);
+      expect(tester.getRect(picker).left - lastDate.right, 8);
+      await Scrollable.ensureVisible(tester.element(picker), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
     });
 
     testWidgets('a returning browser opens the saved dashboard directly', (tester) async {

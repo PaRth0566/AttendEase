@@ -516,6 +516,19 @@ class _WebProjectionState extends State<WebProjection> {
         ],
       );
     } else {
+      final timeBands = <String, List<MapEntry<int, String>>>{};
+      for (final slot in pr.slots.entries) {
+        final band = switch (slot.key) {
+          < 600 => 'Before 10 AM',
+          < 720 => '10 AM to noon',
+          < 1020 => 'Afternoon',
+          _ => 'Evening',
+        };
+        timeBands.putIfAbsent(band, () => []).add(slot);
+      }
+      final groups = narrow && pr.slots.length > 6 && timeBands.length > 1
+          ? timeBands
+          : {'': pr.slots.entries.toList()};
       custom = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -525,24 +538,31 @@ class _WebProjectionState extends State<WebProjection> {
               style: sans(13, p.muted, weight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
-            WebControlGrid(
-              minItemWidth: 82,
-              maxColumns: 9,
-              children: [
-                for (final e in pr.slots.entries)
-                  WebChoiceChip(
-                    label: e.value,
-                    selected: _minutes!.contains(e.key),
-                    onSelected: (selected) => setState(() {
-                      if (selected) {
-                        _minutes!.add(e.key);
-                      } else {
-                        _minutes!.remove(e.key);
-                      }
-                    }),
-                  ),
-              ],
-            ),
+            for (final group in groups.entries) ...[
+              if (group.key.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 4),
+                  child: Text(group.key, style: sans(12, p.muted)),
+                ),
+              WebControlGrid(
+                minItemWidth: 82,
+                maxColumns: 9,
+                children: [
+                  for (final e in group.value)
+                    WebChoiceChip(
+                      label: e.value,
+                      selected: _minutes!.contains(e.key),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _minutes!.add(e.key);
+                        } else {
+                          _minutes!.remove(e.key);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
           ],
           if (pr.weekdays.isNotEmpty) ...[
             if (pr.slots.isNotEmpty) const SizedBox(height: 12),

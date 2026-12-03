@@ -184,7 +184,6 @@ class _CalendarBodyState extends State<_CalendarBody> {
     final viewControls = Wrap(
       spacing: 8,
       runSpacing: 8,
-      alignment: narrow ? WrapAlignment.spaceBetween : WrapAlignment.start,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         DecoratedBox(

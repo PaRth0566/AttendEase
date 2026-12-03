@@ -221,44 +221,24 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final stacked = constraints.maxWidth < 540;
-                final dates = WebControlGrid(
-                  minItemWidth: 104,
-                  maxColumns: stacked ? 2 : 4,
-                  children: [
-                    for (final day in days)
-                      WebChoiceChip(
-                        label: DateFormat('EEE d MMM').format(day),
-                        selected: day == date,
-                        onSelected: (_) {
-                          if (date != day) _select(day);
-                        },
-                      ),
-                  ],
-                );
-                final picker = WebButton.secondary(
-                  compact: true,
+            WebControlGrid(
+              minItemWidth: 84,
+              maxColumns: 5,
+              children: [
+                for (final day in days)
+                  WebChoiceChip(
+                    label: DateFormat('EEE d MMM').format(day),
+                    selected: day == date,
+                    onSelected: (_) {
+                      if (date != day) _select(day);
+                    },
+                  ),
+                WebChoiceChip.action(
                   icon: Icons.calendar_month_outlined,
                   label: 'Pick a date',
                   onPressed: () => _pick(first, last, date),
-                );
-                if (days.isEmpty) return picker;
-                if (stacked) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [dates, const SizedBox(height: 8), picker],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: dates),
-                    const SizedBox(width: 12),
-                    picker,
-                  ],
-                );
-              },
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             Text(

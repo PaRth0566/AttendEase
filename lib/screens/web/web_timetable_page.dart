@@ -359,7 +359,10 @@ class _DayListState extends State<_DayList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        filterChip(null, 'All days'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IntrinsicWidth(child: filterChip(null, 'All days')),
+        ),
         const SizedBox(height: 8),
         WebControlGrid(
           minItemWidth: 44,
@@ -461,7 +464,6 @@ class _Summary extends StatelessWidget {
     return WebPanel(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
         spacing: 16,
         runSpacing: 6,
         children: [
