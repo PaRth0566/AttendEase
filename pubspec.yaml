@@ -97,11 +97,8 @@ flutter:
     - assets/icon/google_logo.png
     - assets/icon/google_play.svg
     - assets/github.svg
-    # Rests inside the dashboard's circular sync button — see
-    # lib/widgets/sync_report_button.dart.
+    # Dashboard sync and SAP portal button icons.
     - assets/icon/upload_pdf_icon.png
-    # Rests inside the dashboard's circular SAP portal button, immediately left
-    # of the sync button — see lib/widgets/sap_portal_button.dart.
     - assets/icon/sap_icon.png
 
   # Bundled text font. With no explicit family Flutter falls back to Roboto,

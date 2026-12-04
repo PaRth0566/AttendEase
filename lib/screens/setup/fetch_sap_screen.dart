@@ -13,7 +13,7 @@ import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
-import '../../widgets/battery_unrestricted_notice.dart';
+import '../../widgets/battery_notices.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
