@@ -25,7 +25,16 @@ const _app = '/sap/bc/webdynpro/sap/ZSVKM_STUDENT_ATTENDANCE2';
 /// in render order, so each year listed pushes everything after it along by
 /// one, and the "End Date" label wrongly points at the Start Date field.
 class _FakePortal {
-  _FakePortal(this.terms, {this.formStatus = 200});
+  _FakePortal(this.terms, {this.formStatus = 200, this.refusesTicket = false});
+
+  /// Whether the attendance server answers with its own logon page.
+  final bool refusesTicket;
+  int launches = 0;
+
+  /// Set-Cookie lines the login answers with, and what the attendance server
+  /// was then sent.
+  List<String> loginCookies = const [];
+  String? cookiesAtLaunch;
 
   /// What the portal answers the form's events with.
   final int formStatus;
@@ -77,14 +86,24 @@ class _FakePortal {
     if (r.url.path == '/irj/portal') {
       if (r.method == 'GET') return ok('<input name="j_salt" value="x">');
       logins++;
-      return ok('NavNode("navurl://ab12", "Student Attendance") '
-          '/irj/servlet/prt/portal/prteventname/Navigate/prtroot/pcd!3ax/innerpage ');
+      return http.Response(
+        'NavNode("navurl://ab12", "Student Attendance") '
+        '/irj/servlet/prt/portal/prteventname/Navigate/prtroot/pcd!3ax/innerpage ',
+        200,
+        headers: {if (loginCookies.isNotEmpty) 'set-cookie': loginCookies.join(',')},
+        request: r,
+      );
     }
     if (r.url.path.endsWith('innerpage')) return ok('<form action="$_wd$_app"></form>');
     if (r.url.path.endsWith('.pdf')) return ok('%PDF-1.4');
     final q = Uri.splitQueryString(r.body)['SAPEVENTQUEUE'];
     if (q == null) {
       _year = null;
+      launches++;
+      cookiesAtLaunch = r.headers['cookie'];
+      if (refusesTicket) {
+        return ok('<html><title>Logon</title><form action="$_app"></form></html>');
+      }
       return ok('<form action="$_app;sap-contextid=1"></form>'
           '<input name="sap-wd-secure-id" value="s">');
     }
@@ -107,9 +126,8 @@ class _FakePortal {
   Future<T> run<T>(Future<T> Function() body) =>
       http.runWithClient(body, () => MockClient(_handle));
 
-  Future<PortalReport> fetch({int? semester, PortalProgram program = PortalProgram.junior}) =>
-      run(() => const PortalScraper()
-          .fetchSemesterReport('test', 'example', semester: semester, program: program));
+  Future<PortalReport> fetch({int? semester}) => run(
+      () => const PortalScraper().fetchSemesterReport('test', 'example', semester: semester));
 }
 
 const _fy = ('090', 'F.Y.J.C');
@@ -206,18 +224,56 @@ void main() {
       expect(portal.logins, 1);
     });
 
-    test('a degree login is refused once, not retried', () async {
-      final portal = _FakePortal({year: [('016', 'Semester I'), ('017', 'Semester II')]});
-      await expectLater(portal.fetch(),
-          throwsA(isA<PortalException>().having((e) => e.code, 'code', 'wrong_program')));
-      expect(portal.events, ['WD2B=$year']);
+    test('a degree login is recognised without being told', () async {
+      final portal = _FakePortal({
+        year: [('016', 'Semester I'), ('017', 'Semester II')],
+      });
+      final report = await portal.fetch();
+      final semester = isOddSemesterSeason(istToday()) ? 1 : 2;
+      expect(report.semester, semester);
+      expect(report.from, DateTime(year, semester == 1 ? 6 : 11, 1));
+      expect(portal.logins, 1);
+      // One year select, so finding out costs nothing extra.
+      expect(portal.events.where((e) => e.startsWith('WD2B')), hasLength(1));
     });
 
-    test('a junior login fetched as degree is refused too', () async {
-      final portal = _FakePortal({year: [_fy]});
-      await expectLater(portal.fetch(program: PortalProgram.degree),
-          throwsA(isA<PortalException>().having((e) => e.code, 'code', 'wrong_program')));
-      expect(portal.logins, 1);
+    test('a student who moved from SYJC to degree is fetched as degree', () async {
+      final portal = _FakePortal({
+        year - 1: [_sy],
+        year: [('016', 'Semester I'), ('017', 'Semester II')],
+      });
+      expect(isJuniorTerm((await portal.fetch()).semester), isFalse);
+      expect((await portal.fetch(semester: syjcSemester)).semester, syjcSemester);
+    });
+
+    test('the logon ticket reaches the attendance server whole', () async {
+      const ticket = 'AjExMDAgAA9wb3J0YWw6VEVTVIgAE2Jhc2lj+/!%2B%3D==';
+      final portal = _FakePortal({year: [_fy]})
+        ..loginCookies = const [
+          'JSESSIONID=abc; Path=/irj; HttpOnly',
+          'MYSAPSSO2=$ticket; Domain=.svkm.ac.in; Path=/; Expires=Sat, 04 Dec 2099 13:38:36 GMT',
+        ];
+      await portal.fetch();
+      expect(portal.cookiesAtLaunch, 'MYSAPSSO2=$ticket');
+    });
+
+    test('a cookie the portal deletes is dropped, not sent as a placeholder', () async {
+      for (final gone in const ['Max-Age=0', 'Expires=Thu, 01-Jan-1970 00:00:10 GMT']) {
+        final portal = _FakePortal({year: [_fy]})
+          ..loginCookies = [
+            'MYSAPSSO2=old; Domain=.svkm.ac.in; Path=/',
+            'MYSAPSSO2=deleted; Domain=.svkm.ac.in; Path=/; $gone',
+          ];
+        await portal.fetch();
+        expect(portal.cookiesAtLaunch, isNull, reason: gone);
+      }
+    });
+
+    test('a refused attendance login is named, and not sent again', () async {
+      final portal = _FakePortal({year: [_fy]}, refusesTicket: true);
+      await expectLater(portal.fetch(),
+          throwsA(isA<PortalException>().having((e) => e.code, 'code', 'login_not_accepted')));
+      expect((portal.logins, portal.launches), (1, 1));
     });
 
     test('a server error is told apart from a changed page', () async {
@@ -253,7 +309,7 @@ void main() {
         });
         // The newest year's odd semester: it has started whatever today is.
         final semester = years * 2 - 1;
-        final report = await portal.fetch(semester: semester, program: PortalProgram.degree);
+        final report = await portal.fetch(semester: semester);
         expect(report.semester, semester);
         expect(portal.events, [
           'WD2B=$year',
@@ -272,7 +328,7 @@ void main() {
         year - 1: [('018', 'Semester III'), ('019', 'Semester IV')],
         year: [('020', 'Semester V'), ('021', 'Semester VI')],
       });
-      final report = await portal.fetch(semester: 1, program: PortalProgram.degree);
+      final report = await portal.fetch(semester: 1);
       expect(report.semester, 1);
       expect(portal.events, [
         'WD2B=${year - 2}',
@@ -286,12 +342,8 @@ void main() {
   });
 
   group('a year with no terms', () {
-    String code(DateTime today, {int startYear = 2027, bool other = false}) => noTermsError(
-          other: other,
-          asked: PortalProgram.junior,
-          startYear: startYear,
-          today: today,
-        ).code;
+    String code(DateTime today, {int startYear = 2027}) =>
+        noTermsError(startYear: startYear, today: today).code;
 
     test('is simply not ready yet in the first months of the new year', () {
       expect(code(DateTime(2027, 6, 10)), 'term_not_listed');
@@ -303,14 +355,11 @@ void main() {
       expect(code(DateTime(2027, 6, 10), startYear: 2026), 'portal_changed');
     });
 
-    test('is the wrong choice when it lists the other college\'s', () {
-      expect(code(DateTime(2027, 6, 10), other: true), 'wrong_program');
-    });
   });
 
   test('only a network failure blames the connection', () {
     for (final code in const [
-      'invalid_credentials', 'portal_error', 'portal_changed', 'no_pdf', 'term_not_listed', //
+      'invalid_credentials', 'login_not_accepted', 'portal_error', 'portal_changed', 'no_pdf', 'term_not_listed', //
     ]) {
       expect(PortalException(code, 'detail').userMessage, isNot(contains('connection')));
       expect(PortalException(code, 'detail').userMessage, isNot(contains('detail')));
@@ -318,31 +367,17 @@ void main() {
     expect(PortalException('network', 'detail').userMessage, contains('connection'));
   });
 
-  group('the saved Junior/Degree choice', () {
-    const service = AutoRefreshService();
-
-    Future<PortalProgram> programWith(Map<String, Object> prefs) {
+  test('a saved login is junior by what the portal last listed, then the profile', () async {
+    Future<bool> juniorWith(Map<String, Object> prefs) {
       SharedPreferences.setMockInitialValues(prefs);
-      return service.program();
+      return const AutoRefreshService().isJuniorLogin();
     }
 
-    test('falls back to the last fetch, then the profile', () async {
-      expect(await programWith({}), PortalProgram.degree);
-      expect(await programWith({'college_type': 'junior'}), PortalProgram.junior);
-      // A degree login whose owner opened a junior student's PDF.
-      expect(await programWith({'college_type': 'junior', 'portal_current_semester': 6}),
-          PortalProgram.degree);
-      expect(await programWith({'college_type': 'degree', 'portal_program': 'junior'}),
-          PortalProgram.junior);
-    });
-
-    test('switching forgets the other one\'s current semester', () async {
-      SharedPreferences.setMockInitialValues({'portal_current_semester': 6});
-      await service.setProgram(PortalProgram.degree);
-      expect(await service.currentSemester(), 6);
-      await service.setProgram(PortalProgram.junior);
-      expect(await service.currentSemester(), isNull);
-    });
+    expect(await juniorWith({}), isFalse);
+    expect(await juniorWith({'college_type': 'junior'}), isTrue);
+    expect(await juniorWith({'portal_current_semester': 12}), isTrue);
+    // A degree login whose owner opened a junior student's PDF.
+    expect(await juniorWith({'college_type': 'junior', 'portal_current_semester': 6}), isFalse);
   });
 
   test('an unchanged SYJC refresh moves the term along with the semester', () async {
@@ -393,23 +428,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the fetch screen starts on degree and can switch', (tester) async {
+    testWidgets('neither SAP sign-in asks for the college', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await open(tester, const FetchSapScreen(), const Size(360, 800));
-      expect(find.textContaining('your current semester'), findsOneWidget);
-      await tester.ensureVisible(find.text('Junior College'));
-      await tester.tap(find.text('Junior College'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('FYJC or SYJC'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+      expect(find.text('SVKM ID'), findsOneWidget);
+      expect(find.text('College Section'), findsNothing);
 
-    testWidgets('settings start on the profile\'s section', (tester) async {
-      SharedPreferences.setMockInitialValues({'college_type': 'junior'});
       await open(tester, const AutoRefreshSettingsScreen(), const Size(800, 1200));
-      final pill = find.ancestor(of: find.text('Junior College'), matching: find.byType(Row)).first;
-      expect(find.descendant(of: pill, matching: find.byIcon(Icons.radio_button_checked)),
-          findsOneWidget);
+      expect(find.text('SVKM ID'), findsOneWidget);
+      expect(find.text('College Section'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

@@ -15,7 +15,6 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
 import '../../widgets/callout_box.dart';
-import '../../widgets/college_section_selector.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Setup option: fetch attendance straight from the SVKM portal with the
@@ -39,16 +38,22 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   bool _obscure = true;
   bool _keepSignedIn = true;
 
-  /// Junior college (11th/12th) and degree use different forms on the portal.
-  PortalProgram _program = PortalProgram.degree;
-  bool get _isJunior => _program == PortalProgram.junior;
-
   // The nightly fetch, offered here so it's set up with the login. It needs
   // the saved login, so it only applies while "Keep me signed in" is ticked.
   bool _nightly = true;
-  TimeOfDay _nightlyTime = ScheduledFetchService.defaultTime;
+  // This phone's own random time, until the student picks another.
+  TimeOfDay? _nightlyTime;
+  bool _timePicked = false;
 
   static const Duration _parseTimeout = Duration(seconds: 25);
+
+  @override
+  void initState() {
+    super.initState();
+    ScheduledFetchService.load().then((schedule) {
+      if (mounted) setState(() => _nightlyTime ??= schedule.time);
+    });
+  }
 
   @override
   void dispose() {
@@ -83,14 +88,14 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       final id = _usernameController.text.trim();
       final pass = _passwordController.text;
 
-      // The current semester and its dates come from the portal's own
-      // dropdowns and the semester calendar — nothing for the student to pick.
-      final report = await const PortalScraper()
-          .fetchSemesterReport(id, pass, program: _program);
+      // Degree or junior college, the current semester or term, and its dates
+      // all come from the portal's own dropdowns and the semester calendar —
+      // nothing for the student to pick.
+      final report = await const PortalScraper().fetchSemesterReport(id, pass);
       final data =
           await LocalPdfParser.extractAttendanceFromPdf(report.bytes).timeout(_parseTimeout);
       // The portal named the semester; a header without one still lands right.
-      if (_isJunior) {
+      if (isJuniorTerm(report.semester)) {
         data['collegeType'] = 'junior';
         data['term'] ??= periodName(report.semester);
       } else if (data['semesterNumber'] == null) {
@@ -101,7 +106,6 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       // Remember which semester is current (older ones can be fetched later
       // from their empty dashboard) and, unless the student opted out, keep
       // the login on-device for auto-refresh. Nothing leaves the phone.
-      await const AutoRefreshService().setProgram(_program);
       await const AutoRefreshService().setCurrentSemester(report.semester);
       if (_keepSignedIn) await const PortalCredentialsStore().write(id, pass);
       if (_keepSignedIn && _nightly) await _scheduleNightly();
@@ -112,10 +116,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       // setup wizard for the student to confirm.
       context.go('/setup/basic', extra: data);
     } on PortalException catch (e) {
-      _snack(switch (e.code) {
-        'wrong_program' => '${e.userMessage} Change College Section and try again.',
-        _ => e.userMessage,
-      });
+      _snack(e.userMessage);
     } on TimeoutException {
       _snack('The report took too long to read. Please try again.');
     } catch (_) {
@@ -131,7 +132,9 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   Future<void> _scheduleNightly() async {
     try {
       await NotificationService.requestPermission();
-      await ScheduledFetchService.enable(_nightlyTime);
+      await ScheduledFetchService.enable(
+        _nightlyTime ?? (await ScheduledFetchService.load()).time,
+      );
     } catch (e) {
       debugPrint('[Setup] nightly fetch not scheduled: $e');
     }
@@ -140,9 +143,11 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
   /// reports.
   Future<void> _pickNightlyTime() async {
+    final current = _nightlyTime;
+    if (current == null) return;
     final picked = await showAppTimePicker(
       context: context,
-      initialTime: _nightlyTime,
+      initialTime: current,
       helpText: 'Fetch every night at (6 PM – 7 AM)',
     );
     if (picked == null || !mounted) return;
@@ -151,7 +156,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           'allows attendance downloads then.');
       return;
     }
-    setState(() => _nightlyTime = picked);
+    setState(() {
+      _nightlyTime = picked;
+      _timePicked = true;
+    });
   }
 
   Widget _nightlyOption(ThemeData theme) {
@@ -168,7 +176,8 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Fetch automatically every night'),
           subtitle: const Text(
-            'And send me a notification, even if I forget to open the app.',
+            'And send me a notification, even if I forget to open the app. '
+            'It\'s silent from 10 PM to 7 AM.',
           ),
         ),
         if (_nightly)
@@ -178,11 +187,13 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
             leading: const Icon(Icons.schedule_rounded),
             title: const Text('Time'),
             subtitle: Text(
-              'Between 6:00 PM and 6:59 AM',
+              _timePicked
+                  ? 'Between 6:00 PM and 6:59 AM'
+                  : 'Random for each student. Tap to change.',
               style: theme.textTheme.bodySmall,
             ),
             trailing: Text(
-              _nightlyTime.format(context),
+              _nightlyTime?.format(context) ?? '',
               style: theme.textTheme.titleMedium?.copyWith(
                 color: theme.colorScheme.primary,
                 fontWeight: FontWeight.w600,
@@ -272,12 +283,6 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
                 'SVKM portal. It is never sent to any server.',
           ),
           const SizedBox(height: AppDimens.space24),
-          CollegeSectionSelector(
-            isJunior: _isJunior,
-            onChanged: (junior) => setState(() =>
-                _program = junior ? PortalProgram.junior : PortalProgram.degree),
-          ),
-          const SizedBox(height: AppDimens.space16),
           TextFormField(
             controller: _usernameController,
             decoration: const InputDecoration(
@@ -324,11 +329,9 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           if (_keepSignedIn) _nightlyOption(theme),
           const SizedBox(height: AppDimens.space8),
           Text(
-            _isJunior
-                ? 'AttendEase fetches your current year, FYJC or SYJC, from 1 June '
-                    'to today.'
-                : 'AttendEase fetches your current semester. Older semesters can be '
-                    'fetched later from their dashboard.',
+            'Degree or Junior College, AttendEase works it out from your login and '
+            'fetches your current semester or year. Older ones can be fetched '
+            'later from their dashboard.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppDimens.space16),

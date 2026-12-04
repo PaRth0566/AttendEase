@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -45,16 +46,21 @@ Future<void> nightlyFetchMain() async {
   }
 }
 
-/// The user's nightly fetch setting.
+/// The user's nightly fetch setting. [time] is theirs if they picked one, else
+/// the random one this phone was given (see [ScheduledFetchService.randomTime]).
 class NightlySchedule {
   const NightlySchedule({required this.enabled, required this.time});
   final bool enabled;
   final TimeOfDay time;
 }
 
-/// Fetches attendance from SAP every night at a time the student picks, and
-/// tells them with a notification — so a forgotten fetch doesn't mean waiting
-/// until the portal opens again at 6 PM.
+/// Fetches attendance from SAP every night and tells the student with a
+/// notification — so a forgotten fetch doesn't mean waiting until the portal
+/// opens again at 6 PM.
+///
+/// Each phone gets its own random time, which the student can change. With one
+/// default for everyone, nearly all of them would sign in to the college's
+/// server in the same minute.
 ///
 /// Scheduling is one Android alarm at a time, for the next run, set again
 /// after each run (NightlyFetch.kt). It's exact — on the minute — once the
@@ -72,7 +78,64 @@ class ScheduledFetchService {
   /// the app being opened or the phone rebooting.
   static const String _nextAtKey = 'nightly_fetch_next_at';
 
-  static const TimeOfDay defaultTime = TimeOfDay(hour: 21, minute: 0);
+  /// Set once this phone's time is its own: given at random, or picked by the
+  /// student. Missing on installs from when everyone started at [_oldDefault].
+  static const String _timeSettledKey = 'nightly_fetch_time_settled';
+
+  /// Set when a student was moved off [_oldDefault], until they've been told.
+  static const String _movedKey = 'nightly_fetch_time_moved';
+
+  static const TimeOfDay _oldDefault = TimeOfDay(hour: 21, minute: 0);
+
+  /// How many phones in ten get a time after midnight, when the teachers have
+  /// had the evening to mark lectures. The rest get one from 7 PM.
+  static const int _afterMidnightInTen = 8;
+
+  /// A random time from 7:00 PM to 5:59 AM, mostly after midnight. It stops an
+  /// hour before the portal closes so a failed fetch still has its retries.
+  @visibleForTesting
+  static TimeOfDay randomTime(Random random) {
+    final minute = random.nextInt(10) < _afterMidnightInTen
+        ? random.nextInt(6 * 60)
+        : 19 * 60 + random.nextInt(5 * 60);
+    return TimeOfDay(hour: minute ~/ 60, minute: minute % 60);
+  }
+
+  /// Makes sure a time is saved, and that it isn't the old shared default.
+  ///
+  /// Reads and writes without a gap in between, so two callers at app start
+  /// can't each choose a time.
+  static Future<void> _settleTime(SharedPreferences prefs) async {
+    if (prefs.getBool(_timeSettledKey) ?? false) return;
+    final hour = prefs.getInt(_hourKey);
+    final minute = prefs.getInt(_minuteKey);
+    // Someone who chose 9:00 PM looks the same as someone who left it, so both
+    // move, and [takeMovedTime] tells them.
+    final moved = hour == _oldDefault.hour && minute == _oldDefault.minute;
+    final writes = [prefs.setBool(_timeSettledKey, true)];
+    if (hour == null || minute == null || moved) {
+      final time = randomTime(Random());
+      writes
+        ..add(prefs.setInt(_hourKey, time.hour))
+        ..add(prefs.setInt(_minuteKey, time.minute));
+    }
+    if (moved) {
+      // The alarm already set is for the old time.
+      writes.add(prefs.remove(_nextAtKey));
+      if (prefs.getBool(_enabledKey) ?? false) writes.add(prefs.setBool(_movedKey, true));
+    }
+    await Future.wait(writes);
+  }
+
+  /// The new time, once, for a student whose nightly fetch was moved off the
+  /// old shared 9:00 PM; null when there is nothing to tell.
+  static Future<TimeOfDay?> takeMovedTime() async {
+    final schedule = await load();
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(_movedKey) ?? false)) return null;
+    await prefs.remove(_movedKey);
+    return schedule.enabled ? schedule.time : null;
+  }
 
   /// How long to wait before trying again after the portal couldn't be
   /// reached, while the window is still open.
@@ -101,6 +164,11 @@ class ScheduledFetchService {
     return at;
   }
 
+  /// [nextRun] at a random second of its minute, so students who picked the
+  /// same time still don't all sign in at once.
+  static DateTime _nextAlarm(DateTime now, TimeOfDay time) =>
+      nextRun(now, time).add(Duration(seconds: Random().nextInt(60)));
+
   /// Whether a retry [after] from [now] still lands before the window closes
   /// (with a little room so a late-running job doesn't miss it).
   @visibleForTesting
@@ -112,12 +180,10 @@ class ScheduledFetchService {
   static Future<NightlySchedule> load() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    await _settleTime(prefs);
     return NightlySchedule(
       enabled: prefs.getBool(_enabledKey) ?? false,
-      time: TimeOfDay(
-        hour: prefs.getInt(_hourKey) ?? defaultTime.hour,
-        minute: prefs.getInt(_minuteKey) ?? defaultTime.minute,
-      ),
+      time: TimeOfDay(hour: prefs.getInt(_hourKey)!, minute: prefs.getInt(_minuteKey)!),
     );
   }
 
@@ -131,7 +197,9 @@ class ScheduledFetchService {
     await prefs.setBool(_enabledKey, true);
     await prefs.setInt(_hourKey, time.hour);
     await prefs.setInt(_minuteKey, time.minute);
-    await _schedule(nextRun(DateTime.now(), time));
+    await prefs.setBool(_timeSettledKey, true);
+    await prefs.remove(_movedKey);
+    await _schedule(_nextAlarm(DateTime.now(), time));
   }
 
   static Future<void> disable() async {
@@ -168,7 +236,7 @@ class ScheduledFetchService {
     final now = DateTime.now();
     final saved = prefs.getInt(_nextAtKey);
     final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
-    await _schedule(pending != null && pending.isAfter(now) ? pending : nextRun(now, s.time));
+    await _schedule(pending != null && pending.isAfter(now) ? pending : _nextAlarm(now, s.time));
   }
 
   /// Sets the alarm for [at], replacing whatever was set.
@@ -215,7 +283,7 @@ class ScheduledFetchService {
     await prefs.remove(_failedWindowKey);
 
     await _notify(result);
-    await _schedule(nextRun(at ?? DateTime.now(), s.time));
+    await _schedule(_nextAlarm(at ?? DateTime.now(), s.time));
   }
 
   /// Records a failed try made at [now] and returns how many tonight has had.
