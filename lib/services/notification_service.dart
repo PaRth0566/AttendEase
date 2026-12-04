@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// Local notifications on this device — today only the nightly SAP fetch's
@@ -65,7 +65,14 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  /// Shows (or replaces) the nightly fetch's result. Tapping it opens the app.
+  /// Whether a notification at [now] should arrive without sound or vibration:
+  /// 10 PM to 7 AM. Most nightly fetches run while the student is asleep, and
+  /// the result only has to be there in the morning.
+  @visibleForTesting
+  static bool isQuietHour(DateTime now) => now.hour >= 22 || now.hour < 7;
+
+  /// Shows (or replaces) the nightly fetch's result, silently at night (see
+  /// [isQuietHour]). Tapping it opens the app.
   static Future<void> showFetchResult({required String title, required String body}) async {
     if (kIsWeb) return;
     try {
@@ -80,6 +87,7 @@ class NotificationService {
             _channelName,
             channelDescription: _channelDescription,
             icon: _icon,
+            silent: isQuietHour(DateTime.now()),
             styleInformation: BigTextStyleInformation(body),
           ),
         ),

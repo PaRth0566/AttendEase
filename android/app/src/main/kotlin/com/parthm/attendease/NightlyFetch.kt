@@ -122,7 +122,9 @@ object NightlyScheduler {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
+            // A random second, as Dart does: students who picked the same
+            // minute don't all sign in at once.
+            set(Calendar.SECOND, (0..59).random())
             set(Calendar.MILLISECOND, 0)
         }
         if (at.timeInMillis <= now) at.add(Calendar.DAY_OF_YEAR, 1)

@@ -12,6 +12,7 @@ import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
+import '../../services/scheduled_fetch_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
@@ -159,12 +160,33 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         // First open: the one-time battery pop-up comes before the tour, so
         // the two never sit on top of each other.
         await BatteryPrompt.maybeShow(context);
-        if (mounted && !await AppTour.seen()) _startTour();
+        if (mounted && !await AppTour.seen()) {
+          _startTour();
+        } else {
+          await _tellNightlyTimeMoved();
+        }
       });
       // Opening the app refreshes attendance from SAP when it has gone stale
       // (see AutoRefreshService.refreshIfStale — it decides whether to run).
       unawaited(const AutoRefreshService().refreshIfStale());
     }
+  }
+
+  /// Once, for a student whose nightly fetch was moved off the 9:00 PM everyone
+  /// used to share.
+  Future<void> _tellNightlyTimeMoved() async {
+    final time = await ScheduledFetchService.takeMovedTime();
+    if (time == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(
+          'Your nightly fetch now runs at ${time.format(context)}, so everyone '
+          'doesn\'t load the SVKM portal at once. Change it in Profile → '
+          'Auto-Refresh from SAP.',
+        ),
+      ),
+    );
   }
 
   /// Re-reads every mounted tab's data.

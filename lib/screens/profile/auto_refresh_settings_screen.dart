@@ -3,14 +3,12 @@ import 'package:flutter/material.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
-import '../../services/portal/portal_scraper.dart' show PortalProgram;
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_unrestricted_notice.dart';
-import '../../widgets/college_section_selector.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
@@ -40,11 +38,12 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   bool _disclosed = false; // the user expanded the "what this means" note
   Map<String, dynamic> _status = {'enrolled': false};
 
-  /// Junior college (11th/12th) or degree; starts from the student's profile.
-  PortalProgram _program = PortalProgram.degree;
+  /// Whether the connected login is a junior college one, for the wording.
+  bool _junior = false;
+  // Replaced by the saved schedule before anything shows it.
   NightlySchedule _nightly = const NightlySchedule(
     enabled: false,
-    time: ScheduledFetchService.defaultTime,
+    time: TimeOfDay(hour: 0, minute: 0),
   );
 
   @override
@@ -64,11 +63,11 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     try {
       final status = await _service.status();
       final nightly = await ScheduledFetchService.load();
-      final program = await _service.program();
+      final junior = await _service.isJuniorLogin();
       if (!mounted) return;
       setState(() {
         _status = status;
-        _program = program;
+        _junior = junior;
         _nightly = nightly;
         _loading = false;
       });
@@ -86,12 +85,14 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   /// Turns the nightly fetch on or off. Turning it on asks for notification
   /// permission (Android 13+); it still runs without it, just silently.
   Future<void> _setNightly(bool on) async {
-    final timeLabel = _nightly.time.format(context);
     setState(() => _busy = true);
     try {
       if (on) {
+        final time = (await ScheduledFetchService.load()).time;
+        if (!mounted) return;
+        final timeLabel = time.format(context);
         final allowed = await NotificationService.requestPermission();
-        await ScheduledFetchService.enable(_nightly.time);
+        await ScheduledFetchService.enable(time);
         _showSnackBar(allowed
             ? 'Nightly fetch is on for $timeLabel.'
             : 'Nightly fetch is on, but notifications are off — turn them on in '
@@ -147,7 +148,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           title: const Text('Nightly fetch', style: TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(
             'Fetch automatically every night and get a notification — even if '
-            'you forget to open the app.',
+            'you forget to open the app. It\'s silent from 10 PM to 7 AM.',
             style: theme.textTheme.bodySmall,
           ),
         ),
@@ -186,7 +187,6 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       final warning = await _service.enroll(
         _usernameController.text,
         _passwordController.text,
-        program: _program,
       );
       if (!mounted) return;
       _passwordController.clear();
@@ -489,12 +489,6 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           key: _formKey,
           child: Column(
             children: [
-              CollegeSectionSelector(
-                isJunior: _program == PortalProgram.junior,
-                onChanged: (junior) => setState(() =>
-                    _program = junior ? PortalProgram.junior : PortalProgram.degree),
-              ),
-              const SizedBox(height: AppDimens.space16),
               TextFormField(
                 controller: _usernameController,
                 decoration: const InputDecoration(
@@ -577,7 +571,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             Text(
               paused
                   ? 'Your SAP login is saved. Automatic checks stay paused until you resume.'
-                  : _program == PortalProgram.junior
+                  : _junior
                   ? 'Junior College: fetches your current year, FYJC or SYJC, from '
                       '1 June to today.'
                   : 'Fetches your current semester. Semester dates follow the SVKM '

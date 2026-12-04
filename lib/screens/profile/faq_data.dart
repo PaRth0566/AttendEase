@@ -66,7 +66,7 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''Does it work for 11th and 12th (Junior College)?''',
-      '''Yes. Choose "Junior College" under College Section when you sign in to SAP. AttendEase finds out from the portal whether you are in FYJC or SYJC. If you connected with the wrong choice, disconnect SAP Portal in Profile → Auto-Refresh from SAP and connect again.''',
+      '''Yes. Sign in with your SVKM ID as usual. AttendEase finds out from the portal whether you are in Junior College (FYJC or SYJC) or Degree College, so there is nothing to choose.''',
     ),
     FaqItem(
       '''Can I get my previous semesters' attendance?''',
@@ -74,7 +74,7 @@ const List<FaqSection> faqSections = [
     ),
     FaqItem(
       '''Can it fetch automatically every night?''',
-      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch" and pick a time between 6:00 PM and 6:59 AM. AttendEase fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. It runs right at the time you pick — even if you swiped the app away — and tries again up to twice, 15 minutes apart, if the portal can't be reached. Set the app's battery use to "Unrestricted" (AttendEase asks the first time you open it): without that, Android may run it up to 10 minutes late or stop it.''',
+      '''Yes. In Profile → Auto-Refresh from SAP, turn on "Nightly fetch". AttendEase gives your phone its own time, so that everyone doesn't load the college's server at once, and you can change it to any time between 6:00 PM and 6:59 AM. It fetches your attendance then — even with the app closed — and sends a notification with your latest percentage. The notification is silent from 10 PM to 7 AM. The fetch runs right at its time — even if you swiped the app away — and tries again up to twice, 15 minutes apart, if the portal can't be reached. Set the app's battery use to "Unrestricted" (AttendEase asks the first time you open it): without that, Android may run it up to 10 minutes late or stop it.''',
     ),
     FaqItem(
       '''Does it stay logged in to SAP all the time?''',

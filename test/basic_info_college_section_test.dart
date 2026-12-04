@@ -42,10 +42,10 @@ void main() {
       expect(find.text('H.S.C.- Commerce (MBC)'), findsOneWidget);
       expect(find.text('2026-2027'), findsOneWidget);
 
-      // Verify College Section exists and Junior College is selected
-      expect(find.text('College Section'), findsOneWidget);
-      expect(find.text('Junior College'), findsOneWidget);
-      expect(find.text('Degree College'), findsOneWidget);
+      // The report names the college, so the choice is not offered
+      expect(find.text('College Section'), findsNothing);
+      expect(find.text('Junior College'), findsNothing);
+      expect(find.text('Degree College'), findsNothing);
 
       // Verify Term field exists with FYJC
       expect(find.text('Term'), findsOneWidget);
@@ -78,9 +78,8 @@ void main() {
       expect(find.text('H.S.C.- Commerce (MBC)'), findsOneWidget);
       expect(find.text('2026-2027'), findsOneWidget);
 
-      // Verify College Section exists and Junior College is selected
-      expect(find.text('College Section'), findsOneWidget);
-      expect(find.text('Junior College'), findsOneWidget);
+      // The report names the college, so the choice is not offered
+      expect(find.text('College Section'), findsNothing);
 
       // Verify Term field exists with SYJC
       expect(find.text('Term'), findsOneWidget);
@@ -113,8 +112,8 @@ void main() {
       expect(find.text('PARTH RATHOD'), findsOneWidget);
       expect(find.text('Bachelor of Science (Computer Science)'), findsOneWidget);
 
-      // Verify College Section exists
-      expect(find.text('College Section'), findsOneWidget);
+      // The report names the college, so the choice is not offered
+      expect(find.text('College Section'), findsNothing);
 
       // Verify Semester dropdown exists with Semester 5
       expect(find.text('Semester'), findsOneWidget);
@@ -124,6 +123,32 @@ void main() {
       // Verify dates
       expect(find.text('15 Jun 2026'), findsOneWidget);
       expect(find.text('31 Aug 2026'), findsOneWidget);
+    });
+
+    testWidgets('still asks when the report names neither college', (tester) async {
+      await tester.pumpWidget(
+        createWidget(
+          prefilledData: {
+            'name': 'TEST STUDENT',
+            'course': 'Some Course',
+            'year': '2026-2027',
+            'collegeType': null,
+            'term': null,
+            'semesterNumber': null,
+            'semester': '',
+            'startDate': '2026-08-01',
+            'endDate': '2026-09-01',
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('College Section'), findsOneWidget);
+      await tester.tap(find.text('Junior College'));
+      await tester.pumpAndSettle();
+      expect(find.text('Term'), findsOneWidget);
+      // Choosing does not take the choice away.
+      expect(find.text('College Section'), findsOneWidget);
     });
 
     testWidgets('manual mode defaults to Degree College and switches cleanly to Junior College', (tester) async {

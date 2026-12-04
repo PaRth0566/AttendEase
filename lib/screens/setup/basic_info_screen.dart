@@ -36,6 +36,11 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
   /// so the student can correct it before the import runs.
   bool _periodFromReport = false;
 
+  /// Whether the report itself says which college it is from, so there is
+  /// nothing to ask. Manual setup, editing, and a report that names neither
+  /// still show the choice.
+  bool _sectionFromReport = false;
+
   DateTime? _startDate;
   DateTime? _endDate;
 
@@ -82,6 +87,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     final isJunior = rawCollege == 'junior' || detectedJuniorTerm != null;
 
     if (isJunior) {
+      _sectionFromReport = true;
       _collegeType = 'junior';
       final term = detectedJuniorTerm ??
           (rawTerm != null && (rawTerm == 'SYJC' || rawTerm == 'FYJC') ? rawTerm : null);
@@ -102,6 +108,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
 
       _selectedSemester = (semNum ?? _selectedSemester).clamp(1, _maxSemester);
       _periodFromReport = semNum != null;
+      _sectionFromReport = semNum != null || rawCollege == 'degree';
     }
   }
 
@@ -307,20 +314,20 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                           _inputField(_courseController, 'Course', theme),
                           _inputField(_yearController, 'Year', theme),
 
-                          const SizedBox(height: 16),
-
-                          CollegeSectionSelector(
-                            isJunior: _collegeType == 'junior',
-                            onChanged: (junior) async {
-                              setState(() {
-                                _collegeType = junior ? 'junior' : 'degree';
-                                _periodFromReport = false;
-                              });
-                              await _loadDates();
-                            },
-                          ),
-
-                          const SizedBox(height: 16),
+                          if (!_sectionFromReport) ...[
+                            const SizedBox(height: 16),
+                            CollegeSectionSelector(
+                              isJunior: _collegeType == 'junior',
+                              onChanged: (junior) async {
+                                setState(() {
+                                  _collegeType = junior ? 'junior' : 'degree';
+                                  _periodFromReport = false;
+                                });
+                                await _loadDates();
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                          ],
 
                           if (_collegeType == 'junior')
                             DropdownButtonFormField<String>(
