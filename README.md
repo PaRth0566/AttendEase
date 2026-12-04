@@ -44,8 +44,9 @@
 #### 📥 Getting your data in
 
 - **Local PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
-- **Semester-based SAP fetch on Android** downloads the current semester’s report. Switch semesters under **Profile → Active Semester** to fetch a past report, or choose **Fetch all missing semesters** to retrieve them together.
-- **Optional Android auto-refresh** checks for a newer current-semester report when you open the app. You can also enable a nightly fetch and pause or resume auto-refresh from **Profile → Auto-Refresh from SAP**. Your portal credentials stay in encrypted storage on the phone.
+- **Direct SAP fetch on Android** detects Degree College or Junior College from the periods listed in your SVKM account. It fetches your current Degree semester or your FYJC or SYJC attendance from 1 June to today. To fetch a past report, switch to it under **Profile → Active Semester** or **Active Term**, then use the fetch button on its empty dashboard if SAP still lists the report. Degree students can also fetch multiple missing semesters together.
+- **Optional Android auto-refresh** checks for a newer report for your current period when you open the app. Under **Profile → Auto-Refresh from SAP**, you can pause or resume automatic checks and manage your saved login. If you choose to save your SAP credentials, they stay in encrypted storage on your phone.
+- **Nightly fetch on Android** can run with the app closed. Turn it on under **Profile → Auto-Refresh from SAP** and use the time assigned to your phone or choose a time between 6:00 PM and 6:59 AM. Failed fetches can retry up to twice, 15 minutes apart, while the portal download window is open. Notifications are silent from 10:00 PM to 7:00 AM. Set AttendEase’s Android battery usage to **Unrestricted** so battery saving is less likely to delay or stop the fetch.
 - **Android re-import and manual setup** let you refresh an existing report, or add subjects and a timetable yourself. The app asks before replacing data when a report belongs to a different student or course.
 
 #### 📊 Making sense of it
@@ -54,7 +55,7 @@
 - **Skip and recovery estimates** show how many classes you can miss, how many you need to attend, and which days can be taken off together. See [Attendance Calculation & Skip Logic](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md).
 - **Calendar and subject reports** show lecture-by-lecture history. On Android you can mark attendance, edit records, and export or share PDF reports.
 - **Interactive web landing page** previews the day-off planner, term-end graph, attendance grid, and lecture budget using a sample report.
-- **Web day-off planner and lecture budget** let you try missing specific classes, save the plan to Calendar, and see how many of the next 10 or 20 lectures you need to attend overall and by subject.
+- **Web day-off planner and lecture budget** let you try missing specific classes, save the plan to Calendar, and see how many lectures you need to attend. Choose the next 10 or 20 lectures or enter a custom count. The budget shows an overall minimum and includes subject minimums when subject targets apply.
 - **Web projections and attendance grid** compare term-end scenarios and show how much of each day you attended. Edit the detected timetable or set the term end date to refine the forecast.
 
 #### 🔐 Platform & privacy
@@ -66,7 +67,7 @@
 
 #### 🎨 Look and feel
 
-- **Android** uses liquid glass navigation, swipeable tabs, and expanding page transitions.
+- **Android** uses liquid glass navigation and keeps tabs mounted when you swipe between them. Expanding page transitions keep the scrollable area the same size as the animation settles, and scrolling stops at the edges without bouncing or stretching. You can turn vibrations on or off under **Profile → Haptic Feedback**.
 - **Public website** uses a responsive layout with edge-to-edge bottom navigation on phones and a circular light/dark reveal that takes 450 ms in either direction.
 - **Signed-in web app** uses the app’s original light and dark palettes and a 300 ms crossfade. During browser startup or graphics recovery, AttendEase keeps a loading screen visible while the page reopens.
 
@@ -125,6 +126,8 @@ The local SAP PDF workflow runs without the analysis backend. See the [backend g
 | `cloud_firestore` | Cloud backup and restore |
 | `go_router` | Routing with redirect guards |
 | `liquid_glass_widgets` | Glass nav surfaces (vendored) |
+| `flutter_secure_storage` | On-device storage for saved SAP credentials |
+| `flutter_local_notifications` | Android nightly fetch notifications |
 | `in_app_update` · `in_app_review` | Play in-app updates and rating prompt |
 | `package_info_plus` · `http` | Version display, backend upload |
 | `file_picker` · `url_launcher` | Upload and external links |
@@ -142,9 +145,9 @@ The local SAP PDF workflow runs without the analysis backend. See the [backend g
 AttendEase/
 ├── lib/
 │   ├── screens/     # Feature UI (auth, dashboard, calendar, reports…)
-│   ├── widgets/     # Glass buttons, overlays, nav icons
+│   ├── widgets/     # Shared dashboard actions, battery notices, overlays, nav icons
 │   ├── theme/       # Tokens: colors, dimens, motion
-│   ├── services/    # Auth, sync, PDF import/export, Play update
+│   ├── services/    # Auth, sync, SAP fetch and scheduling, PDF import/export, haptics
 │   ├── database/    # SQLite helper + DAOs
 │   ├── models/      # Subject, TimetableEntry
 │   ├── utils/       # Skip projections, attendance math
@@ -168,7 +171,7 @@ flutter analyze
 flutter test
 ```
 
-The suite covers PDF parsing and semester routing, Degree and Junior College attendance rules, lecture budgets and skip projections, report storage and restore, and responsive web layouts. It also checks the separate website and app palettes, theme switching, and mobile tab navigation.
+The suite covers PDF parsing and report routing, Degree and Junior College attendance rules, SAP college detection, nightly fetch scheduling and retries, lecture budgets, and report storage and restore. It also checks responsive web layouts, theme switching, haptic feedback, tab navigation, and scrolling during Android page transitions.
 
 ---
 
