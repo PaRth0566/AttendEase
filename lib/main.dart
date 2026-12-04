@@ -162,9 +162,25 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
+    if (!kIsWeb && getPlatform(context) == TargetPlatform.android) {
+      return const ClampingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      );
+    }
     return const BouncingScrollPhysics(
       parent: AlwaysScrollableScrollPhysics(),
     );
+  }
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    // Keep the Android viewport stationary when a drag hits either edge.
+    if (!kIsWeb && getPlatform(context) == TargetPlatform.android) return child;
+    return super.buildOverscrollIndicator(context, child, details);
   }
 }
 
