@@ -215,8 +215,7 @@ class ContainerTransformTransition extends StatelessWidget {
   // Called with the raw animation value v (pre-geometry-curve). Corners follow
   // the box's real screen progress, so the rounding melts continuously instead
   // of easing on top of an already-eased position (§2).
-  static double _cornerCollapse(double v) =>
-      Curves.easeInOutCubic.transform(v);
+  static double _cornerCollapse(double v) => Curves.easeInOutCubic.transform(v);
 
   /// The page's opacity as it fades in over the card.
   ///
@@ -255,115 +254,114 @@ class ContainerTransformTransition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    if (media.disableAnimations) return child;
-
-    final Size screen = media.size;
-    final Rect full = Offset.zero & screen;
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     final Color surface = Theme.of(context).scaffoldBackgroundColor;
     final Widget? closedChild = origin.closedChild;
 
-    return AnimatedBuilder(
-      animation: animation,
-      child: child,
-      builder: (context, child) {
-        // Settled: hand the page through untouched so the arrived screen isn't
-        // paying for an extra Stack/Material/clip layer for its whole life.
-        // (The reference keeps a Material here; ours would be redundant — the
-        // open colour is the scaffold background and the open shape is square.)
-        if (animation.isCompleted) return child!;
+    return LayoutBuilder(
+      builder: (context, constraints) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) {
+          // Keep the live page in the same layout throughout the transition
+          // so scrolling always uses the route's full viewport.
+          final Size screen = constraints.biggest;
+          final Rect full = Offset.zero & screen;
+          final bool settled = animation.isCompleted;
 
-        final bool reversing = animation.status == AnimationStatus.reverse;
-        final double v = animation.value.clamp(0.0, 1.0);
-        // `CurvedAnimation(curve: fastOutSlowIn, reverseCurve:
-        // fastOutSlowIn.flipped)`, applied by hand: this builds every frame and
-        // a CurvedAnimation allocated here would never be disposed. (The
-        // reference drops the reverse curve when a transition is interrupted
-        // mid-flight; we don't track that.)
-        final double t = reversing
-            ? 1 - AppMotion.morphContainerCurve.transform(1 - v)
-            : AppMotion.morphContainerCurve.transform(v);
+          final bool reversing = animation.status == AnimationStatus.reverse;
+          final double v = animation.value.clamp(0.0, 1.0);
+          // `CurvedAnimation(curve: fastOutSlowIn, reverseCurve:
+          // fastOutSlowIn.flipped)`, applied by hand: this builds every frame and
+          // a CurvedAnimation allocated here would never be disposed. (The
+          // reference drops the reverse curve when a transition is interrupted
+          // mid-flight; we don't track that.)
+          final double t = reversing
+              ? 1 - AppMotion.morphContainerCurve.transform(1 - v)
+              : AppMotion.morphContainerCurve.transform(v);
 
-        final Rect rect = Rect.lerp(origin.rect, full, t)!;
-        final double radius = lerpDouble(origin.radius, 0, _cornerCollapse(v))!;
-        final double pageOpacity =
-            reversing ? _openOpacityReverse(v) : _openOpacityForward(v);
-        final double scrim = _scrimAlpha(t);
+          final Rect rect = Rect.lerp(origin.rect, full, t)!;
+          final double radius = lerpDouble(
+            origin.radius,
+            0,
+            _cornerCollapse(v),
+          )!;
+          final double pageOpacity = reversing
+              ? _openOpacityReverse(v)
+              : _openOpacityForward(v);
+          final double scrim = _scrimAlpha(t);
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(
-              key: scrimKey,
-              color: scrimColor.withValues(alpha: scrimColor.a * scrim),
-            ),
-            Positioned.fromRect(
-              rect: rect,
-              child: Material(
-                color: surface,
-                // Flat throughout: the reference tweens closedElevation →
-                // openElevation and the budget app passes 0 for both, so a
-                // shadow appearing mid-flight is ours, not the effect's.
-                elevation: 0,
-                borderRadius: BorderRadius.circular(radius),
-                clipBehavior: Clip.antiAlias,
-                animationDuration: Duration.zero,
-                // Taps landing mid-flight would hit whatever happens to be
-                // under the cursor in a page that is still moving.
-                child: IgnorePointer(
-                  child: Stack(
-                    fit: StackFit.passthrough,
-                    children: [
-                      // The tapped card, scaled to the box's current width so
-                      // it grows with it, dissolving as it goes — see
-                      // [_closedOpacity] for why it is not held opaque.
-                      if (closedChild != null)
-                        Opacity(
-                          // Flutter skips the saveLayer at 0 and 1, so this is
-                          // free outside the actual fade.
-                          opacity: _closedOpacity(v),
-                          child: FittedBox(
-                            fit: BoxFit.fitWidth,
-                            alignment: Alignment.topLeft,
-                            child: SizedBox(
-                              width: origin.rect.width,
-                              height: origin.rect.height,
-                              // Rasterised once, then only re-composited as the
-                              // scale changes — without this the card repaints
-                              // every frame of the flight.
-                              child: RepaintBoundary(child: closedChild),
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!settled)
+                ColoredBox(
+                  key: scrimKey,
+                  color: scrimColor.withValues(alpha: scrimColor.a * scrim),
+                ),
+              Positioned.fromRect(
+                rect: rect,
+                child: Material(
+                  color: surface,
+                  // Flat throughout: the reference tweens closedElevation →
+                  // openElevation and the budget app passes 0 for both, so a
+                  // shadow appearing mid-flight is ours, not the effect's.
+                  elevation: 0,
+                  borderRadius: BorderRadius.circular(radius),
+                  clipBehavior: settled ? Clip.none : Clip.antiAlias,
+                  animationDuration: Duration.zero,
+                  // Taps landing mid-flight would hit whatever happens to be
+                  // under the cursor in a page that is still moving.
+                  child: IgnorePointer(
+                    ignoring: !settled,
+                    child: Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        // The tapped card, scaled to the box's current width so
+                        // it grows with it, dissolving as it goes — see
+                        // [_closedOpacity] for why it is not held opaque.
+                        if (!settled && closedChild != null)
+                          Opacity(
+                            // Flutter skips the saveLayer at 0 and 1, so this is
+                            // free outside the actual fade.
+                            opacity: _closedOpacity(v),
+                            child: FittedBox(
+                              fit: BoxFit.fitWidth,
+                              alignment: Alignment.topLeft,
+                              child: SizedBox(
+                                width: origin.rect.width,
+                                height: origin.rect.height,
+                                // Rasterised once, then only re-composited as the
+                                // scale changes — without this the card repaints
+                                // every frame of the flight.
+                                child: RepaintBoundary(child: closedChild),
+                              ),
                             ),
                           ),
-                        ),
-                      // The page laid out at its final size and *scaled* into
-                      // the box, so its content morphs along with the corners.
-                      // Rendering it full-size behind a growing clip instead
-                      // reads as a wipe: nothing about the page moves.
-                      FittedBox(
-                        fit: BoxFit.fitWidth,
-                        alignment: Alignment.topLeft,
-                        child: SizedBox(
-                          width: screen.width,
-                          height: screen.height,
-                          // Flutter skips the saveLayer at 0 and 1, so this
-                          // only costs one during the actual cross-fade.
-                          child: Opacity(
-                            opacity: pageOpacity,
-                            // The single biggest frame-time win here: a whole
-                            // screen's worth of widgets being re-rasterised on
-                            // every frame is what a scaled page otherwise costs.
-                            child: RepaintBoundary(child: child),
+                        // The page laid out at its final size and *scaled* into
+                        // the box, so its content morphs along with the corners.
+                        // Rendering it full-size behind a growing clip instead
+                        // reads as a wipe: nothing about the page moves.
+                        FittedBox(
+                          fit: BoxFit.fitWidth,
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                            width: screen.width,
+                            height: screen.height,
+                            // Flutter skips the saveLayer at 0 and 1, so this
+                            // only costs one during the actual cross-fade.
+                            child: Opacity(opacity: pageOpacity, child: child),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-        );
-      },
+            ],
+          );
+        },
+      ),
     );
   }
 }

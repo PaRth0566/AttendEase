@@ -1,3 +1,4 @@
+import 'package:attend_ease/main.dart';
 import 'package:attend_ease/theme/app_page_transition.dart';
 import 'package:attend_ease/theme/container_transform.dart';
 import 'package:flutter/material.dart';
@@ -226,6 +227,66 @@ void main() {
     // untouched; without a stable key that discards the page's state and runs
     // initState a second time.
     expect(_CountingDestination.mounts, 1);
+  });
+
+  testWidgets('scrolling uses the route viewport throughout the transition',
+      (tester) async {
+    final controller = AnimationController(
+      vsync: tester,
+      duration: const Duration(milliseconds: 300),
+    );
+    addTearDown(controller.dispose);
+    const viewport = Size(360, 480);
+    final viewportKey = GlobalKey();
+
+    await tester.pumpWidget(MaterialApp(
+      scrollBehavior: AppScrollBehavior(),
+      theme: ThemeData(platform: TargetPlatform.android),
+      home: Center(
+        child: SizedBox.fromSize(
+          size: viewport,
+          child: ContainerTransformTransition(
+            animation: controller,
+            origin: const ContainerTransformRect(
+              Rect.fromLTWH(40, 80, 200, 50),
+              12,
+            ),
+            child: ListView(
+              key: viewportKey,
+              children: const [
+                SizedBox(height: 750),
+                Text('Last item'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+    controller.forward();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getSize(find.byKey(viewportKey)), viewport);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(viewportKey)), viewport);
+
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+    final pull =
+        await tester.startGesture(tester.getCenter(find.byKey(viewportKey)));
+    await pull.moveBy(const Offset(0, 180));
+    await tester.pump();
+    expect(scrollable.position.pixels, 0);
+    expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+    await pull.up();
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byKey(viewportKey), const Offset(0, -430));
+    await tester.pumpAndSettle();
+    final lastItem = find.text('Last item').hitTestable();
+    expect(lastItem, findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(viewportKey)).contains(tester.getCenter(lastItem)),
+      isTrue,
+    );
   });
 
   testWidgets('falls back to the shared fade + slide with no recorded anchor',
