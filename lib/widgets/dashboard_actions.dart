@@ -1,14 +1,275 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_refresh_bus.dart';
 import '../services/attendance_report_sync_service.dart';
+import '../services/auto_refresh_service.dart';
 import '../services/haptics.dart';
 import '../services/review_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
-import 'report_replace_dialog.dart';
 import 'app_tooltip.dart';
+import 'report_replace_dialog.dart';
+
+/// A circular "fetch attendance from SAP" button for the dashboard AppBar.
+///
+/// Runs the on-device portal fetch ([AutoRefreshService.manualFetch]) — which
+/// enforces the portal's 6 PM–7 AM download window and a cooldown between
+/// fetches — then reports the outcome in a snackbar. Three states, like its
+/// sibling `SyncReportButton`: a cloud icon at rest, a progress ring while
+/// fetching, and a tick briefly after a successful import.
+class AutoFetchButton extends StatefulWidget {
+  const AutoFetchButton({super.key});
+
+  @override
+  State<AutoFetchButton> createState() => _AutoFetchButtonState();
+}
+
+class _AutoFetchButtonState extends State<AutoFetchButton> {
+  bool _fetching = false;
+  bool _justFinished = false;
+  bool _busy = false;
+
+  static const Duration _minSpinner = Duration(milliseconds: 900);
+  static const Duration _doneLinger = Duration(milliseconds: 1600);
+
+  Future<void> _fetch() async {
+    if (_busy) return;
+    _busy = true;
+    final startedAt = DateTime.now();
+    setState(() {
+      _fetching = true;
+      _justFinished = false;
+    });
+
+    FetchResult result;
+    try {
+      result = await const AutoRefreshService().manualFetch();
+    } catch (_) {
+      result = const FetchResult(
+        FetchOutcome.failed,
+        'Something went wrong. Please try again.',
+      );
+    }
+
+    // Keep the ring up long enough to read as work, not a flicker.
+    final remaining = _minSpinner - DateTime.now().difference(startedAt);
+    if (remaining > Duration.zero) await Future<void>.delayed(remaining);
+    if (!mounted) {
+      _busy = false;
+      return;
+    }
+
+    setState(() {
+      _fetching = false;
+      _justFinished = result.isSuccess;
+    });
+    _showMessage(result);
+
+    if (result.isSuccess) {
+      await Future<void>.delayed(_doneLinger);
+      if (mounted) setState(() => _justFinished = false);
+    }
+    _busy = false;
+  }
+
+  void _showMessage(FetchResult result) {
+    final c = context.appColors;
+    final IconData icon;
+    final Color color;
+    if (result.isSuccess) {
+      Haptics.success();
+      icon = Icons.check_circle_outline_rounded;
+      color = c.success;
+    } else if (result.isError) {
+      Haptics.error();
+      icon = Icons.error_outline_rounded;
+      color = c.danger;
+    } else {
+      icon = Icons.info_outline_rounded;
+      color = c.warning;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: AppDimens.space12),
+              Expanded(child: Text(result.message)),
+            ],
+          ),
+          duration: Duration(seconds: result.isSuccess ? 3 : 5),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _DashboardActionButton(
+      label: _fetching
+          ? 'Fetching attendance from SAP'
+          : 'Fetch attendance from SAP',
+      tooltip: _fetching ? 'Fetching…' : 'Fetch from SAP',
+      onTap: _busy ? null : _fetch,
+      child: AnimatedSwitcher(
+        duration: AppMotion.duration(context, AppMotion.fast),
+        child: _icon(_actionIconColor(context), context.appColors.success),
+      ),
+    );
+  }
+
+  Widget _icon(Color content, Color success) {
+    if (_fetching) {
+      return SizedBox.square(
+        key: const ValueKey('fetching'),
+        dimension: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: content.withValues(alpha: 0.75),
+        ),
+      );
+    }
+    if (_justFinished) {
+      return Icon(
+        Icons.check_rounded,
+        key: const ValueKey('done'),
+        size: 20,
+        color: success,
+      );
+    }
+    return Icon(
+      Icons.cloud_sync_rounded,
+      key: const ValueKey('idle'),
+      size: 20,
+      color: content.withValues(alpha: 0.85),
+    );
+  }
+}
+
+/// Wraps [AutoFetchButton] with modest spacing for its spot in the AppBar
+/// (it sits left of the SAP-portal and sync buttons, so it needs no screen-edge
+/// inset of its own).
+class AutoFetchAction extends StatelessWidget {
+  const AutoFetchAction({super.key});
+
+  /// The space around the button. Public so the feature tour can trim it and
+  /// ring the circle itself.
+  static const EdgeInsets padding = EdgeInsets.symmetric(
+    vertical: AppDimens.space8,
+    horizontal: AppDimens.space4,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(padding: padding, child: AutoFetchButton());
+  }
+}
+
+/// A circular "open the SAP portal" button for a screen's AppBar.
+///
+/// The report this app imports comes from SVKM's SAP portal, so the trip to
+/// fetch a fresh one starts there. It sits immediately left of
+/// [SyncReportButton] in the dashboard's AppBar, in that order because that is
+/// the order of the task: download the report from SAP, then sync it here.
+///
+/// Deliberately the same 40px chip, grey surface and tinted glyph as its
+/// neighbour rather than a variation on it — the two are one pair of controls,
+/// and any difference in size or weight would read as one being more important
+/// than the other.
+///
+/// The artwork is a transparent-background PNG tinted to the theme's content
+/// colour, so it reads white on the dark theme and dark on the light one with
+/// nothing of its own drawn behind it.
+class SapPortalButton extends StatelessWidget {
+  const SapPortalButton({super.key});
+
+  /// The SVKM SAP portal. The same address the Sync New Report screen and the
+  /// setup upload screen open.
+  static final Uri portalUrl = Uri.parse(
+    'https://sdc-sppap1.svkm.ac.in:50001/irj/portal',
+  );
+
+  /// Hands the portal to the browser rather than an in-app view: the login is
+  /// the university's own, and a session started in the user's real browser is
+  /// the one that already holds their credentials.
+  Future<void> _open(BuildContext context) async {
+    bool launched = false;
+    try {
+      launched = await launchUrl(
+        portalUrl,
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      // A platform channel failure (no browser installed, a blocked intent)
+      // throws rather than returning false. Both mean the same thing to the
+      // user, so both land on the same message below.
+      launched = false;
+    }
+    if (launched || !context.mounted) return;
+
+    // Keep the status colour on the icon; the snackbar surface follows the
+    // active light/dark theme.
+    final c = context.appColors;
+    Haptics.error();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.error_outline_rounded, size: 20, color: c.danger),
+              const SizedBox(width: AppDimens.space12),
+              const Expanded(child: Text('Could not launch SAP Portal.')),
+            ],
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _DashboardActionButton(
+      label: 'Open SAP Portal',
+      tooltip: 'SAP Portal',
+      onTap: () => _open(context),
+      child: Image.asset(
+        'assets/icon/sap_icon.png',
+        // The wide SAP logo needs more room than the square upload icon.
+        width: 24,
+        height: 24,
+        color: _actionIconColor(context).withValues(alpha: 0.85),
+        colorBlendMode: BlendMode.srcIn,
+        filterQuality: FilterQuality.medium,
+      ),
+    );
+  }
+}
+
+/// Wraps [SapPortalButton] with the inset that spaces it from the sync button.
+///
+/// Only a leading gap: the trailing one comes from `SyncReportAction`'s own
+/// left padding, so the pair keeps a single 8px gap between them instead of
+/// stacking two.
+class SapPortalAction extends StatelessWidget {
+  const SapPortalAction({super.key});
+
+  /// The space around the button. Public so the feature tour can trim it and
+  /// ring the circle itself.
+  static const EdgeInsets padding = EdgeInsets.only(
+    left: AppDimens.space8,
+    top: AppDimens.space8,
+    bottom: AppDimens.space8,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(padding: padding, child: SapPortalButton());
+  }
+}
 
 /// A circular "sync a new attendance report" button for a screen's AppBar.
 ///
@@ -38,11 +299,6 @@ class SyncReportButton extends StatefulWidget {
   /// refreshed through [AppRefreshBus] regardless — this is for anything the
   /// hosting screen wants to do on top.
   final VoidCallback? onSynced;
-
-  /// Outer diameter. Large enough to read as a button and to clear the 44px
-  /// minimum touch target once the AppBar's own padding is counted, without
-  /// competing with the screen title.
-  static const double _size = 40;
 
   @override
   State<SyncReportButton> createState() => _SyncReportButtonState();
@@ -192,41 +448,15 @@ class _SyncReportButtonState extends State<SyncReportButton> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final c = context.appColors;
-    final Color content =
-        theme.textTheme.bodyLarge?.color ?? theme.colorScheme.onSurface;
-
-    final String label = _syncing
-        ? 'Syncing attendance report'
-        : 'Sync new attendance report';
-
-    return Semantics(
-      button: true,
-      label: label,
-      child: AppTooltip(
-        message: _syncing ? 'Syncing…' : 'Sync new report',
-        child: SizedBox.square(
-          dimension: SyncReportButton._size,
-          child: Material(
-            // The grey card surface throughout, syncing or not. The resting icon
-            // is a transparent-background glyph tinted to the theme, so it sits
-            // directly on this chip with nothing of its own behind it.
-            color: c.subtleSurface,
-            shape: CircleBorder(side: BorderSide(color: c.cardBorder)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: _busy ? null : _sync,
-              customBorder: const CircleBorder(),
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: AppMotion.duration(context, AppMotion.fast),
-                  child: _icon(content, c.success),
-                ),
-              ),
-            ),
-          ),
-        ),
+    return _DashboardActionButton(
+      label: _syncing
+          ? 'Syncing attendance report'
+          : 'Sync new attendance report',
+      tooltip: _syncing ? 'Syncing…' : 'Sync new report',
+      onTap: _busy ? null : _sync,
+      child: AnimatedSwitcher(
+        duration: AppMotion.duration(context, AppMotion.fast),
+        child: _icon(_actionIconColor(context), context.appColors.success),
       ),
     );
   }
@@ -307,6 +537,51 @@ class SyncReportAction extends StatelessWidget {
     return Padding(
       padding: paddingOf(context),
       child: SyncReportButton(onSynced: onSynced),
+    );
+  }
+}
+
+Color _actionIconColor(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.textTheme.bodyLarge?.color ?? theme.colorScheme.onSurface;
+}
+
+/// Shared appearance and interaction for the dashboard's circular actions.
+class _DashboardActionButton extends StatelessWidget {
+  const _DashboardActionButton({
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String label;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    return Semantics(
+      button: true,
+      label: label,
+      child: AppTooltip(
+        message: tooltip,
+        child: SizedBox.square(
+          dimension: 40,
+          child: Material(
+            color: colors.subtleSurface,
+            shape: CircleBorder(side: BorderSide(color: colors.cardBorder)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Center(child: child),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

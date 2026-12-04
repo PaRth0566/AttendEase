@@ -8,7 +8,7 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
-import '../../widgets/battery_unrestricted_notice.dart';
+import '../../widgets/battery_notices.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.

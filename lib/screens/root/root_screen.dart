@@ -19,7 +19,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
-import '../../widgets/battery_prompt.dart';
+import '../../widgets/battery_notices.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';

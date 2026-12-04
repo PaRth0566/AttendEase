@@ -24,13 +24,11 @@ import '../../theme/container_transform.dart';
 import '../../utils/calculation_utils.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tour.dart';
-import '../../widgets/auto_fetch_button.dart';
 import '../../widgets/beak_bubble.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/dashboard_actions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
-import '../../widgets/sap_portal_button.dart';
-import '../../widgets/sync_report_button.dart';
 import '../web/web_account_navigation.dart';
 
 /// Whether the dashboard's progress sweeps — the overall ring and every subject
