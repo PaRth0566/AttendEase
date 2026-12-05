@@ -143,6 +143,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
   /// alignment, jelly transform and expansion still follow `thickness`.
   final bool staticPill;
 
+  /// Keeps the tinted base visible and aligned with the moving lens.
+  final bool retainTint;
+
   const AnimatedGlassIndicator({
     super.key,
     required this.velocity,
@@ -168,6 +171,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
     this.innerBlur = 0.0,
     this.stretchAlongMotion = false, // AttendEase patch
     this.staticPill = false, // AttendEase patch
+    this.retainTint = false,
   });
 
   /// The iOS 26-calibrated default glass settings for all indicator pills.
@@ -305,8 +309,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
     //
     // AttendEase patch: [staticPill] holds it at full opacity instead, so the
     // chip never hands over to the glass pass. See the field's doc comment.
-    final backgroundOpacity =
-        staticPill ? 1.0 : (1.0 - (thickness / 0.15)).clamp(0.0, 1.0);
+    final backgroundOpacity = staticPill || retainTint
+        ? 1.0
+        : (1.0 - (thickness / 0.15)).clamp(0.0, 1.0);
     final backgroundIndicator = Builder(
       builder: (context) {
         // HIDE during capture so GlassEffect doesn't bake the pill into its snapshot
@@ -367,6 +372,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
 
     final bool isStdPath =
         quality == GlassQuality.standard || quality == GlassQuality.minimal;
+    final transformTint = isStdPath || retainTint;
 
     final glassWidget = GlassEffect(
       shape: shape,
@@ -400,7 +406,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
     final glassChild = Stack(
       clipBehavior: Clip.none,
       children: [
-        if (paintBackground && isStdPath && backgroundOpacity > 0)
+        if (paintBackground && transformTint && backgroundOpacity > 0)
           backgroundIndicator,
         if (paintGlass && glassFade > 0.05) interactiveIndicator,
       ],
@@ -429,7 +435,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
             ),
           ),
         // Premium: background painted statically (no Transform), fading out
-        if (paintBackground && !isStdPath && backgroundOpacity > 0)
+        if (paintBackground && !transformTint && backgroundOpacity > 0)
           Positioned.fromRelativeRect(
             rect: rect!,
             child: backgroundIndicator,

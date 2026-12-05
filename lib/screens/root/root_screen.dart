@@ -734,53 +734,17 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                 iconSize: GlassNavTheme.iconSize,
                 iconLabelSpacing: 3,
 
-                // ── The pill: the demo's look, this app's motion ──────────
-                //
-                // Look is upstream's. `indicatorSettings` is gone — that was the
-                // blur-0 / index-1.0 material that made the pill a flat tinted
-                // chip instead of a glass lens — so the pill takes the package's
-                // own material, tinted and masked exactly as the demo does it.
-                // `indicatorBorderRadius` and `indicatorExpansion` are unset for
-                // the same reason: the demo sets neither, and both were hand-fitted
-                // off [GlassNavTheme.barRadius].
-                // Neutral frosted chip rather than a blue tint; the selected
-                // icon/label colours below are untouched.
-                //
-                // The tint has to invert with the theme, because the pill is a step
-                // in brightness away from the bar and the bar's glass sits at
-                // opposite ends in the two themes. White at 0.12 is a visible lift
-                // on dark glass; light mode steps *up* toward a blue-tinted fill
-                // instead of down toward black.
-                //
-                // Light mode used to darken here — `Color(0xFF1F2126)` at low alpha
-                // — on the theory that a light bar needs a dark pill to be found.
-                // On Impeller that composites through the glass to a faint grey; on
-                // web, where the glass shader is dropped, the same near-black tint
-                // painted straight through as an opaque black slab over the icon and
-                // label, animating from black→grey→light as its alpha rose across a
-                // trip. A constant, opaque, blue-tinted fill resolved from the brand
-                // (`#DBEAFE`, primary at ~12% over white) can never resolve dark, and
-                // does not animate its alpha. The selected icon/label below stay the
-                // brand blue and read cleanly on it (≈4.7:1 and up).
+                // Native light glass keeps a translucent tint under its lens
+                // so the selected tab stays visible throughout the slide.
                 indicatorColor: brightness == Brightness.dark
                     ? Colors.white.withValues(alpha: 0.12)
-                    : GlassNavTheme.lightIndicatorFill,
-
-                // The *travelling* pill, light mode only.
-                //
-                // `indicatorColor` above is only the resting chip. The moment the
-                // pill starts moving it cross-fades to the package's glass lens,
-                // whose default material is a near-transparent white — a lift, on a
-                // bar that is already the brightest thing on a light screen. That
-                // is the pill going faint mid-trip: not the chip's colour, the
-                // lens's. Light mode swaps in a flat chip that matches the resting
-                // one, so the cross-fade has nothing to give away.
-                //
-                // Dark mode passes null and keeps the package lens untouched — the
-                // default lift works there precisely because the bar is dark.
+                    : opaqueWebBar
+                    ? GlassNavTheme.lightIndicatorFill
+                    : GlassNavTheme.selectionTint(brightness),
                 indicatorSettings: brightness == Brightness.dark
                     ? null
                     : GlassNavTheme.travellingPill(brightness),
+                retainIndicatorTint: !kIsWeb && brightness == Brightness.light,
                 // High-quality masking is the pill's most expensive frame by far:
                 // it clips two full-bar-width icon layers through
                 // `Clip.antiAliasWithSaveLayer` and rebuilds two jelly clip paths

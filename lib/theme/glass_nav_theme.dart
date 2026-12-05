@@ -217,67 +217,17 @@ class GlassNavTheme {
     );
   }
 
-  /// The opaque, blue-tinted fill the resting selection pill wears in the
-  /// **light theme**.
-  ///
-  /// `#DBEAFE` is Tailwind's `blue-100` — the brand's own hue at a very light
-  /// tint. It is deliberately opaque and constant: the earlier light-mode pill
-  /// was `Color(0xFF1F2126)` at a low alpha, which composited through the glass
-  /// shader to a faint grey on Impeller but, on web where that shader is
-  /// dropped, painted straight through as a near-black slab whose alpha
-  /// animated black→grey→light across a tab change. Nothing here resolves from
-  /// the `on*` family and nothing animates its alpha, so it can never come out
-  /// dark. The selected icon ([selectedIcon]) and label ([selectedLabel]) read
-  /// cleanly on it — brand blue `#2563EB` measures ~4.7:1 against this fill.
-  ///
-  /// Light-theme-only by construction: dark mode keeps its white lift.
+  /// Opaque selection fill for the light web bar's shader-free fallback.
   static const Color lightIndicatorFill = Color(0xFFDBEAFE);
 
-  /// The material the pill wears **while it travels**, for light mode.
-  ///
-  /// The material the pill wears **while it travels**, for light mode.
-  ///
-  /// The package's default indicator material is a near-transparent white lift,
-  /// invisible over light glass, so on a light bar the pill vanished for the
-  /// length of every trip and reappeared on arrival. This changes the tint and
-  /// *only* the tint.
-  ///
-  /// That is what the single field buys. `AnimatedGlassIndicator` merges these
-  /// settings over its own `baseIndicatorSettings` and treats any field left at
-  /// the `LiquidGlassSettings()` constructor default as "not overridden", so
-  /// everything the rim is made of — `lightIntensity`, `lightAngle`,
-  /// `refractiveIndex`, `chromaticAberration`, thickness — comes through from
-  /// the base untouched, which is the same base dark mode gets by passing null.
-  /// The two themes' pills therefore have an identical edge by construction
-  /// rather than by two sets of numbers that have to be kept in sync. An
-  /// earlier version spelled out a flat chip here (index 1.0, lightIntensity
-  /// 0.6) and lost the rim highlight and the iridescent fringe with it.
-  ///
-  /// The tint goes in at full alpha deliberately. Here alpha is the shader's
-  /// mix factor, not opacity, and the travelling body's opacity is pinned at
-  /// 0.70 by the package regardless — so handing it the resting chip's own 0.10
-  /// would read as "barely tint this" and the pill would cross as an outline.
-  ///
-  /// Dark mode deliberately has no equivalent: the package lens already lifts
-  /// off dark glass correctly, so [GlassTabBar.indicatorSettings] is left null
-  /// there rather than given a value that happens to match.
+  /// A lightly tinted lens for light mode, over the persistent selection tint.
   static LiquidGlassSettings travellingPill(Brightness brightness) {
     assert(brightness == Brightness.light,
-        'Dark mode keeps the package indicator material; pass null instead.');
-    // `thickness` is the width of the rim band: the base's 20 is the whole
-    // reason the edge reads as a fat bevel. 3 keeps the same highlight and
-    // fringe, drawn as a hairline. It is the one field deliberately *not* inherited
-    // from the base — a dark bar can carry a wide bevel, a white one shows
-    // every pixel of it.
-    //
-    // The tint is [lightIndicatorFill] — the same light blue the resting chip
-    // wears — so the cross-fade from resting chip to travelling lens has
-    // nothing to give away. It used to be `Color(0xFF1F2126)` (near-black),
-    // which on web (no glass shader) meant the pill turned into a dark slab the
-    // instant it started moving.
+        'Dark mode uses the standard glass indicator.');
     return const LiquidGlassSettings(
-      glassColor: lightIndicatorFill,
-      thickness: 3,
+      glassColor: Color(0x24BFD7FF),
+      thickness: 4,
+      lightIntensity: 0.7,
     );
   }
 

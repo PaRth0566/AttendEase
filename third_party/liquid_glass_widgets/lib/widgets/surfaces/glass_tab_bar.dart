@@ -185,6 +185,7 @@ class GlassTabBar extends StatefulWidget {
     double pressScale = 1.04,
     bool platformViewBackdrop = false,
     bool staticIndicator = false, // AttendEase patch
+    bool retainIndicatorTint = false,
     bool adaptiveBrightness = false,
     ValueChanged<Brightness>? onBrightnessChanged,
     ValueListenable<Brightness>? brightnessOverride,
@@ -237,6 +238,7 @@ class GlassTabBar extends StatefulWidget {
           pressScale: pressScale,
           platformViewBackdrop: platformViewBackdrop,
           staticIndicator: staticIndicator, // AttendEase patch
+          retainIndicatorTint: retainIndicatorTint,
           adaptiveBrightness: adaptiveBrightness,
           onBrightnessChanged: onBrightnessChanged,
           brightnessOverride: brightnessOverride,
@@ -428,6 +430,7 @@ class GlassTabBar extends StatefulWidget {
       this.interactionGlowRadius = 1.5,
       this.platformViewBackdrop = false,
       this.staticIndicator = false, // AttendEase patch
+      this.retainIndicatorTint = false,
       this.adaptiveBrightness = false,
       this.onBrightnessChanged,
       this.brightnessOverride,
@@ -634,6 +637,9 @@ class GlassTabBar extends StatefulWidget {
   /// slide, which leaves the spring at rest, keeps the correct chip.
   final bool staticIndicator;
 
+  /// Keeps the translucent selection tint under the glass during travel.
+  final bool retainIndicatorTint;
+
   /// Adapts brightness to content scrolling underneath. Defaults to false.
   final bool adaptiveBrightness;
 
@@ -759,6 +765,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       pressScale: widget.pressScale,
       platformViewBackdrop: widget.platformViewBackdrop,
       staticIndicator: widget.staticIndicator, // AttendEase patch
+      retainIndicatorTint: widget.retainIndicatorTint,
       adaptiveBrightness: widget.adaptiveBrightness,
       onBrightnessChanged: widget.onBrightnessChanged,
       brightnessOverride: widget.brightnessOverride,
