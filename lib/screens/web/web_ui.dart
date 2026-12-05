@@ -263,75 +263,33 @@ class WebChoiceChip extends StatelessWidget {
     super.key,
     required this.label,
     required this.selected,
-    required ValueChanged<bool> this.onSelected,
-  }) : icon = null,
-       onPressed = null;
-
-  const WebChoiceChip.action({
-    super.key,
-    required this.label,
-    required IconData this.icon,
-    required VoidCallback this.onPressed,
-  }) : selected = false,
-       onSelected = null;
+    required this.onSelected,
+  });
 
   final String label;
   final bool selected;
-  final ValueChanged<bool>? onSelected;
-  final IconData? icon;
-  final VoidCallback? onPressed;
+  final ValueChanged<bool> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    const labelPadding = EdgeInsets.symmetric(horizontal: 2);
-    const padding = EdgeInsets.symmetric(horizontal: 5, vertical: 8);
-    final title = Text(label, textAlign: TextAlign.center);
-    final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 28),
-      child: Align(
-        heightFactor: 1,
-        child: icon == null
-            ? title
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 4,
-                children: [
-                  Icon(icon, size: 14, color: p.accent),
-                  Flexible(child: title),
-                ],
-              ),
-      ),
-    );
-    final style = sans(
-      13,
-      selected || onPressed != null ? p.accent : p.ink,
-      weight: FontWeight.w600,
-    );
-    if (onPressed != null) {
-      return CustomPaint(
-        foregroundPainter: WebDashedBorder(color: p.accent, radius: 8),
-        child: ActionChip(
-          label: content,
-          labelStyle: style,
-          labelPadding: labelPadding,
-          padding: padding,
-          visualDensity: VisualDensity.standard,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          backgroundColor: p.sunken,
-          side: const BorderSide(color: Colors.transparent),
-          onPressed: onPressed,
-        ),
-      );
-    }
     return ChoiceChip(
-      label: content,
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Align(
+          heightFactor: 1,
+          child: Text(label, textAlign: TextAlign.center),
+        ),
+      ),
       selected: selected,
       showCheckmark: false,
-      labelStyle: style,
-      labelPadding: labelPadding,
-      padding: padding,
+      labelStyle: sans(
+        13,
+        selected ? p.accent : p.ink,
+        weight: FontWeight.w600,
+      ),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       backgroundColor: p.raised,
