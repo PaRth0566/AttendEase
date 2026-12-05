@@ -61,7 +61,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   @override
   bool get wantKeepAlive => true;
 
-  final AttendanceDao _attendanceDao = AttendanceDao();
+  late final AttendanceDao _attendanceDao = AttendanceDao(
+    onChanged: _notifyOtherTabs,
+  );
   final SubjectDao _subjectDao = SubjectDao();
   final TimetableDao _timetableDao = TimetableDao();
 
@@ -396,6 +398,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     String status, {
     String source = 'manual',
     String? originalStatus,
+    String? lectureTime,
   }) async {
     await _attendanceDao.upsertAttendance(
       timetableId: timetableEntryId,
@@ -403,8 +406,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       status: status,
       source: source,
       originalStatus: originalStatus,
+      lectureTime: lectureTime,
     );
-    await _fetchMonthData(_focusedDay);
+    if (mounted) await _fetchMonthData(_focusedDay);
     CloudSyncService().backupDataToCloud();
   }
 
@@ -526,20 +530,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     final DateTime? selected = _selectedDay;
     if (selected != null) await _loadForDate(selected);
     CloudSyncService().backupDataToCloud();
-    if (!mounted) return;
-    _notifyOtherTabs();
   }
 
   /// Tells the rest of the app to re-read the database after a write here.
   ///
-  /// A whole day changing at once moves the dashboard's percentages, the report's
-  /// totals and the subject timelines, and [AppRefreshBus] is how a write in one
-  /// tab reaches the others without waiting for the user to walk over.
-  ///
-  /// The bus fans out to every mounted tab, this one included — and this screen
-  /// has already refreshed itself by the time it fires. `refreshAll` notifies
-  /// synchronously, so setting the flag around the call is enough to skip that
-  /// redundant second read (and the spinner flash it would bring).
+  /// Publish as soon as the write commits. The calendar refreshes its own data
+  /// on the write path, so skip its synchronous callback from the shared bus.
   void _notifyOtherTabs() {
     _ignoreBusReload = true;
     AppRefreshBus.instance.refreshAll();
@@ -899,6 +895,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     required String statusLabel,
     required String source,
     required String? originalStatus,
+    required String? lectureTime,
     required String subjectName,
   }) async {
     await _attendanceDao.deleteAttendanceById(recordId);
@@ -910,6 +907,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       statusLabel: statusLabel,
       source: source,
       originalStatus: originalStatus,
+      lectureTime: lectureTime,
       subjectName: subjectName,
     );
 
@@ -1022,6 +1020,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       deleted.status,
       source: deleted.source,
       originalStatus: deleted.originalStatus,
+      lectureTime: deleted.lectureTime,
     );
     if (!mounted) return;
     await _loadForDate(_selectedDay);
@@ -2306,6 +2305,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                               'manual',
                                                           originalStatus:
                                                               originalStatus,
+                                                          lectureTime:
+                                                              record['lecture_time']
+                                                                  as String?,
                                                           subjectName:
                                                               subjectName,
                                                         );
@@ -2466,6 +2468,7 @@ class _DeletedRecord {
     required this.statusLabel,
     required this.source,
     required this.originalStatus,
+    required this.lectureTime,
     required this.subjectName,
   });
 
@@ -2483,6 +2486,7 @@ class _DeletedRecord {
 
   /// The PDF baseline. Unrecoverable once the row is deleted.
   final String? originalStatus;
+  final String? lectureTime;
   final String subjectName;
 }
 

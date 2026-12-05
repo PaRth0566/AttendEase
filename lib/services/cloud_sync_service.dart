@@ -86,7 +86,18 @@ class CloudSyncService {
       // Grab SQLite Data
       final subjects = await db.query('subjects');
       final timetable = await db.query('timetable');
-      final attendanceRecords = await db.query('attendance_records');
+      final attendanceRecords = (await db.query('attendance_records'))
+          .map(Map<String, Object?>.of)
+          .toList();
+      // Older app versions restore attendance rows directly into SQLite.
+      // Keep timing data beside those rows so those clients can read backups.
+      final lectureTimes = <String, String>{};
+      for (final row in attendanceRecords) {
+        final time = row.remove('lecture_time');
+        if (time is String && time.isNotEmpty) {
+          lectureTimes[row['id'].toString()] = time;
+        }
+      }
       final importedReportDates = await db.query('imported_report_dates');
 
       debugPrint(
@@ -115,6 +126,7 @@ class CloudSyncService {
         'subjects': subjects,
         'timetable': timetable,
         'attendance_records': attendanceRecords,
+        if (lectureTimes.isNotEmpty) 'lecture_times': lectureTimes,
         'imported_report_dates': importedReportDates,
         'last_backed_up': Timestamp.fromDate(syncTime),
         'app_version': appVersion, // Track version for migration safety
@@ -262,6 +274,7 @@ class CloudSyncService {
       final List<dynamic> subjects = data['subjects'] ?? [];
       final List<dynamic> timetable = data['timetable'] ?? [];
       final List<dynamic> attendanceRecords = data['attendance_records'] ?? [];
+      final lectureTimes = data['lecture_times'] as Map? ?? const {};
       final List<dynamic> importedReportDates =
           data['imported_report_dates'] ?? [];
 
@@ -299,6 +312,8 @@ class CloudSyncService {
           final sanitized = DbUtils.sanitizeRow(
             Map<String, dynamic>.from(record),
           );
+          final time = lectureTimes[sanitized['id'].toString()];
+          if (time is String) sanitized['lecture_time'] = time;
           await txn.insert(
             'attendance_records',
             sanitized,

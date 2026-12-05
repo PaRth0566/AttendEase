@@ -5,307 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
+import '../../utils/attendance_projection.dart';
 import 'web_history_chart.dart';
 import 'web_ui.dart';
 
+export '../../utils/attendance_projection.dart';
 export 'web_history_chart.dart' show ProjPoint;
 
-// ── Model ───────────────────────────────────────────────────────────────────
-
-class ProjLine {
-  final String label;
-  final String short;
-  final List<ProjPoint> points;
-
-  /// Lectures attended after the last record, under this scenario.
-  final double attended;
-
-  const ProjLine(this.label, this.short, this.points, this.attended);
-
-  double get finalPct => points.last.pct;
-}
-
-/// The user's own third line: skip whole time slots and/or weekdays, or miss
-/// a number of lectures spread evenly over the rest of term.
-class CustomScenario {
-  final bool countMode;
-  final Set<int> skipMinutes;
-  final Set<int> skipWeekdays;
-
-  /// Null means "as many as still keeps the target".
-  final int? missCount;
-
-  const CustomScenario({
-    this.countMode = false,
-    this.skipMinutes = const {},
-    this.skipWeekdays = const {},
-    this.missCount,
-  });
-}
-
 const _weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const _weekdayLong = [
-  'Mondays',
-  'Tuesdays',
-  'Wednesdays',
-  'Thursdays',
-  'Fridays',
-  'Saturdays',
-  'Sundays',
-];
-
-/// Running percentage up to the last record, and where three scenarios land
-/// by [end]. Future lectures come from the timetable the report implies.
-class Projection {
-  final List<ProjPoint> history;
-  final DateTime from;
-  final DateTime end;
-  final int attended;
-  final int total;
-  final double target;
-  final int left;
-
-  /// Most lectures that can be missed before [end] and still finish on
-  /// [target]. Negative when even full attendance falls short.
-  final int maxMiss;
-
-  /// The slider value actually used, clamped to [left].
-  final int missCount;
-
-  /// Attend all, recent pace, custom — always in that order.
-  final List<ProjLine> lines;
-
-  /// minuteOfDay -> display time, for every slot the timetable holds.
-  final Map<int, String> slots;
-
-  /// Weekdays (DateTime.monday…) that hold lectures.
-  final List<int> weekdays;
-
-  /// Lectures before [from] the portal hasn't marked yet. They will count
-  /// once marked, but nobody knows which way, so they sit outside every line.
-  final int pending;
-
-  /// Lectures ahead that the user has already simulated. Every line takes
-  /// their marked outcome as given; [left] is only what is still undecided.
-  final int simulatedAhead;
-
-  const Projection._({
-    required this.history,
-    required this.from,
-    required this.end,
-    required this.attended,
-    required this.total,
-    required this.target,
-    required this.left,
-    required this.maxMiss,
-    required this.missCount,
-    required this.lines,
-    required this.slots,
-    required this.weekdays,
-    required this.pending,
-    required this.simulatedAhead,
-  });
-
-  double get pct => percentOf(attended, total);
-
-  /// Null when there is nothing to project from (no daily records yet).
-  static Projection? build({
-    required WebReport report,
-    required double target,
-    required DateTime end,
-    int? subjectId,
-    CustomScenario custom = const CustomScenario(),
-  }) {
-    bool inScope(WebLecture l) =>
-        subjectId == null || l.subjectId == subjectId;
-    // "So far" is the report itself. Simulated days are the user's guess at
-    // the future, so they are folded into the lines below, on their own days.
-    final counted = [
-      for (final l in report.lectures)
-        if (!l.simulated &&
-            (l.status == 'P' || l.status == 'A') &&
-            l.day != null &&
-            inScope(l))
-          l,
-    ];
-    if (counted.isEmpty) return null;
-
-    // Start from the report's last day, not the last simulated one: every
-    // timetable lecture in between still has to happen.
-    final from = report.lastRecordedDay!;
-    final pending = report.lectures
-        .where((l) => !l.simulated && l.status == 'NU' && inScope(l))
-        .length;
-    final simulated = {
-      for (final l in report.lectures)
-        if (l.simulated && (l.status == 'P' || l.status == 'A')) l.key: l,
-    };
-
-    final byDay = <DateTime, List<WebLecture>>{};
-    for (final l in counted) {
-      (byDay[l.day!] ??= []).add(l);
-    }
-    final days = byDay.keys.toList()..sort();
-    var a = 0, t = 0;
-    final history = <ProjPoint>[];
-    for (final d in days) {
-      for (final l in byDay[d]!) {
-        t++;
-        if (l.status == 'P') a++;
-      }
-      history.add(ProjPoint(d, percentOf(a, t)));
-    }
-
-    final allFuture = end.isAfter(from)
-        ? report.expectedBetween(from, end)
-        : const <WebLecture>[];
-    final slots = <int, String>{};
-    final weekdays = <int>{};
-    for (final l in allFuture) {
-      if (l.time.isNotEmpty) slots[l.minuteOfDay] ??= shortTime(l.time);
-      weekdays.add(l.day!.weekday);
-    }
-    final futureDays = <DateTime, List<WebLecture>>{};
-    for (final l in allFuture.where(inScope)) {
-      (futureDays[l.day!] ??= []).add(l);
-    }
-    final fDays = futureDays.keys.toList()..sort();
-    var left = 0, fixedA = 0, fixedT = 0;
-    for (final d in fDays) {
-      for (final l in futureDays[d]!) {
-        final sim = simulated[l.key];
-        if (sim == null) {
-          left++;
-        } else {
-          fixedT++;
-          if (sim.status == 'P') fixedA++;
-        }
-      }
-    }
-    bool open(WebLecture l) => !simulated.containsKey(l.key);
-
-    // Recent pace: real records in the 30 days before the last one.
-    final cutoff = from.subtract(const Duration(days: 30));
-    var ra = 0, rt = 0;
-    for (final l in counted) {
-      if (!l.day!.isAfter(cutoff)) continue;
-      rt++;
-      if (l.status == 'P') ra++;
-    }
-    final pace = rt > 0 ? ra / rt : a / t;
-
-    final maxMiss =
-        (a + fixedA + left - target / 100 * (t + fixedT + left) + 1e-9)
-            .floor();
-    final missCount = (custom.missCount ?? maxMiss).clamp(0, left);
-
-    bool skips(WebLecture l) =>
-        custom.skipMinutes.contains(l.minuteOfDay) ||
-        custom.skipWeekdays.contains(l.day!.weekday);
-
-    ProjLine line(
-      String label,
-      String short,
-      double Function(List<WebLecture> day, int before) take,
-    ) {
-      var att = a.toDouble(), tot = t, seen = 0;
-      var extra = 0.0;
-      final pts = [ProjPoint(from, percentOf(a, t))];
-      for (final d in fDays) {
-        final day = futureDays[d]!;
-        // Simulated lectures keep their marked outcome under every scenario;
-        // the scenario only decides the rest.
-        final free = day.where(open).toList();
-        final k =
-            take(free, seen) +
-            day.where((l) => simulated[l.key]?.status == 'P').length;
-        extra += k;
-        att += k;
-        tot += day.length;
-        seen += free.length;
-        pts.add(ProjPoint(d, att / tot * 100));
-      }
-      return ProjLine(label, short, pts, extra);
-    }
-
-    int missedBy(int k) => left == 0 ? 0 : k * missCount ~/ left;
-
-    final ProjLine third;
-    if (custom.countMode) {
-      third = line(
-        'Miss $missCount of $left, spread evenly',
-        'Miss $missCount',
-        (l, before) =>
-            (l.length - (missedBy(before + l.length) - missedBy(before)))
-                .toDouble(),
-      );
-    } else {
-      final skipped = fDays.fold<int>(
-        0,
-        (n, d) => n + futureDays[d]!.where((l) => open(l) && skips(l)).length,
-      );
-      final full = [
-        for (final m in custom.skipMinutes.toList()..sort())
-          if (slots[m] != null) slots[m]!,
-        for (final w in custom.skipWeekdays.toList()..sort())
-          _weekdayLong[w - 1],
-      ];
-      final short = [
-        for (final m in custom.skipMinutes.toList()..sort())
-          if (slots[m] != null) slots[m]!,
-        for (final w in custom.skipWeekdays.toList()..sort())
-          _weekdayShort[w - 1],
-      ];
-      String join(List<String> p) => p.length == 1
-          ? p.single
-          : '${p.sublist(0, p.length - 1).join(', ')} and ${p.last}';
-      third = line(
-        full.isEmpty
-            ? 'Pick slots or days to skip'
-            : 'Skip ${join(full)} ($skipped lecture${skipped == 1 ? '' : 's'})',
-        short.isEmpty
-            ? 'Skip nothing'
-            : short.length > 2
-            ? 'Skip ${short.length} picks'
-            : 'Skip ${short.join(' + ')}',
-        (l, _) => l.where((x) => !skips(x)).length.toDouble(),
-      );
-    }
-
-    return Projection._(
-      history: history,
-      from: from,
-      end: end,
-      attended: a,
-      total: t,
-      target: target,
-      left: left,
-      maxMiss: maxMiss,
-      missCount: missCount,
-      lines: [
-        line('Attend every lecture', 'Attend all', (l, _) => l.length.toDouble()),
-        line(
-          'Keep your 30-day pace (${(pace * 100).round()}%)',
-          '30-day pace',
-          (l, _) => l.length * pace,
-        ),
-        third,
-      ],
-      slots: Map.fromEntries(
-        slots.entries.toList()..sort((x, y) => x.key.compareTo(y.key)),
-      ),
-      weekdays: weekdays.toList()..sort(),
-      pending: pending,
-      simulatedAhead: fixedT,
-    );
-  }
-}
-
-/// How long after the last record term is assumed to run until the user
-/// sets a real end date.
-const kTermEstimateWeeks = 6;
 
 /// The last day of term for projections, and whether it is only an estimate.
 (DateTime, bool) termEndFor(WebReport r) {
@@ -337,26 +45,49 @@ class _WebProjectionState extends State<WebProjection> {
   int? _subject;
   bool _countMode = false;
   Set<int>? _minutes;
+  bool _usingDefaultSlot = true;
   final Set<int> _days = {};
   int? _miss;
+
+  Future<void> _changeTermEnd(DateTime? date) async {
+    await finishWebReportEdit(
+      context,
+      WebReportStore.instance.setTermEnd(date),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final r = widget.report;
-    final subjects = r.isJunior ? const <Subject>[] : r.subjects;
+    final subjects = r.subjects.where((s) => s.id != null).toList();
     if (_subject != null && !subjects.any((s) => s.id == _subject)) {
       _subject = null;
     }
     final subject = _subject == null
         ? null
         : subjects.firstWhere((s) => s.id == _subject);
-    final target = subject?.requiredPercent ?? widget.overallTarget;
+    final target = subject == null
+        ? widget.overallTarget
+        : r.isJunior
+        ? null
+        : subject.requiredPercent;
+    final scopePicker = _Labeled(
+      label: 'Show',
+      child: _Dropdown(
+        value: _subject ?? -1,
+        items: {-1: 'Overall', for (final s in subjects) s.id!: s.name},
+        onChanged: (v) => setState(() {
+          _subject = v == -1 ? null : v;
+          _miss = null;
+        }),
+      ),
+    );
 
     // The term end: saved, or a plain estimate until the user sets one.
     final (end, estimated) = termEndFor(r);
 
-    var proj = Projection.build(
+    Projection? buildProjection() => Projection.build(
       report: r,
       target: target,
       end: end,
@@ -368,23 +99,26 @@ class _WebProjectionState extends State<WebProjection> {
         missCount: _miss,
       ),
     );
+    var proj = buildProjection();
     if (proj == null) {
-      return Text(
-        'The projection appears once the report has lecture-by-lecture rows.',
-        style: sans(14, p.muted),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (subjects.isNotEmpty) ...[scopePicker, const SizedBox(height: 16)],
+          Text(
+            subject == null
+                ? 'The projection appears once the report has recorded attendance.'
+                : 'There is no recorded attendance for ${subject.name} yet.',
+            style: sans(14, p.muted),
+          ),
+        ],
       );
     }
-    // First build: start the custom line on the earliest slot, the one most
-    // students are tempted to skip.
-    if (_minutes == null) {
-      _minutes = {if (proj.slots.isNotEmpty) proj.slots.keys.first};
-      proj = Projection.build(
-        report: r,
-        target: target,
-        end: end,
-        subjectId: _subject,
-        custom: CustomScenario(skipMinutes: _minutes!, skipWeekdays: _days),
-      )!;
+    // Follow the earliest slot until the user picks their own times.
+    final firstSlot = proj.slots.keys.firstOrNull;
+    if (_usingDefaultSlot && firstSlot != _minutes?.firstOrNull) {
+      _minutes = {if (firstSlot != null) firstSlot};
+      proj = buildProjection()!;
     }
     final pr = proj;
     final fmt = DateFormat('d MMM yyyy');
@@ -395,21 +129,7 @@ class _WebProjectionState extends State<WebProjection> {
       runSpacing: narrow ? 14 : 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (subjects.length > 1)
-          _Labeled(
-            label: 'Show',
-            child: _Dropdown(
-              value: _subject ?? -1,
-              items: {
-                -1: 'Overall',
-                for (final s in subjects) s.id!: s.name,
-              },
-              onChanged: (v) => setState(() {
-                _subject = v == -1 ? null : v;
-                _miss = null;
-              }),
-            ),
-          ),
+        if (subjects.isNotEmpty) scopePicker,
         _Labeled(
           label: 'Term ends',
           child: Wrap(
@@ -422,18 +142,20 @@ class _WebProjectionState extends State<WebProjection> {
                 icon: Icons.calendar_today_outlined,
                 onTap: () async {
                   final first = pr.history.first.day;
+                  final limit = pr.from.add(const Duration(days: 365));
                   final picked = await showDatePicker(
                     context: context,
-                    initialDate: end.isBefore(first) ? first : end,
+                    initialDate: end.isBefore(first)
+                        ? first
+                        : end.isAfter(limit)
+                        ? limit
+                        : end,
                     firstDate: first,
-                    lastDate: pr.from.add(const Duration(days: 365)),
+                    lastDate: limit,
                     helpText: 'Last day of term',
                   );
                   if (picked != null && context.mounted) {
-                    await finishWebReportEdit(
-                      context,
-                      WebReportStore.instance.setTermEnd(picked),
-                    );
+                    await _changeTermEnd(picked);
                   }
                 },
               ),
@@ -449,10 +171,7 @@ class _WebProjectionState extends State<WebProjection> {
               else
                 _TextAction(
                   label: 'Clear',
-                  onTap: () => finishWebReportEdit(
-                    context,
-                    WebReportStore.instance.setTermEnd(null),
-                  ),
+                  onTap: () => _changeTermEnd(null),
                 ),
             ],
           ),
@@ -553,6 +272,7 @@ class _WebProjectionState extends State<WebProjection> {
                       label: e.value,
                       selected: _minutes!.contains(e.key),
                       onSelected: (selected) => setState(() {
+                        _usingDefaultSlot = false;
                         if (selected) {
                           _minutes!.add(e.key);
                         } else {
@@ -595,7 +315,10 @@ class _WebProjectionState extends State<WebProjection> {
 
     final who = subject == null ? '' : '${subject.name} ';
     final weeks = math.max(1, end.difference(pr.from).inDays / 7);
-    final tone = pr.maxMiss < 0
+    final maxMiss = pr.maxMiss;
+    final tone = target == null || maxMiss == null
+        ? WebTone.neutral
+        : maxMiss < 0
         ? WebTone.bad
         : (pr.pct >= target - 1e-9 ? WebTone.good : WebTone.warn);
     final insight = pr.left == 0
@@ -604,19 +327,26 @@ class _WebProjectionState extends State<WebProjection> {
         : null;
     final sentence = insight != null
         ? TextSpan(text: insight)
-        : pr.maxMiss >= 0
+        : target == null || maxMiss == null
+        ? TextSpan(
+            text:
+                '${pr.left} ${who}lectures left to plan. The '
+                '${formatPercent(widget.overallTarget)} Junior College target '
+                'applies to overall attendance.',
+          )
+        : maxMiss >= 0
         ? TextSpan(
             children: [
               const TextSpan(text: 'You can miss up to '),
               TextSpan(
-                text: '${pr.maxMiss} of the ${pr.left}',
+                text: '$maxMiss of the ${pr.left}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               TextSpan(
                 text:
                     ' ${who}lectures left before '
                     '${DateFormat('d MMM').format(end)}, about '
-                    '${(pr.maxMiss / weeks).toStringAsFixed(1)} a week, and '
+                    '${(maxMiss / weeks).toStringAsFixed(1)} a week, and '
                     'still finish at ${formatPercent(target)}.',
               ),
             ],
@@ -658,7 +388,7 @@ class _WebProjectionState extends State<WebProjection> {
         const SizedBox(height: 8),
         if (pr.history.length > 1)
           Text(
-            webNarrow(context)
+            narrow
                 ? 'Hold two fingers on So far to compare dates. Tap the chart to clear.'
                 : 'Drag across So far to compare dates. Click to clear.',
             style: sans(12, p.muted, height: 1.4),
@@ -681,7 +411,10 @@ class _WebProjectionState extends State<WebProjection> {
 class _TimetableCheck extends StatelessWidget {
   final WebReport report;
   final Projection projection;
-  const _TimetableCheck({required this.report, required this.projection});
+  const _TimetableCheck({
+    required this.report,
+    required this.projection,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1005,7 +738,7 @@ class _LegendKey extends StatelessWidget {
           painter: _KeyPainter(color: color, dashed: dashed),
         ),
         const SizedBox(width: 6),
-        Text(label, style: sans(12.5, p.muted)),
+        Flexible(child: Text(label, style: sans(12.5, p.muted))),
       ],
     );
   }
@@ -1078,11 +811,12 @@ class WebProjectionChart extends StatelessWidget {
       for (final h in pr.history) h.pct,
       for (final l in pr.lines)
         for (final pt in l.points) pt.pct,
-      pr.target,
+      ?pr.target,
     ];
     final minV = values.reduce(math.min);
     final lo = (((minV - 2) / 5).floor() * 5.0).clamp(0.0, 95.0);
-    return AttendanceChartGeometry(plot, pr.history.first.day, pr.end, lo, 100);
+    final chartEnd = pr.end.isBefore(pr.from) ? pr.from : pr.end;
+    return AttendanceChartGeometry(plot, pr.history.first.day, chartEnd, lo, 100);
   }
 
   @override
@@ -1266,8 +1000,9 @@ class _ProjectionPainter extends CustomPainter {
     }
 
     // Target: dashed vermilion, as on the rest of the dashboard.
-    if (pr.target >= g.lo && pr.target <= g.hi) {
-      final ty = g.y(pr.target);
+    final target = pr.target;
+    if (target != null && target >= g.lo && target <= g.hi) {
+      final ty = g.y(target);
       _dashed(
         canvas,
         Path()
@@ -1279,7 +1014,7 @@ class _ProjectionPainter extends CustomPainter {
           ..strokeWidth = 1.2,
       );
       final tp = _tp(
-        'target ${formatPercent(pr.target)}',
+        'target ${formatPercent(target)}',
         p.bad,
         w: FontWeight.w600,
       );
@@ -1301,7 +1036,11 @@ class _ProjectionPainter extends CustomPainter {
         ..color = p.ruleStrong
         ..strokeWidth = 1,
     );
-    _tp('Last record', p.muted).paint(canvas, Offset(fx + 6, plot.top - 14));
+    final lastRecord = _tp('Last record', p.muted);
+    lastRecord.paint(
+      canvas,
+      Offset(math.min(fx + 6, plot.right - lastRecord.width), plot.top - 14),
+    );
 
     canvas.save();
     canvas.clipRect(

@@ -30,6 +30,7 @@ import '../../widgets/dashboard_actions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
 import '../web/web_account_navigation.dart';
+import 'attendance_forecast_screen.dart';
 
 /// Whether the dashboard's progress sweeps — the overall ring and every subject
 /// bar — have already played in this process.
@@ -492,6 +493,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         ? _currentOverall >= 75.0 - 1e-9
         : _currentOverall >= _requiredTarget;
     final Color statusColor = isSafe ? c.success : c.danger;
+    final showForecast =
+        !kIsWeb && _subjects.isNotEmpty && widget.overrideSubjects == null;
     final overallInsight = _getPredictiveInsight(
       _totalAttendedOverall,
       _totalLecturesOverall,
@@ -580,7 +583,12 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                           'target. The “Updated” line shows when it last refreshed.',
                       child: Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(AppDimens.space16),
+                          padding: EdgeInsets.fromLTRB(
+                            AppDimens.space16,
+                            AppDimens.space16,
+                            AppDimens.space16,
+                            showForecast ? AppDimens.space4 : AppDimens.space16,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -743,6 +751,41 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                                   plan: _weekSkipPlan!,
                                   subjectNames: _subjectNames,
                                   popover: _dayPopover,
+                                ),
+                              ],
+                              if (showForecast) ...[
+                                const SizedBox(height: AppDimens.space12),
+                                Divider(height: 1, color: theme.dividerColor),
+                                TextButton(
+                                  onPressed: () =>
+                                      context.push(AttendanceForecastScreen.location),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor:
+                                        theme.colorScheme.onSurface,
+                                    minimumSize: const Size(0, 48),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppDimens.space8,
+                                    ),
+                                    shape: const RoundedRectangleBorder(
+                                      borderRadius: AppDimens.brSm,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    spacing: AppDimens.space12,
+                                    children: [
+                                      Icon(
+                                        Icons.show_chart_rounded,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          attendanceForecastLabel,
+                                          style: theme.textTheme.titleSmall,
+                                        ),
+                                      ),
+                                      const Icon(Icons.chevron_right_rounded),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ],

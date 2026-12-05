@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../services/app_refresh_bus.dart';
 import 'db_helper.dart';
 
 /// One row for [AttendanceDao.upsertAttendanceBatch].
@@ -119,6 +120,11 @@ DayMarkPlan planDayMark(
 }
 
 class AttendanceDao {
+  AttendanceDao({void Function()? onChanged})
+    : _onChanged = onChanged ?? AppRefreshBus.instance.refreshAll;
+
+  final void Function() _onChanged;
+
   // ================================
   // DASHBOARD STATS (SUBJECT-WISE)
   // ================================
@@ -172,6 +178,7 @@ class AttendanceDao {
     required String status,
     String source = 'pdf',
     String? originalStatus,
+    String? lectureTime,
   }) async {
     final db = await DBHelper.instance.database;
     await upsertAttendanceWith(
@@ -181,7 +188,9 @@ class AttendanceDao {
       status: status,
       source: source,
       originalStatus: originalStatus,
+      lectureTime: lectureTime,
     );
+    _onChanged();
   }
 
   /// Transaction-aware variant of [upsertAttendance].
@@ -190,7 +199,7 @@ class AttendanceDao {
   /// the upserts inside a single `db.transaction` rather than one implicit
   /// transaction per row — the per-row fsync is what made a several-hundred-row
   /// first upload feel hung. Pass `await DBHelper.instance.database` for the
-  /// non-batched path.
+  /// non-batched path. The transaction owner publishes changes after commit.
   Future<void> upsertAttendanceWith(
     DatabaseExecutor executor, {
     required int timetableId,
@@ -198,23 +207,18 @@ class AttendanceDao {
     required String status,
     String source = 'pdf',
     String? originalStatus,
+    String? lectureTime,
   }) async {
-    String? baseline = originalStatus;
-    if (baseline == null) {
-      final existing = await executor.query(
+    Map<String, Object?>? existing;
+    if (originalStatus == null || lectureTime == null) {
+      final rows = await executor.query(
         'attendance_records',
-        columns: ['original_status'],
+        columns: ['original_status', 'lecture_time'],
         where: 'timetable_entry_id = ? AND date = ?',
         whereArgs: [timetableId, date],
         limit: 1,
       );
-      if (existing.isNotEmpty && existing.first['original_status'] != null) {
-        baseline = existing.first['original_status'] as String;
-      } else {
-        // Brand-new record with no PDF baseline: treat the chosen status as the
-        // baseline so a purely manual entry is not flagged "Manual".
-        baseline = status;
-      }
+      existing = rows.firstOrNull;
     }
 
     await executor.insert('attendance_records', {
@@ -222,7 +226,8 @@ class AttendanceDao {
       'date': date,
       'status': status,
       'source': source,
-      'original_status': baseline,
+      'original_status': originalStatus ?? existing?['original_status'] ?? status,
+      'lecture_time': lectureTime ?? existing?['lecture_time'],
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -252,6 +257,7 @@ class AttendanceDao {
         );
       }
     });
+    _onChanged();
   }
 
   // ================================
@@ -260,11 +266,12 @@ class AttendanceDao {
   Future<void> deleteAttendance(int timetableId, String date) async {
     final db = await DBHelper.instance.database;
 
-    await db.delete(
+    final deleted = await db.delete(
       'attendance_records',
       where: 'timetable_entry_id = ? AND date = ?',
       whereArgs: [timetableId, date],
     );
+    if (deleted > 0) _onChanged();
   }
 
   /// Deletes a single attendance record by its primary key.
@@ -278,11 +285,12 @@ class AttendanceDao {
   Future<void> deleteAttendanceById(int recordId) async {
     final db = await DBHelper.instance.database;
 
-    await db.delete(
+    final deleted = await db.delete(
       'attendance_records',
       where: 'id = ?',
       whereArgs: [recordId],
     );
+    if (deleted > 0) _onChanged();
   }
 
   Future<void> replaceImportedReportDates(
@@ -458,12 +466,13 @@ class AttendanceDao {
   /// Callers use the records themselves to derive date-specific behaviour; the
   /// recurring timetable is not part of this read path.
   Future<Map<int, List<Map<String, dynamic>>>> getAttendanceHistoryForSemester(
-    int semester,
-  ) async {
-    final db = await DBHelper.instance.database;
+    int semester, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await DBHelper.instance.database;
     final rows = await db.rawQuery(
       '''
-      SELECT t.subject_id, a.date, a.status
+      SELECT t.subject_id, a.date, a.status, a.lecture_time, a.source
       FROM attendance_records a
       INNER JOIN timetable t ON a.timetable_entry_id = t.id
       INNER JOIN subjects s ON t.subject_id = s.id
@@ -691,7 +700,7 @@ class AttendanceDao {
   //
   // Each row: record_id (null when virtual), subject_id, subject_name,
   // timetable_entry_id (the day=0 seed id), status, record_date (unique key),
-  // source, original_status, is_virtual (1/0).
+  // source, original_status, lecture_time (if imported), is_virtual (1/0).
   Future<List<Map<String, dynamic>>> getDaySchedule(
     String date,
     int semester,
@@ -738,7 +747,8 @@ class AttendanceDao {
         a.status    AS status,
         a.date      AS record_date,
         a.source    AS source,
-        a.original_status AS original_status
+        a.original_status AS original_status,
+        a.lecture_time AS lecture_time
       FROM attendance_records a
       INNER JOIN timetable t ON a.timetable_entry_id = t.id AND t.day_of_week = 0
       INNER JOIN subjects s  ON t.subject_id = s.id
@@ -879,19 +889,28 @@ class AttendanceDao {
   /// with `substr(date, 1, 10)` so multi-lecture `_n` suffixes and padding rows
   /// are handled correctly. Returns null values when no records exist — callers
   /// (the report custom-date pickers) should fall back to a sensible default.
+  /// For a timeline, the first bound is the first counted lecture and the last
+  /// is the final real record, including pending or cancelled lectures.
   Future<({DateTime? firstDate, DateTime? lastDate})>
-      getAttendanceDateBoundsForSemester(int semester) async {
+      getAttendanceDateBoundsForSemester(
+    int semester, {
+    bool forTimeline = false,
+  }) async {
     final db = await DBHelper.instance.database;
+    final firstDate = forTimeline
+        ? "CASE WHEN a.status IN ('P', 'A') THEN substr(a.date, 1, 10) END"
+        : 'substr(a.date, 1, 10)';
     final result = await db.rawQuery(
       '''
       SELECT
-        MIN(substr(a.date, 1, 10)) AS min_date,
+        MIN($firstDate) AS min_date,
         MAX(substr(a.date, 1, 10)) AS max_date
       FROM attendance_records a
       INNER JOIN timetable t ON a.timetable_entry_id = t.id
       INNER JOIN subjects s  ON t.subject_id = s.id
       WHERE s.semester = ?
         AND a.date NOT LIKE 'pad_%'
+        ${forTimeline ? "AND a.source != 'schedule'" : ''}
       ''',
       [semester],
     );

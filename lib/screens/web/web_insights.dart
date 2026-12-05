@@ -52,28 +52,6 @@ DateTime? _lastMarked(WebReport r) {
   return last;
 }
 
-/// Cumulative percentage after each day that held counted lectures.
-List<ProjPoint> _running(Iterable<WebLecture> lectures) {
-  final byDay = <DateTime, List<WebLecture>>{};
-  for (final l in lectures) {
-    if ((l.status == 'P' || l.status == 'A') && l.day != null) {
-      (byDay[l.day!] ??= []).add(l);
-    }
-  }
-  final days = byDay.keys.toList()..sort();
-  var a = 0, t = 0;
-  return [
-    for (final d in days)
-      ProjPoint(d, () {
-        for (final l in byDay[d]!) {
-          t++;
-          if (l.status == 'P') a++;
-        }
-        return percentOf(a, t);
-      }()),
-  ];
-}
-
 const _weekdayLong = [
   'Monday',
   'Tuesday',
@@ -1153,13 +1131,44 @@ class WebSubjectTrend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final points = _running(
-      report.lectures.where((l) => l.subjectId == subjectId),
+    return SubjectTimelineChart(
+      name: report.subjectName(subjectId),
+      points: runningAttendance(
+        report.lectures
+            .where((l) => l.subjectId == subjectId)
+            .map((l) => (l.day, l.status)),
+      ),
+      from: runningAttendance(
+        report.lectures.map((l) => (l.day, l.status)),
+      ).firstOrNull?.day,
+      to: _lastMarked(report),
+      target: target,
     );
-    final first = _running(report.lectures).firstOrNull?.day;
-    final last = _lastMarked(report);
-    if (points.length < 2 || first == null || last == null) {
+  }
+}
+
+class SubjectTimelineChart extends StatelessWidget {
+  const SubjectTimelineChart({
+    super.key,
+    required this.name,
+    required this.points,
+    required this.target,
+    this.from,
+    this.to,
+    this.targetLabel = 'Target',
+  });
+
+  final String name;
+  final List<ProjPoint> points;
+  final double target;
+  final DateTime? from;
+  final DateTime? to;
+  final String targetLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = WebPalette.of(context);
+    if (points.length < 2) {
       return Text(
         'The trend appears once this subject has lectures on two days.',
         style: sans(13, p.muted),
@@ -1179,11 +1188,12 @@ class WebSubjectTrend extends StatelessWidget {
         SizedBox(
           height: narrow ? 136 : 126,
           child: _MiniTrend(
-            name: report.subjectName(subjectId),
+            name: name,
             points: points,
             target: target,
-            from: first,
-            to: last,
+            from: from ?? points.first.day,
+            to: to ?? points.last.day,
+            targetLabel: targetLabel,
           ),
         ),
       ],
@@ -1195,6 +1205,7 @@ class _MiniTrend extends StatelessWidget {
   final String name;
   final List<ProjPoint> points;
   final double target;
+  final String targetLabel;
   final DateTime from;
   final DateTime to;
 
@@ -1202,6 +1213,7 @@ class _MiniTrend extends StatelessWidget {
     required this.name,
     required this.points,
     required this.target,
+    required this.targetLabel,
     required this.from,
     required this.to,
   });
@@ -1247,7 +1259,7 @@ class _MiniTrend extends StatelessWidget {
                 title: '$name · ${DateFormat('d MMM').format(day)}',
                 rows: [
                   ('Running', '${point.pct.toStringAsFixed(1)}%'),
-                  ('Target', formatPercent(target)),
+                  (targetLabel, formatPercent(target)),
                 ],
                 onDismiss: dismiss,
               ),
@@ -1372,5 +1384,7 @@ class _MiniPainter extends CustomPainter {
       old.range != range ||
       old.target != target ||
       old.geometry.plot != geometry.plot ||
+      old.geometry.start != geometry.start ||
+      old.geometry.end != geometry.end ||
       old.palette.dark != palette.dark;
 }

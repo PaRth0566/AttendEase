@@ -48,7 +48,7 @@ class DBHelper {
       return await factory.openDatabase(
         databaseFileName,
         options: OpenDatabaseOptions(
-          version: 8,
+          version: 9,
           onConfigure: _onConfigure,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
@@ -61,7 +61,7 @@ class DBHelper {
 
     return await openDatabase(
       path,
-      version: 8,
+      version: 9,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -164,6 +164,11 @@ class DBHelper {
       ''');
       await db.execute('DROP TABLE _ar_v7');
     }
+    if (oldVersion < 9) {
+      await db.execute(
+        'ALTER TABLE attendance_records ADD COLUMN lecture_time TEXT',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -197,6 +202,7 @@ class DBHelper {
         status TEXT CHECK(status IN ('P','A','NU','NC')) NOT NULL,
         source TEXT NOT NULL DEFAULT 'pdf',
         original_status TEXT,
+        lecture_time TEXT,
         UNIQUE(timetable_entry_id, date),
         FOREIGN KEY (timetable_entry_id)
           REFERENCES timetable(id)

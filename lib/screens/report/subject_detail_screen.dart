@@ -1,14 +1,20 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../database/attendance_dao.dart';
+import '../../models/attendance_point.dart';
 import '../../models/subject.dart';
+import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../utils/calculation_utils.dart';
 import '../../widgets/app_overlays.dart';
+import '../../widgets/attendance_line_chart.dart';
 
 class SubjectDetailScreen extends StatefulWidget {
   final Subject subject;
@@ -81,6 +87,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
 
   bool _isLoading = true;
   List<Map<String, dynamic>> _history = [];
+  List<ProjPoint> _timeline = const [];
+  DateTime? _timelineStart;
+  DateTime? _timelineEnd;
+  int _historyGeneration = 0;
   int _attended = 0;
   int _total = 0;
   bool _juniorOverallSafe = false;
@@ -105,6 +115,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
   /// closed period rather than the live standing. Drives two things: the figures
   /// are range-scoped, and the "Safe to Skip" projection is withheld.
   bool get _isReportScope => widget.reportLabel != null;
+
+  bool get _showTimeline => !kIsWeb && !_isReportScope;
 
   /// The scoped range as `yyyy-MM-dd` bounds for the DAO, or null when the page
   /// covers the subject's whole history.
@@ -135,12 +147,14 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       curve: Curves.easeOutCubic,
     );
     if (widget.overrideAttended == null) {
-      _loadHistory();
+      AppRefreshBus.instance.addListener(_refresh);
+      _refresh();
     }
   }
 
   @override
   void dispose() {
+    AppRefreshBus.instance.removeListener(_refresh);
     _animController.dispose();
     super.dispose();
   }
@@ -159,8 +173,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
   // `widget.subject` already carries name/attended/total, so the header card can
   // render immediately and only the history list needs to wait on the DB.
 
+  void _refresh() => unawaited(_loadHistory());
+
   Future<void> _loadHistory() async {
     if (widget.subject.id == null) return;
+    final generation = ++_historyGeneration;
 
     final keys = _rangeKeys;
     final records = keys == null
@@ -184,15 +201,20 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       }
     }
 
-    // Calculate skippable dates from this subject's own lecture history. Only
-    // for the live view: a report covers a period that has already closed, so
-    // projecting lectures past its end date says nothing about it — see
-    // [_isReportScope]. Left uncomputed rather than merely unrendered, so the
-    // report path does no work it cannot use. For Junior College, subject-level
-    // compliance targets and skip counts do not exist.
-    if (!_isReportScope && !_isJunior) {
-      _calculateSkippableDates(records, attendedCount, totalCount);
-    }
+    final timeline = _showTimeline
+        ? runningAttendance(
+            records.map((record) => (
+              DateTime.tryParse((record['date'] as String).split('_').first),
+              record['status'] as String,
+            )),
+          )
+        : const <ProjPoint>[];
+    final timelineBounds = timeline.length < 2
+        ? null
+        : await _attendanceDao.getAttendanceDateBoundsForSemester(
+            widget.subject.semester,
+            forTimeline: true,
+          );
 
     bool? juniorSafe = widget.juniorOverallSafe;
     if (_isJunior && juniorSafe == null) {
@@ -213,9 +235,15 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       juniorSafe = overall >= 75.0 - 1e-9;
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _historyGeneration) return;
+    if (!_isReportScope && !_isJunior) {
+      _calculateSkippableDates(records, attendedCount, totalCount);
+    }
     setState(() {
       _history = records;
+      _timeline = timeline;
+      _timelineStart = timelineBounds?.firstDate;
+      _timelineEnd = timelineBounds?.lastDate;
       _total = totalCount;
       _attended = attendedCount;
       if (juniorSafe != null) {
@@ -253,7 +281,6 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
   // ✅ NEW: Delete Record Logic
   Future<void> _deleteRecord(int timetableId, String date) async {
     await _attendanceDao.deleteAttendance(timetableId, date);
-    _loadHistory(); // Refresh the UI
     CloudSyncService().backupDataToCloud(); // Auto-sync
 
     if (!mounted) return;
@@ -289,7 +316,6 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       source: 'manual',
     );
 
-    _loadHistory();
     CloudSyncService().backupDataToCloud();
   }
 
@@ -656,6 +682,55 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                           color: isDark
                                               ? Colors.green.shade400
                                               : Colors.green.shade700,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      if (_showTimeline)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(AppDimens.space16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Attendance Over Time',
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    const SizedBox(height: AppDimens.space8),
+                                    if (_timeline.length < 2)
+                                      Text(
+                                        'Record lectures on two days to see the trend.',
+                                        style: theme.textTheme.bodySmall,
+                                      )
+                                    else ...[
+                                      Text(
+                                        attendanceChartGestureHint,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                      const SizedBox(height: AppDimens.space8),
+                                      SizedBox(
+                                        height: 140,
+                                        child: AttendanceLineChart(
+                                          subjectName: widget.subject.name,
+                                          history: _timeline,
+                                          from: _timelineStart,
+                                          to: _timelineEnd,
+                                          target: isJunior
+                                              ? 75
+                                              : widget.subject.requiredPercent,
+                                          targetLabel: isJunior
+                                              ? 'Overall target'
+                                              : 'Target',
                                         ),
                                       ),
                                     ],
