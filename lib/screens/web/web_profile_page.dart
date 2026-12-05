@@ -567,6 +567,20 @@ class _Links extends StatelessWidget {
         icon: const Icon(Icons.help_outline_rounded),
         onTap: () => context.go('/web/faq'),
       ),
+      _ProfileActionRow(
+        title: 'Privacy Policy',
+        description: 'See how AttendEase handles reports and account data.',
+        icon: const Icon(Icons.privacy_tip_outlined),
+        onTap: () => openExternal(Uri.base.resolve('/privacy-policy').toString()),
+        external: true,
+      ),
+      _ProfileActionRow(
+        title: 'Delete Account & Data',
+        description: 'Find account and data deletion instructions.',
+        icon: const Icon(Icons.delete_outline_rounded),
+        onTap: () => openExternal(Uri.base.resolve('/delete-account').toString()),
+        external: true,
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

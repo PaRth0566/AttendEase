@@ -196,6 +196,12 @@ class _Footer extends StatelessWidget {
                   Uri.base.resolve('/privacy-policy').toString(),
                 ),
               ),
+              link(
+                'Delete Account & Data',
+                () => openExternal(
+                  Uri.base.resolve('/delete-account').toString(),
+                ),
+              ),
               link('Android app ↗', () => openExternal(kPlayUrl)),
             ],
           ),

@@ -1,132 +1,97 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#F7F6F2">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AttendEase — Privacy Policy</title>
-    <meta name="description" content="How AttendEase collects, stores, and protects your data. Attendance records stay on your device by default; cloud sync is opt-in.">
-
-    <!-- Favicon. Absolute paths: these pages are served through a rewrite
-         (/privacy-policy), so relative hrefs would break at /privacy-policy.html. -->
+    <meta name="description" content="How AttendEase handles attendance reports, account data, Android analytics, and optional PDF analysis.">
+    <title>Privacy Policy | AttendEase</title>
     <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="/appearance.css">
     <script src="/appearance.js"></script>
     <link rel="stylesheet" href="/legal.css">
     <script src="/legal-refresh.js" defer></script>
 </head>
 <body>
-    <div class="container">
-        <header class="legal-nav">
-            <a href="/web/home">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+        <div class="nav-inner">
+            <a class="wordmark" href="/web/home">
                 <img src="/assets/assets/icon/app_icon2.png" width="28" height="28" alt="">
                 <span><strong>Attend</strong>Ease</span>
             </a>
-            <button type="button" data-toggle-theme hidden></button>
-        </header>
-        <h1>Privacy Policy</h1>
-        <p class="subtitle">AttendEase — Last updated: August 26, 2026</p>
-
-        <div class="card">
-            <span class="badge">Summary</span>
-            <p>AttendEase is a privacy-conscious attendance tracker. Your attendance data is stored locally on your device by default. Cloud sync is optional and only activated when you choose to sign in with Google.</p>
+            <button class="theme-toggle" type="button" data-toggle-theme hidden>
+                <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg>
+                <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+            </button>
         </div>
-
-        <h2>1. Information We Collect</h2>
-
-        <h3>1.1 Information You Provide</h3>
-        <ul>
-            <li><strong>Google Account Information:</strong> When you choose to sign in with Google, we receive your name, email address, and profile photo from your Google account. This is used solely for authentication and display within the app.</li>
-            <li><strong>Attendance Data:</strong> Subject names, attendance records, schedules, and notes that you manually enter or import via PDF.</li>
-        </ul>
-
-        <h3>1.2 Information Collected Automatically</h3>
-        <ul>
-            <li><strong>Analytics Data:</strong> We use Firebase Analytics to collect anonymous usage data such as app opens, screen views, and feature usage. This data is aggregated and is not used to identify you personally.</li>
-            <li><strong>Advertising Identifier:</strong> Firebase Analytics reads your device's advertising ID. AttendEase shows no advertising and does not use the ID for advertising or marketing; it is collected only so anonymous usage statistics stay consistent. You can delete or reset it at any time in your device settings.</li>
-            <li><strong>Device Information:</strong> Basic device information (OS version, device model, app version) collected by Firebase Analytics.</li>
-        </ul>
-
-        <h3>1.3 Information We Do NOT Collect</h3>
-        <ul>
-            <li>Location data</li>
-            <li>Contact lists</li>
-            <li>Photos or media (except PDFs you explicitly import)</li>
-            <li>Browsing history</li>
-            <li>Financial information</li>
-        </ul>
-
-        <h2>2. How We Use Your Information</h2>
-        <ul>
-            <li><strong>Authentication:</strong> To verify your identity when using cloud sync features.</li>
-            <li><strong>Cloud Sync:</strong> To store and synchronize your attendance data across your devices via Google Cloud Firestore (only when you opt in by signing in).</li>
-            <li><strong>App Improvement:</strong> Anonymous analytics help us understand which features are most used, so we know what to improve next.</li>
-            <li><strong>PDF Processing:</strong> Imported PDFs are processed locally on your device to extract attendance data. PDF files are not uploaded to any server.</li>
-        </ul>
-
-        <h2>3. Data Storage and Security</h2>
-
-        <h3>3.1 Local Storage</h3>
-        <p>By default, all your attendance data is stored locally in an SQLite database on your device. This data never leaves your device unless you explicitly enable cloud sync.</p>
-
-        <h3>3.2 Cloud Storage</h3>
-        <p>If you sign in with Google, your attendance data is synced to Google Cloud Firestore. This data is:</p>
-        <ul>
-            <li>Encrypted in transit using TLS/HTTPS</li>
-            <li>Stored in Google's secure cloud infrastructure</li>
-            <li>Accessible only to your authenticated account</li>
-            <li>Protected by Firestore Security Rules that prevent unauthorized access</li>
-        </ul>
-
-        <h3>3.3 Third-Party Services</h3>
-        <p>We use the following third-party services:</p>
-        <ul>
-            <li><strong>Firebase Authentication</strong> — for Google Sign-In</li>
-            <li><strong>Cloud Firestore</strong> — for cloud data sync</li>
-            <li><strong>Firebase Analytics</strong> — for anonymous usage analytics, which also reads your advertising ID</li>
-        </ul>
-        <p>These services are operated by Google and are subject to <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's Privacy Policy</a>.</p>
-
-        <h2>4. Data Sharing</h2>
-        <p>We do <strong>not</strong> sell, trade, or share your personal information with third parties. Your data is only shared with:</p>
-        <ul>
-            <li><strong>Firebase/Google Cloud:</strong> Only when you opt in to cloud sync, and solely for the purpose of storing and syncing your data.</li>
-            <li><strong>Firebase Analytics:</strong> Anonymous usage events and your advertising ID, used only to produce aggregate usage statistics for us. We do not sell this data or use it for advertising.</li>
-        </ul>
-
-        <h2>5. Your Rights and Choices</h2>
-        <ul>
-            <li><strong>Use Without Sign-In:</strong> You can use AttendEase fully offline without creating an account or signing in.</li>
-            <li><strong>Delete Your Data:</strong> You can delete all your local data by clearing app data or uninstalling the app. Cloud data can be deleted by using the delete account option within the app or by contacting us. See <a href="/delete-account">Delete Your Account and Data</a> for step-by-step instructions and what is removed.</li>
-            <li><strong>Reset or Delete Your Advertising ID:</strong> Open Android <strong>Settings</strong> → <strong>Privacy</strong> → <strong>Ads</strong> to reset or delete your advertising ID. Once deleted, the app receives a string of zeros instead. Anonymous analytics events still continue; there is currently no in-app switch to turn them off.</li>
-            <li><strong>Export Your Data:</strong> You can export your attendance data as PDF reports from within the app.</li>
-        </ul>
-
-        <h2>6. Children's Privacy</h2>
-        <p>AttendEase is not directed at children under 13. We do not knowingly collect personal information from children under 13. If you believe we have collected information from a child under 13, please contact us so we can promptly remove it.</p>
-
-        <h2>7. Changes to This Policy</h2>
-        <p>We may update this privacy policy from time to time. We will notify you of any significant changes by posting the new policy on this page and updating the "Last updated" date. Your continued use of the app after changes constitutes acceptance of the updated policy.</p>
-
-        <h2>8. Contact Us</h2>
-        <p>If you have any questions about this privacy policy or your data, please contact us at:</p>
-        <div class="card">
-            <p><strong>Email:</strong> <a href="mailto:parthrathod05066@gmail.com">parthrathod05066@gmail.com</a></p>
+    </header>
+    <main class="container" id="main">
+        <a class="back-link" href="/web/home"><span aria-hidden="true">←</span> Back to AttendEase</a>
+        <div class="page-heading">
+            <h1>Privacy Policy</h1>
+            <p>How AttendEase handles data on Android, on the public website, and in the signed-in web app.</p>
+            <time datetime="2026-12-05">Updated 5 December 2026</time>
         </div>
+        <nav class="contents" aria-label="On this page">
+            <a href="#reports">Reports and storage</a>
+            <a href="#accounts">Accounts and backups</a>
+            <a href="#sap">SAP credentials</a>
+            <a href="#analysis">Optional AI analysis</a>
+            <a href="#analytics">Android analytics</a>
+            <a href="#choices">Your choices</a>
+        </nav>
 
-        <h2>9. Source Code</h2>
-        <p>AttendEase is developed on GitHub. You can browse the project, follow releases, or report an issue there:</p>
-        <div class="card">
-            <p><strong>GitHub:</strong> <a href="https://github.com/PaRth0566/AttendEase" target="_blank" rel="noopener">github.com/PaRth0566/AttendEase</a></p>
-        </div>
-
+        <section class="card">
+            <p>Supported SAP reports are processed on your device. The public website saves the parsed report in your browser. Account backups and optional AI analysis use online services as described below.</p>
+            <a href="/delete-account">Manage or delete your data</a>
+        </section>
+        <section id="reports">
+            <h2>Attendance reports and local storage</h2>
+            <p>Reports can contain your name, program, academic period, subjects, class times and attendance statuses. AttendEase uses these details to show your records and calculate attendance estimates.</p>
+            <p>The public website saves the parsed report, attendance targets, timetable, term end date, edits and simulations in this browser profile. Android and the signed-in web app keep working attendance data locally. A PDF you download, export or share may have a separate copy in your file storage or in the app you shared it with.</p>
+        </section>
+        <section id="accounts">
+            <h2>Accounts, backups and support</h2>
+            <p>Firebase Authentication handles email and password sign-in, Google sign-in, and Android guest sessions. Depending on how you sign in, AttendEase receives an account ID, email address, display name and profile photo. Firebase also processes sign-in and security information such as IP addresses.</p>
+            <p>Cloud Firestore stores backups for signed-in accounts so you can restore data across Android and the signed-in web app. Backups can include extracted attendance, subjects, timetables, import history and related preferences. They exclude SAP passwords and original SAP PDFs. Android guest sessions have no cloud attendance backup. A public website report stays separate from the signed-in workspace.</p>
+            <p>If you send a bug report or contact support, we use the information you submit to investigate and reply. Account-linked bug reports are included in account cleanup.</p>
+            <p><a href="https://firebase.google.com/support/privacy">Firebase privacy and security</a> · <a href="https://policies.google.com/privacy">Google Privacy Policy</a></p>
+        </section>
+        <section id="sap">
+            <h2>SVKM SAP credentials and automatic fetch</h2>
+            <p>Android uses your SAP ID and password to sign in directly to SVKM and download your attendance report. If you choose to save your login for future fetches, it stays in encrypted storage on your phone. AttendEase servers and cloud backups do not receive your SAP login.</p>
+            <p>Automatic checks and Nightly fetch use the saved login from your phone. In <strong>Profile → Auto-Refresh from SAP</strong>, pause automatic checks or choose <strong>Disconnect SAP Portal</strong> to remove the saved login. You can import reports manually at any time.</p>
+        </section>
+        <section id="analysis">
+            <h2>Optional AI analysis for other PDF formats</h2>
+            <p>If the website cannot read a PDF locally, it may offer AI analysis. This requires sign-in and your confirmation. The website sends the PDF to the AttendEase analysis service hosted on Render, which forwards it to Google Gemini to extract subject totals.</p>
+            <p>The analysis service handles the file in memory and returns the result to your browser. Google’s handling of submitted content is governed by its Gemini API terms. Use supported SAP PDFs for on-device processing.</p>
+            <p><a href="https://aistudio.google.com/docs/terms">Gemini API terms and data use</a></p>
+        </section>
+        <section id="analytics">
+            <h2>Android analytics</h2>
+            <p>The Android app uses Firebase Analytics to understand app opens, usage and device information, such as the model, operating system and app version. The SDK can collect the Android advertising ID when available. AttendEase does not show ads or sell personal information.</p>
+            <p>You can reset or delete your advertising ID through Android’s privacy settings. Deleting that ID does not stop all analytics events. For details about account deletion and provider retention, see <a href="/delete-account#retention">deletion and retention</a>.</p>
+        </section>
+        <section id="choices">
+            <h2>Your choices and contact</h2>
+            <ul>
+                <li>Delete a saved public website report from <strong>Profile → Delete saved report</strong>, or clear AttendEase site data in your browser.</li>
+                <li>Export attendance as a PDF from Android if you want to keep a copy.</li>
+                <li>Delete your account from Account Settings, or request account or data deletion by email. See <a href="/delete-account">Delete Account &amp; Data</a> for instructions.</li>
+            </ul>
+            <p>AttendEase is not directed at children under 13. If you believe a child under 13 provided personal information, please contact us.</p>
+            <p>For privacy, access or correction requests, email <a href="mailto:parthrathod05066@gmail.com">parthrathod05066@gmail.com</a>. We update the date on this page when the policy changes.</p>
+        </section>
         <footer>
-            <p>&copy; 2026 AttendEase. All rights reserved.</p>
-            <p><a href="/">Back to AttendEase</a></p>
+            <nav aria-label="Help and policies">
+            <a href="/web/faq">FAQ</a>
+            <a href="/web/terms">Terms &amp; Conditions</a>
+            <a href="/delete-account">Delete Account &amp; Data</a>
+            </nav>
         </footer>
-    </div>
+    </main>
 </body>
 </html>

@@ -23,8 +23,9 @@
     if (chrome) chrome.content = dark ? '#15171B' : '#F7F6F2';
     const button = document.querySelector('[data-toggle-theme]');
     if (button) {
-      button.textContent = dark ? 'Light mode' : 'Dark mode';
-      button.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+      button.setAttribute('aria-label', label);
+      button.title = label;
       button.hidden = false;
     }
   }

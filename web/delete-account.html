@@ -1,134 +1,102 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#F7F6F2">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AttendEase — Delete Your Account and Data</title>
-    <meta name="description" content="How to delete your AttendEase account and data, in the app or by email, and exactly what is removed or kept.">
-
-    <!-- Favicon. Absolute paths: these pages are served through a rewrite
-         (/delete-account), so relative hrefs would break at /delete-account.html. -->
+    <meta name="description" content="Delete your AttendEase account in the app or request removal by email. Learn how to remove a local browser report separately.">
+    <title>Delete Your Account and Data | AttendEase</title>
     <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="/appearance.css">
     <script src="/appearance.js"></script>
     <link rel="stylesheet" href="/legal.css">
     <script src="/legal-refresh.js" defer></script>
 </head>
 <body>
-    <div class="container">
-        <header class="legal-nav">
-            <a href="/web/home">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+        <div class="nav-inner">
+            <a class="wordmark" href="/web/home">
                 <img src="/assets/assets/icon/app_icon2.png" width="28" height="28" alt="">
                 <span><strong>Attend</strong>Ease</span>
             </a>
-            <button type="button" data-toggle-theme hidden></button>
-        </header>
-        <h1>Delete Your Account and Data</h1>
-        <p class="subtitle">AttendEase (<code>com.parthm.attendease</code>) — Last updated: August 26, 2026</p>
-
-        <div class="card">
-            <span class="badge">Summary</span>
-            <p>You can delete your AttendEase account and all associated data at any time, either from inside the app or by emailing us. Deletion is permanent and cannot be undone.</p>
+            <button class="theme-toggle" type="button" data-toggle-theme hidden>
+                <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg>
+                <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+            </button>
         </div>
-
-        <h2>Option 1 — Delete from inside the app</h2>
-        <p>This is the fastest method and takes effect immediately.</p>
-        <ol>
-            <li>Open <strong>AttendEase</strong> and make sure you are signed in.</li>
-            <li>Go to the <strong>Profile</strong> tab.</li>
-            <li>Tap <strong>Account Settings</strong>.</li>
-            <li>Scroll to the <strong>Danger Zone</strong> section.</li>
-            <li>Tap <strong>Delete Account</strong>.</li>
-            <li>Type <code>DELETE</code> to confirm, then tap <strong>Delete Permanently</strong>.</li>
-            <li>Confirm your identity with Google when prompted.</li>
-        </ol>
-        <p>AttendEase deletes your sign-in first and then removes the cloud data associated with it. Cloud cleanup runs in the background and retries if it fails. If you are asked to verify your identity again, sign in and repeat the steps.</p>
-
-        <h2>Option 2 — Request deletion by email</h2>
-        <p>If you can no longer access the app or your device, email us and we will delete your account for you.</p>
-        <div class="card">
-            <p><strong>Email:</strong> <a href="mailto:parthrathod05066@gmail.com?subject=AttendEase%20Account%20Deletion%20Request">parthrathod05066@gmail.com</a></p>
-            <p><strong>Subject:</strong> AttendEase Account Deletion Request</p>
-            <p><strong>Include:</strong> the Google account email address you signed in with, so we can locate and verify your account.</p>
+    </header>
+    <main class="container" id="main">
+        <a class="back-link" href="/web/home"><span aria-hidden="true">←</span> Back to AttendEase</a>
+        <div class="page-heading">
+            <h1>Delete Your Account and Data</h1>
+            <p>Close your AttendEase account, or remove only the attendance data you choose.</p>
+            <time datetime="2026-12-05">Updated 5 December 2026</time>
+            <div class="page-actions">
+                <a class="action" href="mailto:parthrathod05066@gmail.com?subject=AttendEase%20Account%20Deletion%20Request">Request account deletion by email</a>
+            </div>
         </div>
-        <p>We verify that the request comes from the account owner, then delete the account. Requests are handled within <strong>30 days</strong>, and normally much sooner. We will email you to confirm once the deletion is done.</p>
+        <nav class="contents" aria-label="On this page">
+            <a href="#delete">Delete your account</a>
+            <a href="#what-gets-deleted">What gets deleted</a>
+            <a href="#retention">Data retention</a>
+            <a href="#delete-some-data">Keep your account</a>
+        </nav>
 
-        <h2 id="what-gets-deleted">What gets deleted</h2>
-        <p>Deleting your account permanently removes:</p>
-        <ul>
-            <li>Your AttendEase account and Firebase Authentication record</li>
-            <li>Your name, email address, and profile photo taken from your Google account</li>
-            <li>Your cloud-synced document in Cloud Firestore, including subjects, attendance records, timetable, and imported report history</li>
-            <li>Bug reports and pending data transfers linked to your AttendEase account</li>
-            <li>All AttendEase data stored locally on the device you delete from, including the on-device database and saved app preferences</li>
-        </ul>
-
-        <div class="card warn">
-            <span class="badge danger">Irreversible</span>
-            <p>There is no recovery, undo, or backup after deletion. If you want to keep your records, export a PDF report from the app before you delete your account.</p>
-        </div>
-
-        <h3>Data on your other devices</h3>
-        <p>Other devices may still hold local copies until AttendEase runs local cleanup on them. You can remove those copies by clearing app storage or uninstalling the app. You can clear browser copies through your browser's site settings.</p>
-
-        <h3>Retention</h3>
-        <table>
-            <tr>
-                <th>Data</th>
-                <th>Retention after deletion</th>
-            </tr>
-            <tr>
-                <td>Account record and profile information</td>
-                <td>Deleted immediately; no retention period</td>
-            </tr>
-            <tr>
-                <td>Cloud-synced attendance data, bug reports, and pending transfers (Firestore)</td>
-                <td>Removed by background cleanup after the sign-in is deleted</td>
-            </tr>
-            <tr>
-                <td>Local on-device data</td>
-                <td>Deleted immediately on the device you delete from</td>
-            </tr>
-            <tr>
-                <td>Anonymous analytics events and advertising ID</td>
-                <td>Not linked to your identity and cannot be traced back to you; retained in aggregate by Firebase Analytics for up to 14 months</td>
-            </tr>
-        </table>
-        <p>During cloud cleanup, AttendEase creates a temporary record containing only the deleted account ID and its expiry time. It prevents older sessions from recreating deleted data. The record expires after 24 hours and Firestore removes it automatically.</p>
-
-        <h2 id="delete-some-data">Deleting only some of your data</h2>
-        <p>You do not have to delete your whole account to remove data. You can keep your AttendEase account and still delete parts of it:</p>
-        <ul>
-            <li><strong>Delete individual subjects:</strong> go to <strong>Profile</strong> → <strong>Edit Subjects</strong> and tap the delete icon next to any subject. This removes the subject together with its attendance records, on your device and in your cloud copy.</li>
-            <li><strong>Clear all academic data:</strong> re-importing an attendance report offers to replace your existing records, which clears the previous subjects, attendance records, timetable, and import history while your account stays intact.</li>
-            <li><strong>Remove local data only:</strong> clear the app's storage in your device settings, or uninstall the app. Your account and any cloud copy remain.</li>
-        </ul>
-        <p>You can also email <a href="mailto:parthrathod05066@gmail.com?subject=AttendEase%20Partial%20Data%20Deletion%20Request">parthrathod05066@gmail.com</a> and ask us to delete specific data without closing your account. Tell us the Google account email you signed in with and what you want removed. Email requests are handled within <strong>30 days</strong>.</p>
-        <p><strong>What is kept:</strong> your account, sign-in details, and profile information stay in place, along with any subjects and records you did not delete. Deleted items are removed from your device and your cloud copy immediately, and from Google Cloud backups within 30 days. Anonymous analytics are not linked to your identity and are unaffected. See <a href="#what-gets-deleted">What gets deleted</a> for the full retention table.</p>
-
-        <h2>Using AttendEase without an account</h2>
-        <p>An account is optional. AttendEase works fully offline with your data stored only on your device. If you never sign in, there is nothing to delete on our side — clearing the app's data or uninstalling it removes everything.</p>
-
-        <h2>Questions</h2>
-        <div class="card">
-            <p><strong>Email:</strong> <a href="mailto:parthrathod05066@gmail.com">parthrathod05066@gmail.com</a></p>
-            <p><strong>Privacy Policy:</strong> <a href="/privacy-policy">attendease-cbc6f.web.app/privacy-policy</a></p>
-        </div>
-
-        <h2>Source code</h2>
-        <p>AttendEase is developed on GitHub. You can browse the project, follow releases, or report an issue there:</p>
-        <div class="card">
-            <p><strong>GitHub:</strong> <a href="https://github.com/PaRth0566/AttendEase" target="_blank" rel="noopener">github.com/PaRth0566/AttendEase</a></p>
-        </div>
-
+        <section id="delete">
+            <h2>Delete your AttendEase account</h2>
+            <div class="option-grid">
+                <div class="card">
+                    <h3>In Android or the signed-in web app</h3>
+                    <ol>
+                        <li>Sign in to AttendEase.</li>
+                        <li>Open <strong>Profile → Account Settings → Danger Zone</strong>.</li>
+                        <li>Choose <strong>Delete Account</strong>, enter <code>DELETE</code>, and select <strong>Delete Permanently</strong>.</li>
+                        <li>Verify your identity with Google or your account password if prompted.</li>
+                    </ol>
+                </div>
+                <div class="card">
+                    <h3>By email</h3>
+                    <p>Send your request from the email address you use for AttendEase if possible. Include the account email so we can verify ownership. Keep your passwords and attendance PDFs private.</p>
+                    <p><a href="mailto:parthrathod05066@gmail.com?subject=AttendEase%20Account%20Deletion%20Request">parthrathod05066@gmail.com</a></p>
+                    <p>We handle verified email requests within 30 days and reply when they are complete.</p>
+                </div>
+            </div>
+            <p class="notice"><strong>Account deletion is permanent.</strong> Export the records you want to keep before deleting your account.</p>
+        </section>
+        <section id="what-gets-deleted">
+            <h2>What gets deleted</h2>
+            <ul>
+                <li>Your AttendEase sign-in and account profile in Firebase Authentication.</li>
+                <li>Your Firestore attendance backup, pending data transfers and bug reports linked to your account. Cloud cleanup runs after the sign-in is deleted and retries if interrupted.</li>
+                <li>On the device or browser where you delete in Account Settings, the signed-in workspace’s local records and account settings are cleared. On Android the cleanup also removes stored SAP credentials and stops scheduled fetches.</li>
+            </ul>
+            <p>Clear app storage or browser site data on other devices to remove local copies there. Public website reports are stored separately. Copies you previously exported or shared stay where you saved or sent them. Your Google account and SVKM SAP account are separate from your AttendEase account.</p>
+        </section>
+        <section id="retention">
+            <h2>Data retention after deletion</h2>
+            <dl class="data-list">
+                <div><dt>Cloud cleanup</dt><dd>A temporary record with the deleted account ID and expiry time helps prevent old sessions from recreating data. The record is set to expire after 24 hours.</dd></div>
+                <div><dt>Provider records</dt><dd>Firebase applies its own retention periods to authentication logs and backup systems. See <a href="https://firebase.google.com/support/privacy">Firebase privacy and security</a>.</dd></div>
+                <div><dt>Android analytics</dt><dd>Account deletion does not automatically remove Firebase Analytics events and device identifiers. Contact us if your request also concerns analytics data.</dd></div>
+            </dl>
+        </section>
+        <section id="delete-some-data">
+            <h2>Remove data and keep your account</h2>
+            <dl class="data-list">
+                <div><dt>Public website report</dt><dd>Open <a href="/web/profile">Profile</a> and select <strong>Delete saved report</strong>, then confirm. This clears the report, targets, timetable, calendar edits and simulations in that browser. Clearing AttendEase site data also removes its saved local information.</dd></div>
+                <div><dt>Android guest records</dt><dd>Use <strong>Profile → Account Settings → Delete Account</strong> to close the guest session and clear its local records. Guest attendance has no cloud backup.</dd></div>
+                <div><dt>Individual records or cloud data</dt><dd>Edit or remove records in the app, or <a href="mailto:parthrathod05066@gmail.com?subject=AttendEase%20Data%20Deletion%20Request">request removal of specific account data by email</a>. Include your account email and what you want removed.</dd></div>
+            </dl>
+        </section>
         <footer>
-            <p>&copy; 2026 AttendEase. All rights reserved.</p>
-            <p><a href="/">Back to AttendEase</a></p>
+            <nav aria-label="Help and policies">
+            <a href="/web/faq">FAQ</a>
+            <a href="/web/terms">Terms &amp; Conditions</a>
+            <a href="/privacy-policy">Privacy Policy</a>
+            </nav>
         </footer>
-    </div>
+    </main>
 </body>
 </html>
