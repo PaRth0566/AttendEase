@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/attendance_chart_palette.dart';
+
 /// Shared by the public web screens and their Material overlays.
 /// Keep the document colors in web/appearance.css in sync for first paint.
 class WebPalette extends ThemeExtension<WebPalette> {
@@ -32,9 +34,9 @@ class WebPalette extends ThemeExtension<WebPalette> {
   Color get link => accent;
   Color get linkHover => ink;
 
-  Color get series1 => dark ? const Color(0xFFA2B6FF) : const Color(0xFF254CCD);
-  Color get series2 => dark ? const Color(0xFFF4A17E) : const Color(0xFFBE4B24);
-  Color get series3 => dark ? const Color(0xFF75D4AD) : const Color(0xFF208663);
+  Color get series1 => attendanceSeriesColors(brightness)[0];
+  Color get series2 => attendanceSeriesColors(brightness)[1];
+  Color get series3 => attendanceSeriesColors(brightness)[2];
 
   Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
   Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);

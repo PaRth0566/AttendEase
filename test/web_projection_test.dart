@@ -23,7 +23,7 @@ const _times = ['9:00:00 AM', '11:00:00 AM'];
 
 /// Four weeks from Mon 31 Aug 2026 to Fri 25 Sep. Subject 2 misses every
 /// 9:00 lecture, subject 1 misses every fourth one.
-WebReport _report({String termEnd = ''}) {
+WebReport _report({String termEnd = '', String collegeType = 'degree'}) {
   final lectures = <WebLecture>[];
   var n = 0;
   for (var d = DateTime(2026, 8, 31);
@@ -47,7 +47,7 @@ WebReport _report({String termEnd = ''}) {
     program: 'B.Tech',
     semester: '5',
     academicYear: '2026-27',
-    collegeType: 'degree',
+    collegeType: collegeType,
     startDate: '2026-08-31',
     endDate: '2026-09-25',
     fileName: 'r.pdf',
@@ -97,9 +97,10 @@ void main() {
         end: _end,
         custom: CustomScenario(countMode: true, missCount: miss),
       )!.lines[2].finalPct;
-      expect(pr.maxMiss, greaterThan(0));
-      expect(finish(pr.maxMiss), greaterThanOrEqualTo(75 - 1e-9));
-      expect(finish(pr.maxMiss + 1), lessThan(75));
+      final maxMiss = pr.maxMiss!;
+      expect(maxMiss, greaterThan(0));
+      expect(finish(maxMiss), greaterThanOrEqualTo(75 - 1e-9));
+      expect(finish(maxMiss + 1), lessThan(75));
     });
 
     test('the slider defaults to the budget and spreads misses evenly', () {
@@ -171,7 +172,7 @@ void main() {
         pr.lines[0].finalPct,
         closeTo((pr.attended + 19) / (pr.total + 20) * 100, 1e-9),
       );
-      expect(pr.maxMiss, plain.maxMiss - 1);
+      expect(pr.maxMiss, plain.maxMiss! - 1);
     });
 
     test('lectures the portal has not marked are reported, not counted', () {
@@ -303,6 +304,71 @@ void main() {
         find.textContaining('Even attending every Networks lecture'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Junior College offers overall and subject projections', (
+      tester,
+    ) async {
+      final report = _report(collegeType: 'junior', termEnd: '2026-10-09');
+      await pump(tester, report);
+      Projection chart() => tester
+          .widget<WebProjectionChart>(find.byType(WebProjectionChart))
+          .projection;
+
+      expect(find.text('Show'), findsOneWidget);
+      expect(chart().total, 40);
+      expect(chart().target, 75);
+      await tester.tap(find.text('Overall'));
+      await tester.pumpAndSettle();
+      expect(find.text('Algorithms'), findsOneWidget);
+      await tester.tap(find.text('Networks').last);
+      await tester.pumpAndSettle();
+      expect(chart().total, 20);
+      expect(chart().attended, 12);
+      expect(chart().left, 10);
+      expect(chart().target, isNull);
+      expect(chart().maxMiss, isNull);
+      expect(
+        find.textContaining('applies to overall attendance'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Miss a number'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+
+      await tester.tap(find.text('Networks'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Overall').last);
+      await tester.pumpAndSettle();
+      expect(chart().total, 40);
+      expect(chart().target, 75);
+    });
+
+    testWidgets('a subject without attendance keeps the selector available', (
+      tester,
+    ) async {
+      final report = _report(collegeType: 'junior');
+      await pump(
+        tester,
+        report.copyWith(
+          lectures: report.lectures.where((l) => l.subjectId == 1).toList(),
+        ),
+      );
+      await tester.tap(find.text('Overall'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Networks').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(WebProjectionChart), findsNothing);
+      expect(
+        find.text('There is no recorded attendance for Networks yet.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Networks'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Overall').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(WebProjectionChart), findsOneWidget);
     });
 
     Future<Offset Function(int)> pumpRangeChart(WidgetTester tester) async {

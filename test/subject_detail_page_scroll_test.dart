@@ -130,14 +130,18 @@ void main() {
   testWidgets('the section header scrolls away with the cards', (tester) async {
     await pumpDetail(tester);
 
-    final headerBefore = tester.getTopLeft(find.text('Attendance History')).dy;
+    await tester.scrollUntilVisible(find.text('Attendance History'), 80);
+    await tester.pumpAndSettle();
+    final header = find.text('Attendance History', skipOffstage: false);
+    final headerBefore = tester.getTopLeft(header).dy;
+    final offsetBefore = offset(tester);
 
-    await tester.drag(find.text('Attendance History'), const Offset(0, -200));
+    await tester.drag(header, const Offset(0, -140));
     await tester.pumpAndSettle();
 
-    expect(offset(tester), greaterThan(0));
+    expect(offset(tester), greaterThan(offsetBefore));
     expect(
-      tester.getTopLeft(find.text('Attendance History')).dy,
+      tester.getTopLeft(header).dy,
       lessThan(headerBefore),
     );
   });

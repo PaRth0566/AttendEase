@@ -7,6 +7,7 @@ import '../theme/app_page_transition.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/signup_screen.dart';
 import '../screens/calendar/calender_screen.dart';
+import '../screens/dashboard/attendance_forecast_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/dashboard/refresh_pdf_screen.dart';
 import '../screens/profile/account_settings_screen.dart';
@@ -36,6 +37,13 @@ class AppRouter {
   static const accountStoragePath = '/account-storage';
   static final GlobalKey<NavigatorState> rootNavigatorKey =
       GlobalKey<NavigatorState>();
+
+  static final attendanceForecastRoute = GoRoute(
+    path: AttendanceForecastScreen.routeSegment,
+    parentNavigatorKey: rootNavigatorKey,
+    pageBuilder: (context, state) =>
+        AppPageTransition.page(state, const AttendanceForecastScreen()),
+  );
 
   static bool _waitingForWebFirstRoute = false;
 
@@ -248,6 +256,7 @@ class AppRouter {
                 path: '/app/dashboard',
                 builder: (context, state) => const DashboardScreen(),
                 routes: [
+                  if (!kIsWeb) attendanceForecastRoute,
                   GoRoute(
                     path: 'subject-detail',
                     parentNavigatorKey: rootNavigatorKey,

@@ -198,6 +198,7 @@ class PdfAttendanceImportService {
         status: normalized.status,
         source: 'pdf',
         originalStatus: normalized.status,
+        lectureTime: normalized.time,
       );
       recordsImported++;
     }
@@ -491,6 +492,7 @@ class PdfAttendanceImportService {
       date: date,
       subjectName: subjectName,
       status: status,
+      time: record['time']?.toString().trim() ?? '',
     );
   }
 }
@@ -499,10 +501,12 @@ class _NormalizedPdfRecord {
   final String date;
   final String subjectName;
   final String status;
+  final String time;
 
   const _NormalizedPdfRecord({
     required this.date,
     required this.subjectName,
     required this.status,
+    required this.time,
   });
 }

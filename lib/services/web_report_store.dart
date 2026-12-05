@@ -5,63 +5,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:intl/intl.dart';
 
+import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
 import 'local_pdf_parser.dart';
 
-/// One lecture row from an uploaded report.
-///
-/// [date] keeps the parser's `yyyy-MM-dd` form, including the `_n` suffix it
-/// adds to a second lecture of the same subject on one day, so the shape stays
-/// interchangeable with what `calculation_utils.dart` expects.
+export '../models/attendance_schedule.dart' show TimetableSlot;
+
+/// An uploaded lecture with its optional original status for undoing edits.
 @immutable
-class WebLecture {
-  final String date;
-  final int subjectId;
-  final String time;
-
-  /// `P` present, `A` absent, `NU` not updated yet, `NC` not conducted.
-  final String status;
-
-  /// The status the report itself carried, set only once the user has changed
-  /// it from the calendar. Lets the UI flag and revert local edits.
+class WebLecture extends ProjectionLecture {
+  /// The status the original report carried before the first edit.
   final String? originalStatus;
 
-  /// A "what if" lecture the user marked on a day after the report ends. It
-  /// counts toward every number exactly like a real one, but is drawn faded
-  /// and can be cleared in one go.
-  final bool simulated;
-
   const WebLecture({
-    required this.date,
-    required this.subjectId,
-    required this.time,
-    required this.status,
+    required super.date,
+    required super.subjectId,
+    required super.time,
+    required super.status,
     this.originalStatus,
-    this.simulated = false,
+    super.simulated,
   });
-
-  /// Unique within a report: the parser already de-duplicates on
-  /// subject + date + time.
-  String get key => '$date|$subjectId|$time';
-
-  String get baseDate => date.split('_').first;
-
-  DateTime? get day => DateTime.tryParse(baseDate);
 
   bool get isEdited =>
       !simulated && originalStatus != null && originalStatus != status;
-
-  /// Minutes since midnight for ordering a day's lectures, from "9:20:01 AM".
-  int get minuteOfDay {
-    final m = RegExp(
-      r'(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)',
-      caseSensitive: false,
-    ).firstMatch(time);
-    if (m == null) return 0;
-    var h = int.parse(m.group(1)!) % 12;
-    if (m.group(3)!.toUpperCase() == 'PM') h += 12;
-    return h * 60 + int.parse(m.group(2)!);
-  }
 
   WebLecture withStatus(String next) => WebLecture(
     date: date,
@@ -95,32 +61,9 @@ class WebLecture {
   );
 }
 
-/// One recurring lecture in the weekly timetable.
-@immutable
-class TimetableSlot {
-  final int subjectId;
-
-  /// Display time such as `9:20:00 AM`; empty when unknown.
-  final String time;
-
-  const TimetableSlot(this.subjectId, this.time);
-
-  int get minuteOfDay => WebLecture(
-    date: '',
-    subjectId: subjectId,
-    time: time,
-    status: 'NU',
-  ).minuteOfDay;
-
-  Map<String, dynamic> toJson() => {'s': subjectId, 't': time};
-
-  factory TimetableSlot.fromJson(Map<String, dynamic> j) =>
-      TimetableSlot((j['s'] as num).toInt(), (j['t'] ?? '') as String);
-}
-
 /// Everything the web dashboard, calendar and profile need, read from one PDF.
 @immutable
-class WebReport {
+class WebReport implements ProjectionSchedule {
   final String studentName;
   final String program;
   final String semester;
@@ -146,6 +89,7 @@ class WebReport {
 
   /// Per-lecture rows. Empty for AI-summarised reports, which only carry
   /// totals — those live in [fixedStats] instead.
+  @override
   final List<WebLecture> lectures;
   final Map<int, Map<String, int>> fixedStats;
 
@@ -213,6 +157,7 @@ class WebReport {
   int get simulatedCount => lectures.where((l) => l.simulated).length;
 
   /// The last day the report itself covers. Days after it can be simulated.
+  @override
   late final DateTime? lastRecordedDay = _findLastRecordedDay();
 
   DateTime? _findLastRecordedDay() {
@@ -257,6 +202,7 @@ class WebReport {
   }
 
   /// [expectedOn] for every day in `(from, to]`, building the week once.
+  @override
   List<WebLecture> expectedBetween(DateTime from, DateTime to) {
     final weekly = weeklySlots;
     final out = <WebLecture>[];

@@ -38,6 +38,8 @@ class LocalDataResetService {
       key.startsWith('semester_end') ||
       key.startsWith('junior_term_start') ||
       key.startsWith('junior_term_end') ||
+      key.startsWith('forecast_term_end_') ||
+      key.startsWith('forecast_timetable_') ||
       key.startsWith('report_fingerprint_');
 
   /// Drops every subject, timetable entry, attendance record and imported-date
