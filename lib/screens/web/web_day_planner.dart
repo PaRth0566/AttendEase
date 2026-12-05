@@ -222,7 +222,7 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             WebControlGrid(
-              minItemWidth: 84,
+              minItemWidth: 108,
               maxColumns: 5,
               children: [
                 for (final day in days)
@@ -233,10 +233,31 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
                       if (date != day) _select(day);
                     },
                   ),
-                WebChoiceChip.action(
-                  icon: Icons.calendar_month_outlined,
-                  label: 'Pick a date',
+                OutlinedButton(
                   onPressed: () => _pick(first, last, date),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.accent,
+                    backgroundColor: p.raised,
+                    side: BorderSide(color: p.ruleStrong),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 46),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    textStyle: sans(13, p.accent, weight: FontWeight.w600),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 5,
+                    children: [
+                      Icon(Icons.calendar_month_outlined, size: 15),
+                      Flexible(
+                        child: Text('Pick a date', textAlign: TextAlign.center),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

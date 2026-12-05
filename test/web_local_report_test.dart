@@ -972,7 +972,7 @@ void main() {
       expect(tester.getRect(dates.at(1)).top, firstDate.top);
       expect(tester.getRect(dates.at(2)).left, firstDate.left);
       expect(tester.getSize(dates.at(3)), firstDate.size);
-      final picker = find.widgetWithText(ActionChip, 'Pick a date');
+      final picker = find.widgetWithText(OutlinedButton, 'Pick a date');
       expect(tester.getSize(picker), firstDate.size);
       expect(
         tester.getRect(picker).top,
@@ -1009,9 +1009,24 @@ void main() {
       expect(tester.getRect(picker).left - lastDate.right, 8);
       await Scrollable.ensureVisible(tester.element(picker), alignment: 0.5);
       await tester.pumpAndSettle();
+      final planner = find.byType(WebDayPlanner);
+      final pickerRect = tester.getRect(picker);
+      final blankSpace = Offset(pickerRect.right + 30, pickerRect.center.dy);
+      final plannerRect = tester.getRect(planner);
+      expect(plannerRect.contains(blankSpace), isTrue);
+      await tester.tapAt(blankSpace);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(planner), plannerRect);
+      expect(tester.getRect(picker), pickerRect);
+      expect(find.byType(DatePickerDialog), findsNothing);
       await tester.tap(picker);
       await tester.pumpAndSettle();
       expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(tester.getRect(planner), plannerRect);
+      expect(tester.getRect(picker), pickerRect);
     });
 
     testWidgets('a returning browser opens the saved dashboard directly', (tester) async {
