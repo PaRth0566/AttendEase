@@ -21,12 +21,14 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 Widget _harness({
   required double alignmentOverride,
   required ValueChanged<int> onTabSelected,
+  Brightness brightness = Brightness.dark,
 }) {
+  final light = brightness == Brightness.light;
   return LiquidGlassWidgets.wrap(
     child: MaterialApp(
-      theme: AppTheme.darkTheme,
+      theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
       home: AdaptiveLiquidGlassLayer(
-        settings: GlassNavTheme.settings(Brightness.dark),
+        settings: GlassNavTheme.settings(brightness),
         child: Scaffold(
           extendBody: true,
           body: const SizedBox.expand(),
@@ -34,7 +36,14 @@ Widget _harness({
             selectedIndex: 0,
             alignmentOverride: alignmentOverride,
             onTabSelected: onTabSelected,
-            settings: GlassNavTheme.settings(Brightness.dark),
+            settings: GlassNavTheme.settings(brightness),
+            retainIndicatorTint: light,
+            indicatorColor: light
+                ? GlassNavTheme.selectionTint(brightness)
+                : null,
+            indicatorSettings: light
+                ? GlassNavTheme.travellingPill(brightness)
+                : null,
             barHeight: GlassNavTheme.barHeight,
             barBorderRadius: GlassNavTheme.barRadius,
             horizontalPadding: GlassNavTheme.horizontalInset,
@@ -61,16 +70,81 @@ Widget _harness({
 /// `alignment`, but the key says which one is meant. See
 /// `bottom_nav_pill_test.dart` for why the chip exists.
 double _pillX(WidgetTester tester) {
-  final dynamic indicator =
-      tester.widget(find.byKey(const Key('nav_selection_pill')));
+  final dynamic indicator = tester.widget(
+    find.byKey(const Key('nav_selection_pill')),
+  );
   return (indicator.alignment as Alignment).x;
 }
 
 void main() {
-  testWidgets('dragging the bar moves the pill off the override position',
-      (tester) async {
+  testWidgets(
+    'light pill keeps translucent color and its glass lens in motion',
+    (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          alignmentOverride: -1,
+          onTabSelected: (_) {},
+          brightness: Brightness.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byType(GlassTabBar));
+      final finger = await tester.startGesture(
+        Offset(bar.left + bar.width * .2, bar.center.dy),
+      );
+      await finger.moveBy(Offset(bar.width * .55, 0));
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      final tint = GlassNavTheme.selectionTint(Brightness.light);
+      final pill = find.byKey(const Key('nav_selection_pill'));
+      final fill = find.descendant(
+        of: pill,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).color == tint,
+        ),
+      );
+      expect(fill, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: fill,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Opacity && widget.opacity == 1,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(tint.a, lessThan(.3));
+      expect(
+        tester
+            .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator),
+            )
+            .any(
+              (indicator) =>
+                  indicator.paintGlass &&
+                  indicator.thickness > .05 &&
+                  indicator.settings!.glassColor.a < .3,
+            ),
+        isTrue,
+      );
+      expect(_pillX(tester), greaterThan(-.5));
+      await finger.up();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('dragging the bar moves the pill off the override position', (
+    tester,
+  ) async {
     // Override pins the pill to tab 0 (alignment -1). A bar drag must still win.
-    await tester.pumpWidget(_harness(alignmentOverride: -1, onTabSelected: (_) {}));
+    await tester.pumpWidget(
+      _harness(alignmentOverride: -1, onTabSelected: (_) {}),
+    );
     await tester.pumpAndSettle();
 
     final Rect bar = tester.getRect(find.byType(GlassTabBar));
@@ -98,8 +172,9 @@ void main() {
 
   testWidgets('releasing a drag selects the dragged-to tab', (tester) async {
     int? selected;
-    await tester
-        .pumpWidget(_harness(alignmentOverride: -1, onTabSelected: (i) => selected = i));
+    await tester.pumpWidget(
+      _harness(alignmentOverride: -1, onTabSelected: (i) => selected = i),
+    );
     await tester.pumpAndSettle();
 
     final Rect bar = tester.getRect(find.byType(GlassTabBar));

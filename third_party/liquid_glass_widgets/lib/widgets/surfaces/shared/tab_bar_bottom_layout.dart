@@ -82,6 +82,7 @@ class TabBarBottomLayout extends StatefulWidget {
     this.pressScale = 1.04,
     this.platformViewBackdrop = false,
     this.staticIndicator = false, // AttendEase patch
+    this.retainIndicatorTint = false,
     this.adaptiveBrightness = false,
     this.onBrightnessChanged,
     this.brightnessOverride,
@@ -141,6 +142,7 @@ class TabBarBottomLayout extends StatefulWidget {
 
   /// AttendEase patch: forwarded to [TabIndicator.staticIndicator].
   final bool staticIndicator;
+  final bool retainIndicatorTint;
   final bool adaptiveBrightness;
   final ValueChanged<Brightness>? onBrightnessChanged;
   final ValueListenable<Brightness>? brightnessOverride;
@@ -280,6 +282,7 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
                           indicatorExpansion: widget.indicatorExpansion,
                           platformViewBackdrop: widget.platformViewBackdrop,
                           staticIndicator: widget.staticIndicator,
+                          retainIndicatorTint: widget.retainIndicatorTint,
                           interactionGlowColor:
                               widget.interactionBehavior.hasGlow
                                   ? effectiveInteractionGlowColor

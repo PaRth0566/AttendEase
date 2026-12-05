@@ -392,6 +392,7 @@ class TabIndicator extends StatefulWidget {
     this.interactionScale = 1.0,
     this.platformViewBackdrop = false,
     this.staticIndicator = false, // AttendEase patch
+    this.retainIndicatorTint = false,
     super.key,
   });
 
@@ -455,6 +456,7 @@ class TabIndicator extends StatefulWidget {
   /// engages. Forwarded to [AnimatedGlassIndicator.staticPill]; see that field
   /// for why the web build needs it.
   final bool staticIndicator;
+  final bool retainIndicatorTint;
 
   @override
   State<TabIndicator> createState() => TabIndicatorState();
@@ -862,6 +864,7 @@ class TabIndicatorState extends State<TabIndicator>
               settings: widget.indicatorSettings,
               stretchAlongMotion: true, // AttendEase patch
               staticPill: widget.staticIndicator, // AttendEase patch
+              retainTint: widget.retainIndicatorTint,
               backgroundKey: widget.platformViewBackdrop
                   ? _iconLayerKey
                   : widget.backgroundKey,
@@ -1017,6 +1020,7 @@ class TabIndicatorState extends State<TabIndicator>
                     settings: widget.indicatorSettings,
                     stretchAlongMotion: true, // AttendEase patch
                     staticPill: widget.staticIndicator, // AttendEase patch
+                    retainTint: widget.retainIndicatorTint,
                     backgroundKey: widget.platformViewBackdrop
                         ? _iconLayerKey
                         : widget.backgroundKey,
