@@ -1,32 +1,29 @@
-AttendEase keeps your college attendance under control. Set up your timetable once, mark each lecture as you go, and always know exactly where you stand against your attendance requirement.
+Can you miss Friday’s lecture and still meet your attendance target? AttendEase checks your timetable and attendance record to show which days you can skip, which subjects need attention, and how many lectures you need to attend to get back on track.
 
-Instead of guessing whether you can afford to miss tomorrow's lecture, AttendEase does the arithmetic for you — per subject and for the semester overall.
+Start with your PDF or build your timetable
 
-WHAT YOU CAN DO
+If you study at an SVKM college, import a supported attendance report PDF from the SAP student portal. AttendEase reads the subjects, lecture dates and attendance marks on your phone, so you can start midway through a term with your history in place. At any college, you can also add subjects, set your targets and build a weekly timetable manually.
 
-• Build your semester: subjects, weekly timetable slots, and semester start and end dates.
-• Mark attendance in a tap — one lecture at a time, or a whole day at once.
-• Watch your live percentage for every subject and for the semester overall, measured against the target you set.
-• See which upcoming lectures you can miss while staying above your target, and which ones would push you below it.
-• Review any stretch of the semester with a calendar view and custom date-range reports.
-• Open any subject for its full session-by-session history.
-• Import your college attendance report PDF and let AttendEase fill in your records, so you are not starting from zero in the middle of a semester.
-• Export or share a clean PDF summary of your attendance whenever you need to show it.
-• Sign in to back up and restore everything, so a new phone does not mean starting over — or stay in guest mode and keep every record on your device.
-• Light and dark themes that follow your system setting.
+Keep your SVKM attendance up to date
 
-PRIVACY
+Connect your SVKM account to refresh your records when you open the app during portal hours. Turn on Nightly fetch and choose a time between 6:00 PM and 6:59 AM to check for a new report, even when the app is closed. You can get a notification with your latest percentage, fetch a report manually, pause updates or disconnect your account. Degree College students can also fetch missing reports for past semesters.
 
-• Attendance report PDFs are read on your device. The file itself is never uploaded from the Android app.
-• No ads and no third-party trackers. Firebase Analytics records anonymous usage statistics such as app opens and screen views.
-• Cloud backup is optional and tied to your own account. You can delete your account and everything in it from inside the app.
+Plan around your college’s attendance rules
 
-WHO IT IS FOR
+In Degree College mode, track your overall semester target alongside the minimum for each subject. The weekly skip planner uses both when checking whether you can miss a day. Open a subject to see its safe-to-skip dates or how many consecutive lectures you need to reach its target.
 
-Students on a fixed weekly timetable who have to stay above a minimum attendance percentage, whether that is 75% or whatever your institution requires.
+In Junior College mode, track FYJC or SYJC attendance against the 75% overall requirement. You can still review each subject’s percentage and lecture history while planning around your overall standing.
 
-GOOD TO KNOW
+Mark a lecture or review a whole month
 
-Report import recognises the report formats AttendEase currently supports. If yours is not recognised yet, you can still track everything manually, and you can send us the details from the in-app bug report screen.
+Mark one lecture at a time or a whole day in one go. The colour-coded calendar shows days you attended every class, days you missed and days with a mix of both. Tap a date to check individual lectures, correct a mark or add a missing record. Lectures marked as not conducted stay out of your attendance percentage.
 
-AttendEase is open source. You can read the code, file an issue, or contribute at github.com/PaRth0566/AttendEase
+Export a report you can share
+
+Choose a semester, Junior College term or custom date range to see your attended and conducted lectures, overall percentage and subject breakdown. Tap a subject to inspect the records behind its total, or share a PDF summary with a parent or mentor.
+
+Offline access and backup
+
+View saved records and check your attendance calculations offline. Start in guest mode or sign in to restore a cloud backup on another phone. On Android, AttendEase reads imported PDFs on your device. If you connect SAP, your password stays in secure storage on your phone and is used to sign in to the SVKM portal.
+
+AttendEase is open source and supports light, dark and system themes.

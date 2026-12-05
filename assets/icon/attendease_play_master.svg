@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>AttendEase</title>
+  <desc>A blue A, checkmark and clock on a solid charcoal square.</desc>
+  <rect width="512" height="512" fill="#252525"/>
+  <g transform="translate(256 256) scale(.57) translate(-538 -507)">
+    <g fill="#29add5">
+      <!-- The diagonal gaps separate the checkmark from the two legs of the A. -->
+      <path d="M194 730 L404 263 C421 224 453 198 498 198 C540 198 573 224 591 264
+               L642 380 Q593 411 545 467 L497 357 L428 518
+               C402 485 363 484 338 507 C312 531 312 565 330 592
+               L372 648 L318 771 C305 804 285 817 255 817 C210 817 179 777 194 730 Z"/>
+      <path d="M597 585 L612 565 C639 618 694 651 763 649 L798 731
+               C817 775 786 817 742 817 C709 817 686 797 674 770 Z"/>
+      <path d="M340 579 C325 557 329 530 349 514 C370 497 397 505 412 526
+               L458 594 C522 509 592 426 654 386 C687 366 719 359 747 361
+               L747 403 C698 403 662 447 648 492 L618 537 L501 692
+               C481 721 441 722 419 694 Z"/>
+    </g>
+    <circle cx="747" cy="498" r="115" fill="none" stroke="#29add5" stroke-width="43"/>
+    <g fill="none" stroke="#29add5" stroke-linecap="round">
+      <path d="M747 421v10 M824 498h-10 M747 575v-10 M670 498h10" stroke-width="12"/>
+      <path d="M747 449v49l39 24" stroke-linejoin="round" stroke-width="18"/>
+    </g>
+  </g>
+</svg>

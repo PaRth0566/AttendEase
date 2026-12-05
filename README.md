@@ -2,13 +2,13 @@
   <h1>AttendEase</h1>
   <img src="assets/icon/app_icon2.png" alt="Attend Ease Logo" width="120" height="120" /><br /><br />
 <a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" width="315" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app/web/home"><img src="https://img.shields.io/badge/Open_the-Website-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open the AttendEase website" width="298" height="40" hspace="8" vspace="4" /></a><br><br>
-<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.3-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.3" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Dart-3.10.7%2B-40C4FF?labelColor=333333&logo=dart&logoColor=40C4FF" alt="Dart 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
+<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.4-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.4" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Dart-3.10.7%2B-40C4FF?labelColor=333333&logo=dart&logoColor=40C4FF" alt="Dart 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
 </div>
 
 ---
 ### 📖 Description
 
-<img src="assets/All%208%20screens/feature%20banner.png" alt="AttendEase feature banner" width="100%" />
+<img src="assets/All%209%20Screens/feature%20banner.png" alt="AttendEase dashboard and overnight attendance sync" width="100%" />
 
 **AttendEase** helps SVKM students answer *can I skip this lecture and still meet my attendance targets?* Import a detailed SAP attendance PDF to see your overall and subject attendance, look back at individual lectures, and plan what to attend next. AttendEase supports Degree College and Junior College (FYJC and SYJC).
 
@@ -26,11 +26,11 @@
 ### 📸 Screenshots
 
 <div align="center">
-  <a href="assets/All%208%20screens/all_screens.png"><img src="assets/All%208%20screens/all_screens.png" alt="Dashboard, PDF sync, calendar, profile and reports screens" width="100%" /></a>
+  <a href="assets/All%209%20Screens/all_screens.png"><img src="assets/All%209%20Screens/all_screens.png" alt="Nine AttendEase slides showing the dashboard, skip planner, PDF import, nightly sync, subject details, calendar, analytics, PDF export, and profile" width="100%" /></a>
   <p align="center">
   <sub>
-    <i>Dashboard · Smart Bunk Calculator · 1-Tap PDF Sync · Detailed Subject Insights</i><br />
-    <i>Visual Monthly Calendar · Flexible Attendance Analytics · 1-Tap PDF Export &amp; Share · Profile &amp; Settings Hub</i>
+    <i>Dashboard · Skip Planner · PDF Import · Nightly SAP Sync · Subject Details</i><br />
+    <i>Monthly Calendar · Attendance Analytics · PDF Export &amp; Share · Profile &amp; Settings</i>
     <br /><br />
     Tap the strip to open it full size.
   </sub>
@@ -53,6 +53,8 @@
 
 - **Degree and Junior College rules** handle configurable subject targets for Degree College and a fixed 75% overall target for FYJC and SYJC.
 - **Skip and recovery estimates** show how many classes you can miss, how many you need to attend, and which days can be taken off together. See [Attendance Calculation & Skip Logic](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md).
+- **Attendance Forecast on Android** opens from the Dashboard’s **Overall Attendance** card. Compare your running attendance with term-end projections for attending every lecture, keeping your recent pace, or missing selected lectures. The forecast uses the timetable in **Profile**, recalculates when records change, and works offline.
+- **Subject attendance line graphs on Android** show how your running percentage changed over time. Open a subject from the Dashboard and drag one finger to inspect a date or hold two fingers to compare dates. The graphs update when you change a record or import a new report, and the tooltips follow your light or dark theme.
 - **Calendar and subject reports** show lecture-by-lecture history. On Android you can mark attendance, edit records, and export or share PDF reports.
 - **Interactive web landing page** previews the day-off planner, term-end graph, attendance grid, and lecture budget using a sample report.
 - **Web day-off planner and lecture budget** let you try missing specific classes, save the plan to Calendar, and see how many lectures you need to attend. Choose the next 10 or 20 lectures or enter a custom count. The budget shows an overall minimum and includes subject minimums when subject targets apply.
