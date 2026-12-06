@@ -42,7 +42,7 @@ class AppRouter {
     path: AttendanceForecastScreen.routeSegment,
     parentNavigatorKey: rootNavigatorKey,
     pageBuilder: (context, state) =>
-        AppPageTransition.page(state, const AttendanceForecastScreen()),
+        AppPageTransition.slidePage(state, const AttendanceForecastScreen()),
   );
 
   static bool _waitingForWebFirstRoute = false;

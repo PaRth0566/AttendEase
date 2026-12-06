@@ -14,6 +14,7 @@ import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/attendance_chart_palette.dart';
 import 'package:attend_ease/utils/attendance_projection.dart';
 import 'package:attend_ease/widgets/attendance_history_chart.dart';
+import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/widgets/attendance_line_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -162,6 +164,192 @@ void main() {
     expect(ready, findsOneWidget);
   }
 
+  testWidgets('many lecture times stay compact until the picker opens', (
+    tester,
+  ) async {
+    const times = [
+      '7:00:00 AM',
+      '8:00:00 AM',
+      '10:20:00 AM',
+      '11:20:00 AM',
+      '12:00:00 PM',
+      '1:30:00 PM',
+      '3:45:00 PM',
+      '6:00:00 PM',
+    ];
+    final subjects = [
+      for (var index = 0; index < times.length; index++) 'Subject $index',
+    ];
+    await tester.runAsync(() async {
+      await TimetableDao().deleteEntriesForDay(DateTime.monday, semester);
+      await PdfAttendanceImportService().replaceSemesterFromParsedPdf(
+        semester: semester,
+        data: {
+          'subjects': subjects,
+          'attendanceRecords': [
+            for (final date in [firstDay, lastDay])
+              for (final (index, time) in times.indexed)
+                {
+                  'subject': subjects[index],
+                  'date': date,
+                  'time': time,
+                  'status': 'P',
+                },
+          ],
+          'inferredTimetable': {DateTime.monday: subjects},
+        },
+      );
+    });
+    final chart = find.byType(AttendanceLineChart);
+    await pumpPage(
+      tester,
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const AttendanceForecastScreen(),
+      ),
+      chart,
+    );
+    tester.view.physicalSize = const Size(320, 740);
+    await tester.pumpAndSettle();
+    final forecastTheme = Theme.of(tester.element(chart));
+    expect(forecastTheme.cardTheme.color, forecastTheme.colorScheme.surface);
+    expect(
+      forecastTheme.scaffoldBackgroundColor,
+      isNot(forecastTheme.cardTheme.color),
+    );
+
+    final choose = find.text('Choose times');
+    expect(find.widgetWithText(FilterChip, 'Mon'), findsOneWidget);
+    expect(find.text('7:00 AM'), findsOneWidget);
+    expect(find.text('6:00 PM'), findsNothing);
+    await tester.ensureVisible(choose);
+    await tester.tap(choose);
+    await tester.pumpAndSettle();
+    expect(find.text('Morning'), findsOneWidget);
+    expect(find.text('Afternoon'), findsOneWidget);
+    expect(find.text('Evening'), findsOneWidget);
+    await tester.tap(find.text('Clear'));
+    final evening = find.text('6:00 PM');
+    await tester.ensureVisible(evening);
+    await tester.tap(evening);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('6:00 PM'), findsOneWidget);
+    expect(
+      tester.widget<AttendanceLineChart>(chart).projected.last.short,
+      'Skip 6:00 PM',
+    );
+
+    await tester.tap(choose);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<AttendanceLineChart>(chart).projected.last.short,
+      'Skip 6:00 PM',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a date range updates the Android forecast and subject summary', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month, now.day + 1);
+    final last = DateTime(now.year, now.month, now.day + 7);
+    await service.setTermEnd(semester, last);
+    final chart = find.byType(AttendanceLineChart);
+    await pumpPage(
+      tester,
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const AttendanceForecastScreen(),
+      ),
+      chart,
+    );
+    final mode = find.text('Date range');
+    tester.view.physicalSize = const Size(320, 740);
+    await tester.pumpAndSettle();
+    final modes = [
+      'Days & times',
+      'Lecture count',
+      'Specific dates',
+      'Date range',
+    ];
+    final top = tester
+        .getTopLeft(
+          find.ancestor(of: mode, matching: find.byType(InkWell)).first,
+        )
+        .dy;
+    for (final option in modes) {
+      final button = find
+          .ancestor(of: find.text(option), matching: find.byType(InkWell))
+          .first;
+      expect(tester.getTopLeft(button).dy, top);
+    }
+    await tester.ensureVisible(mode);
+    await tester.pumpAndSettle();
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Both dates are included.'), findsOneWidget);
+    final picker = find.text('Pick a date range');
+    await tester.ensureVisible(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AbsenceCalendarDialog);
+    expect(dialog, findsOneWidget);
+    final calendar = find.byType(TableCalendar<void>);
+    expect(tester.getSize(calendar).height, lessThan(370));
+    Finder day(DateTime date) =>
+        find.descendant(of: calendar, matching: find.text('${date.day}'));
+    await tester.tap(day(first));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap the last day off'), findsOneWidget);
+    if (first.month != last.month) {
+      await tester.tap(
+        find.descendant(
+          of: calendar,
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(day(last));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply range'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<AttendanceLineChart>(chart).projected.last.label,
+      'Skip date range (1 lecture)',
+    );
+    final impact = find.text('Impact of your planned absence');
+    final whatIf = find.text('What if I miss lectures?');
+    expect(
+      tester.getBottomLeft(chart).dy,
+      lessThan(tester.getTopLeft(whatIf).dy),
+    );
+    expect(
+      tester.getBottomLeft(whatIf).dy,
+      lessThan(tester.getTopLeft(impact).dy),
+    );
+    expect(find.text('End of term with this plan'), findsOneWidget);
+    final scope = find.byType(DropdownButton<int>);
+    await tester.ensureVisible(scope);
+    await tester.pumpAndSettle();
+    await tester.tap(scope);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(subjectName).hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<AttendanceLineChart>(chart).projected.last.label,
+      'Skip date range (1 lecture)',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the Overall Attendance button opens a separate live forecast', (
     tester,
   ) async {
@@ -288,7 +476,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
 
-    final termEnd = find.text('Term end');
+    final termEnd = find.text('Tentative term end');
     await tester.ensureVisible(termEnd);
     final termRow = find.ancestor(of: termEnd, matching: find.byType(ListTile));
     final reset = find.byTooltip('Use estimated date');
@@ -311,8 +499,9 @@ void main() {
       DateTime(2026, 10, 26),
     );
 
-    await tester.ensureVisible(edit);
-    await tester.tap(edit);
+    final pickEnd = find.text('Set your tentative term end date first');
+    await tester.ensureVisible(pickEnd);
+    await tester.tap(pickEnd);
     await tester.pumpAndSettle();
     expect(find.byType(DatePickerDialog), findsOneWidget);
     expect(await tester.binding.handlePopRoute(), isTrue);
@@ -320,6 +509,12 @@ void main() {
     expect(page, findsOneWidget);
 
     expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final slide = tester.widget<SlideTransition>(
+      find.ancestor(of: page, matching: find.byType(SlideTransition)).first,
+    );
+    expect(slide.position.value.dx, inExclusiveRange(0, 0.08));
     await tester.pumpAndSettle();
     expect(page, findsNothing);
     expect(forecast, findsOneWidget);

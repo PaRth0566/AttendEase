@@ -757,8 +757,9 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                                 const SizedBox(height: AppDimens.space12),
                                 Divider(height: 1, color: theme.dividerColor),
                                 TextButton(
-                                  onPressed: () =>
-                                      context.push(AttendanceForecastScreen.location),
+                                  onPressed: () => context.push(
+                                    AttendanceForecastScreen.location,
+                                  ),
                                   style: TextButton.styleFrom(
                                     foregroundColor:
                                         theme.colorScheme.onSurface,
