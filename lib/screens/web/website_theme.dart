@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../widgets/app_tooltip.dart';
 import 'web_palette.dart';
+import 'web_rendering.dart';
 
 /// Applies the website palette to the active route and its Navigator overlays.
 class WebsiteTheme extends StatefulWidget {
@@ -62,36 +63,54 @@ class _WebsiteThemeState extends State<WebsiteTheme> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (!_website) return Theme(data: theme, child: widget.child);
-    final palette = WebPalette(theme.brightness);
-    return Theme(
-      data: theme.copyWith(
-        colorScheme: theme.colorScheme.copyWith(
-          primary: palette.accent,
-          onPrimary: palette.onAccent,
-          secondary: palette.accent,
-          onSecondary: palette.onAccent,
-          primaryContainer: palette.accentSoft,
-          onPrimaryContainer: palette.accent,
-          secondaryContainer: palette.accentSoft,
-          onSecondaryContainer: palette.accent,
-          surface: palette.raised,
-          onSurface: palette.ink,
-          onSurfaceVariant: palette.muted,
-          surfaceContainerHighest: palette.sunken,
-          outline: palette.ruleStrong,
-          outlineVariant: palette.rule,
-          error: palette.bad,
-        ),
-        scaffoldBackgroundColor: palette.paper,
-        tooltipTheme: TooltipThemeData(
-          decoration: glassTooltipDecoration(palette),
-          textStyle: glassTooltipText(palette),
-        ),
-        dividerColor: palette.rule,
-        extensions: [...theme.extensions.values, palette],
-      ),
+    final target = theme.brightness == Brightness.dark ? 1.0 : 0.0;
+    final duration = _website
+        ? WebRendering.duration(context, const Duration(milliseconds: 180))
+        : Duration.zero;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: target, end: target),
+      duration: duration,
+      curve: Curves.easeOutCubic,
       child: widget.child,
+      builder: (context, progress, child) => Theme(
+        data: _website
+            ? _websitePalette(
+                theme,
+                WebPalette.transition(theme.brightness, progress),
+              )
+            : theme,
+        child: child!,
+      ),
+    );
+  }
+
+  ThemeData _websitePalette(ThemeData theme, WebPalette palette) {
+    return theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(
+        primary: palette.accent,
+        onPrimary: palette.onAccent,
+        secondary: palette.accent,
+        onSecondary: palette.onAccent,
+        primaryContainer: palette.accentSoft,
+        onPrimaryContainer: palette.accent,
+        secondaryContainer: palette.accentSoft,
+        onSecondaryContainer: palette.accent,
+        surface: palette.raised,
+        onSurface: palette.ink,
+        onSurfaceVariant: palette.muted,
+        surfaceContainerHighest: palette.sunken,
+        outline: palette.ruleStrong,
+        outlineVariant: palette.rule,
+        error: palette.bad,
+      ),
+      scaffoldBackgroundColor: palette.paper,
+      cardColor: palette.raised,
+      tooltipTheme: TooltipThemeData(
+        decoration: glassTooltipDecoration(palette),
+        textStyle: glassTooltipText(palette),
+      ),
+      dividerColor: palette.rule,
+      extensions: [...theme.extensions.values, palette],
     );
   }
 }

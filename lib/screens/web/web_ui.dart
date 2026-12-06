@@ -9,7 +9,6 @@ import '../../theme/theme_provider.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/app_tooltip.dart';
-import '../../widgets/theme_crossfade.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
 import 'web_rendering.dart';
@@ -206,11 +205,13 @@ class WebControlGrid extends StatelessWidget {
     required this.minItemWidth,
     required this.children,
     this.maxColumns = 7,
+    this.singleRow = false,
   });
 
   final double minItemWidth;
   final List<Widget> children;
   final int maxColumns;
+  final bool singleRow;
 
   @override
   Widget build(BuildContext context) {
@@ -221,10 +222,9 @@ class WebControlGrid extends StatelessWidget {
       builder: (context, constraints) {
         final minWidth = minItemWidth * math.max(1.0, textScale);
         final width = constraints.maxWidth;
-        final capacity = ((width + gap) / (minWidth + gap)).floor().clamp(
-          1,
-          maxColumns,
-        );
+        final capacity = singleRow
+            ? children.length
+            : ((width + gap) / (minWidth + gap)).floor().clamp(1, maxColumns);
         final rows = (children.length / capacity).ceil();
         final columns = (children.length / rows).ceil();
         final itemWidth = math.min(
@@ -264,21 +264,26 @@ class WebChoiceChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onSelected,
+    this.fitLabel = false,
   });
 
   final String label;
   final bool selected;
   final ValueChanged<bool> onSelected;
+  final bool fitLabel;
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final text = Text(label, textAlign: TextAlign.center);
     return ChoiceChip(
       label: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 28),
         child: Align(
           heightFactor: 1,
-          child: Text(label, textAlign: TextAlign.center),
+          child: fitLabel
+              ? FittedBox(fit: BoxFit.scaleDown, child: text)
+              : text,
         ),
       ),
       selected: selected,
@@ -969,23 +974,14 @@ class WebThemeToggle extends StatelessWidget {
     final p = WebPalette.of(context);
     final motion = WebRendering.duration(
       context,
-      const Duration(milliseconds: 300),
+      const Duration(milliseconds: 150),
     );
     return AppTooltipIconButton(
       glass: true,
       tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
-      onPressed: () {
-        final next = p.dark ? ThemeMode.light : ThemeMode.dark;
-        final transition = ThemeCrossfade.maybeOf(context);
-        if (transition == null) {
-          themeProvider.setThemeMode(next);
-        } else {
-          transition.crossfade(
-            () => themeProvider.setThemeMode(next),
-            triggerContext: context,
-          );
-        }
-      },
+      onPressed: () => themeProvider.setThemeMode(
+        themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark,
+      ),
       style: IconButton.styleFrom(
         minimumSize: const Size.square(44),
         foregroundColor: p.ink,
@@ -998,16 +994,6 @@ class WebThemeToggle extends StatelessWidget {
           duration: motion,
           switchInCurve: Curves.easeInOutCubic,
           switchOutCurve: Curves.easeInOutCubic,
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: RotationTransition(
-              turns: Tween(begin: -0.12, end: 0.0).animate(animation),
-              child: ScaleTransition(
-                scale: Tween(begin: 0.76, end: 1.0).animate(animation),
-                child: child,
-              ),
-            ),
-          ),
           child: Icon(
             p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             key: ValueKey(p.dark),

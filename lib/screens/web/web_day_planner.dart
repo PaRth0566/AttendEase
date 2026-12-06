@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
+import '../../utils/attendance_absence.dart';
+import '../../widgets/attendance_absence_controls.dart';
+import 'web_projection.dart' show pickWebForecastTermEnd;
 import 'web_ui.dart';
 
 typedef AttendanceImpact = ({
@@ -111,6 +114,8 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
   DateTime? _selected;
   Set<String>? _missed;
   bool _saving = false;
+  ForecastAbsenceMode? _mode;
+  final _absencePlans = <ForecastAbsenceMode, AbsencePlan?>{};
 
   @override
   void didUpdateWidget(WebDayPlanner oldWidget) {
@@ -118,6 +123,7 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
     if (widget.report.uploadedAt != oldWidget.report.uploadedAt) {
       _selected = null;
       _missed = null;
+      _absencePlans.clear();
     }
   }
 
@@ -126,9 +132,9 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
     _missed = null;
   });
 
-  Future<void> _save(DateTime date, Set<String> missed) async {
+  Future<void> _save(Future<bool> operation) async {
     setState(() => _saving = true);
-    final saved = await WebReportStore.instance.saveDayPlan(date, missed);
+    final saved = await operation;
     if (!mounted) return;
     setState(() => _saving = false);
     showWebToast(
@@ -179,9 +185,13 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
         report.termEndDay ?? DateTime(first.year, first.month, first.day + 41);
 
     if (last.isBefore(first)) {
-      return const WebSection(
+      return WebSection(
         title: 'Plan a day off',
-        child: Text('Your term end is before the next date available to plan.'),
+        note: 'Your term end is before the next date available to plan.',
+        child: ForecastTermEndNotice(
+          confirmedEnd: report.termEndDay,
+          onPick: () => pickWebForecastTermEnd(context, report),
+        ),
       );
     }
 
@@ -215,7 +225,7 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
 
     return WebSection(
       title: 'Plan a day off',
-      note: 'Pick a date, then mark the lectures you would miss.',
+      note: 'Plan individual lectures or full days away.',
       child: WebPanel(
         padding: EdgeInsets.all(narrow ? 15 : 22),
         child: Column(
@@ -223,163 +233,259 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
           children: [
             WebControlGrid(
               minItemWidth: 108,
-              maxColumns: 5,
+              singleRow: true,
               children: [
-                for (final day in days)
+                for (final (mode, label) in const [
+                  (null, 'One day'),
+                  (ForecastAbsenceMode.specific, 'Specific dates'),
+                  (ForecastAbsenceMode.range, 'Date range'),
+                ])
                   WebChoiceChip(
-                    label: DateFormat('EEE d MMM').format(day),
-                    selected: day == date,
-                    onSelected: (_) {
-                      if (date != day) _select(day);
-                    },
+                    label: label,
+                    selected: _mode == mode,
+                    fitLabel: true,
+                    onSelected: (_) => setState(() => _mode = mode),
                   ),
-                OutlinedButton(
-                  onPressed: () => _pick(first, last, date),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.accent,
-                    backgroundColor: p.raised,
-                    side: BorderSide(color: p.ruleStrong),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 46),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.standard,
-                    textStyle: sans(13, p.accent, weight: FontWeight.w600),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 5,
-                    children: [
-                      Icon(Icons.calendar_month_outlined, size: 15),
-                      Flexible(
-                        child: Text('Pick a date', textAlign: TextAlign.center),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              DateFormat('EEEE, d MMMM').format(date),
-              style: sans(14, p.muted, weight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            if (plan.slots.isEmpty) ...[
-              Text(
-                'No lectures are scheduled for this day.',
-                style: sans(14, p.ink),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: WebLink(
-                  label: 'Review timetable',
-                  onTap: () => context.go('/web/timetable'),
-                ),
-              ),
-            ] else ...[
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final controls = Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final slot in plan.slots)
-                        CheckboxListTile(
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          contentPadding: EdgeInsets.zero,
-                          activeColor: p.accent,
-                          checkColor: p.onAccent,
-                          value: missed.contains(slot.key),
-                          title: Text.rich(
-                            TextSpan(
-                              text: report.subjectName(slot.subjectId),
-                              children: [
-                                if (slot.time.isNotEmpty)
-                                  TextSpan(
-                                    text: '\n${shortTime(slot.time)}',
-                                    style: sans(12, p.muted),
-                                  ),
-                              ],
-                            ),
-                            style: sans(14, p.ink, weight: FontWeight.w500),
-                          ),
-                          onChanged: (skip) => setState(() {
-                            final next = {...missed};
-                            if (skip == true) {
-                              next.add(slot.key);
-                            } else {
-                              next.remove(slot.key);
-                            }
-                            _selected = date;
-                            _missed = next;
-                          }),
-                        ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Flexible(
-                            flex: 5,
-                            fit: narrow ? FlexFit.tight : FlexFit.loose,
-                            child: WebButton.secondary(
-                              compact: true,
-                              label: plan.missed == plan.slots.length
-                                  ? 'Attend all'
-                                  : 'Miss all',
-                              onPressed: () => setState(() {
-                                _selected = date;
-                                _missed = plan.missed == plan.slots.length
-                                    ? <String>{}
-                                    : {for (final slot in plan.slots) slot.key};
-                              }),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            flex: 7,
-                            fit: narrow ? FlexFit.tight : FlexFit.loose,
-                            child: WebButton(
-                              compact: true,
-                              label: _saving ? 'Saving…' : 'Save to Calendar',
-                              onPressed: _saving
-                                  ? null
-                                  : () => _save(date, missed),
-                            ),
-                          ),
-                        ],
+            SizedBox(height: _mode == null ? 8 : 16),
+            if (_mode != null)
+              _buildAbsencePlan(context, report, first)
+            else ...[
+              WebControlGrid(
+                minItemWidth: 108,
+                maxColumns: 5,
+                children: [
+                  for (final day in days)
+                    WebChoiceChip(
+                      label: DateFormat('EEE d MMM').format(day),
+                      selected: day == date,
+                      onSelected: (_) {
+                        if (date != day) _select(day);
+                      },
+                    ),
+                  OutlinedButton(
+                    onPressed: () => _pick(first, last, date),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.accent,
+                      backgroundColor: p.raised,
+                      side: BorderSide(color: p.ruleStrong),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                    ],
-                  );
-                  final results = _PlanResults(plan: plan);
-                  if (constraints.maxWidth < 610) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [controls, const SizedBox(height: 18), results],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: controls),
-                      const SizedBox(width: 24),
-                      Expanded(child: results),
-                    ],
-                  );
-                },
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 46),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.standard,
+                      textStyle: sans(13, p.accent, weight: FontWeight.w600),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      spacing: 5,
+                      children: [
+                        Icon(Icons.calendar_month_outlined, size: 15),
+                        Flexible(
+                          child: Text(
+                            'Pick a date',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text(
-                'Unchecked lectures count as attended. Save to Calendar to keep '
-                'this simulation and replace any saved marks for this date.',
-                style: sans(12, p.muted, height: 1.5),
+                DateFormat('EEEE, d MMMM').format(date),
+                style: sans(14, p.muted, weight: FontWeight.w600),
               ),
+              const SizedBox(height: 12),
+              if (plan.slots.isEmpty) ...[
+                Text(
+                  'No lectures are scheduled for this day.',
+                  style: sans(14, p.ink),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: WebLink(
+                    label: 'Review timetable',
+                    onTap: () => context.go('/web/timetable'),
+                  ),
+                ),
+              ] else ...[
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final controls = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final slot in plan.slots)
+                          CheckboxListTile(
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: EdgeInsets.zero,
+                            activeColor: p.accent,
+                            checkColor: p.onAccent,
+                            value: missed.contains(slot.key),
+                            title: Text.rich(
+                              TextSpan(
+                                text: report.subjectName(slot.subjectId),
+                                children: [
+                                  if (slot.time.isNotEmpty)
+                                    TextSpan(
+                                      text: '\n${shortTime(slot.time)}',
+                                      style: sans(12, p.muted),
+                                    ),
+                                ],
+                              ),
+                              style: sans(14, p.ink, weight: FontWeight.w500),
+                            ),
+                            onChanged: (skip) => setState(() {
+                              final next = {...missed};
+                              if (skip == true) {
+                                next.add(slot.key);
+                              } else {
+                                next.remove(slot.key);
+                              }
+                              _selected = date;
+                              _missed = next;
+                            }),
+                          ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Flexible(
+                              flex: 5,
+                              fit: narrow ? FlexFit.tight : FlexFit.loose,
+                              child: WebButton.secondary(
+                                compact: true,
+                                label: plan.missed == plan.slots.length
+                                    ? 'Attend all'
+                                    : 'Miss all',
+                                onPressed: () => setState(() {
+                                  _selected = date;
+                                  _missed = plan.missed == plan.slots.length
+                                      ? <String>{}
+                                      : {
+                                          for (final slot in plan.slots)
+                                            slot.key,
+                                        };
+                                }),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              flex: 7,
+                              fit: narrow ? FlexFit.tight : FlexFit.loose,
+                              child: WebButton(
+                                compact: true,
+                                label: _saving ? 'Saving…' : 'Save to Calendar',
+                                onPressed: _saving
+                                    ? null
+                                    : () => _save(
+                                        WebReportStore.instance.saveDayPlan(
+                                          date,
+                                          missed,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                    final results = _PlanResults(plan: plan);
+                    if (constraints.maxWidth < 610) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          controls,
+                          const SizedBox(height: 18),
+                          results,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: controls),
+                        const SizedBox(width: 24),
+                        Expanded(child: results),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Unchecked lectures count as attended. Save to Calendar to keep '
+                  'this simulation and replace any saved marks for this date.',
+                  style: sans(12, p.muted, height: 1.5),
+                ),
+              ],
             ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildAbsencePlan(
+    BuildContext context,
+    WebReport report,
+    DateTime first,
+  ) {
+    final mode = _mode!;
+    final end = report.termEndDay;
+    final plan = end == null ? null : _absencePlans[mode]?.within(first, end);
+    final summary = end == null || plan == null
+        ? null
+        : AbsenceImpactSummary.build(
+            report: report,
+            end: end,
+            plan: plan,
+            overallTarget: report.effectiveOverallTarget,
+            subjects: report.subjects,
+            overallOnlyTarget: report.isJunior,
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 14,
+      children: [
+        if (end == null)
+          ForecastTermEndNotice(
+            confirmedEnd: null,
+            onPick: () => pickWebForecastTermEnd(context, report),
+          ),
+        AttendanceAbsencePicker(
+          rangeMode: mode == ForecastAbsenceMode.range,
+          first: first,
+          end: end,
+          plan: plan,
+          onChanged: (next) => setState(() => _absencePlans[mode] = next),
+        ),
+        if (summary != null && plan != null) ...[
+          AttendanceAbsenceSummary(summary: summary),
+          if (summary.overall.missed > 0) ...[
+            WebButton(
+              compact: true,
+              label: _saving ? 'Saving…' : 'Save to Calendar',
+              onPressed: _saving
+                  ? null
+                  : () => _save(
+                      WebReportStore.instance.saveAbsencePlan(
+                        plan,
+                        uploadedAt: report.uploadedAt,
+                      ),
+                    ),
+            ),
+            Text(
+              'Saving replaces any simulated marks on the selected class dates.',
+              style: sans(12, WebPalette.of(context).muted),
+            ),
+          ],
+        ],
+      ],
     );
   }
 }

@@ -6,7 +6,12 @@ import '../../theme/attendance_chart_palette.dart';
 /// Keep the document colors in web/appearance.css in sync for first paint.
 class WebPalette extends ThemeExtension<WebPalette> {
   final Brightness brightness;
-  const WebPalette(this.brightness);
+  final double _darkness;
+
+  const WebPalette(this.brightness)
+    : _darkness = brightness == Brightness.dark ? 1 : 0;
+
+  const WebPalette.transition(this.brightness, this._darkness);
 
   static WebPalette of(BuildContext context) {
     final theme = Theme.of(context);
@@ -15,32 +20,44 @@ class WebPalette extends ThemeExtension<WebPalette> {
 
   bool get dark => brightness == Brightness.dark;
 
-  Color get paper => dark ? const Color(0xFF15171B) : const Color(0xFFF7F6F2);
-  Color get raised => dark ? const Color(0xFF202328) : Colors.white;
-  Color get sunken => dark ? const Color(0xFF2A2D34) : const Color(0xFFECECE7);
-  Color get rule => dark ? const Color(0xFF393D45) : const Color(0xFFDADBD4);
-  Color get ruleStrong => dark ? const Color(0xFF5B606B) : const Color(0xFFAAADA5);
-  Color get ink => dark ? const Color(0xFFF3F2EE) : const Color(0xFF20231F);
-  Color get muted => dark ? const Color(0xFFB6B9C1) : const Color(0xFF545952);
-  Color get faint => dark ? const Color(0xFFA3A7B0) : const Color(0xFF646961);
-  Color get accent => dark ? const Color(0xFFA2B6FF) : const Color(0xFF254CCD);
-  Color get onAccent => dark ? const Color(0xFF172447) : Colors.white;
-  Color get accentSoft => dark ? const Color(0xFF2A344C) : const Color(0xFFE9EDFC);
+  Color blend(Color light, Color dark) => switch (_darkness) {
+    0 => light,
+    1 => dark,
+    _ => Color.lerp(light, dark, _darkness)!,
+  };
+
+  Color get paper => blend(const Color(0xFFF7F6F2), const Color(0xFF15171B));
+  Color get raised => blend(Colors.white, const Color(0xFF202328));
+  Color get sunken => blend(const Color(0xFFECECE7), const Color(0xFF2A2D34));
+  Color get rule => blend(const Color(0xFFDADBD4), const Color(0xFF393D45));
+  Color get ruleStrong =>
+      blend(const Color(0xFFAAADA5), const Color(0xFF5B606B));
+  Color get ink => blend(const Color(0xFF20231F), const Color(0xFFF3F2EE));
+  Color get muted => blend(const Color(0xFF545952), const Color(0xFFB6B9C1));
+  Color get faint => blend(const Color(0xFF646961), const Color(0xFFA3A7B0));
+  Color get accent => blend(const Color(0xFF254CCD), const Color(0xFFA2B6FF));
+  Color get onAccent => blend(Colors.white, const Color(0xFF172447));
+  Color get accentSoft =>
+      blend(const Color(0xFFE9EDFC), const Color(0xFF2A344C));
   Color get onInk => paper;
 
-  Color get good => dark ? const Color(0xFF88DCAB) : const Color(0xFF236B4B);
-  Color get bad => dark ? const Color(0xFFFFA198) : const Color(0xFFAB352D);
-  Color get warn => dark ? const Color(0xFFF4C675) : const Color(0xFF815209);
+  Color get good => blend(const Color(0xFF236B4B), const Color(0xFF88DCAB));
+  Color get bad => blend(const Color(0xFFAB352D), const Color(0xFFFFA198));
+  Color get warn => blend(const Color(0xFF815209), const Color(0xFFF4C675));
   Color get link => accent;
   Color get linkHover => ink;
 
-  Color get series1 => attendanceSeriesColors(brightness)[0];
-  Color get series2 => attendanceSeriesColors(brightness)[1];
-  Color get series3 => attendanceSeriesColors(brightness)[2];
+  Color _series(int index) => blend(
+    attendanceSeriesColors(Brightness.light)[index],
+    attendanceSeriesColors(Brightness.dark)[index],
+  );
+  Color get series1 => _series(0);
+  Color get series2 => _series(1);
+  Color get series3 => _series(2);
 
-  Color get goodSoft => good.withValues(alpha: dark ? 0.14 : 0.10);
-  Color get badSoft => bad.withValues(alpha: dark ? 0.15 : 0.09);
-  Color get warnSoft => warn.withValues(alpha: dark ? 0.15 : 0.11);
+  Color get goodSoft => good.withValues(alpha: 0.10 + 0.04 * _darkness);
+  Color get badSoft => bad.withValues(alpha: 0.09 + 0.06 * _darkness);
+  Color get warnSoft => warn.withValues(alpha: 0.11 + 0.04 * _darkness);
 
   Color tone(WebTone tone) => switch (tone) {
     WebTone.good => good,
@@ -65,11 +82,26 @@ class WebPalette extends ThemeExtension<WebPalette> {
 
   @override
   WebPalette copyWith({Brightness? brightness}) =>
-      WebPalette(brightness ?? this.brightness);
+      brightness == null || brightness == this.brightness
+      ? this
+      : WebPalette(brightness);
 
   @override
-  WebPalette lerp(covariant WebPalette? other, double t) =>
-      other == null || t < 0.5 ? this : other;
+  WebPalette lerp(covariant WebPalette? other, double t) => other == null
+      ? this
+      : WebPalette.transition(
+          t < 0.5 ? brightness : other.brightness,
+          (_darkness + (other._darkness - _darkness) * t).clamp(0.0, 1.0),
+        );
+
+  @override
+  bool operator ==(Object other) =>
+      other is WebPalette &&
+      other.brightness == brightness &&
+      other._darkness == _darkness;
+
+  @override
+  int get hashCode => Object.hash(brightness, _darkness);
 }
 
 enum WebTone { good, warn, bad, neutral }

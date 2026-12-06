@@ -409,10 +409,13 @@ const _rampDark = [
 
 /// One-hue sequential ramp: 0 is "attended nothing", 1 is "attended all".
 Color _ramp(WebPalette p, double v) {
-  final s = p.dark ? _rampDark : _rampLight;
-  final x = v.clamp(0.0, 1.0) * (s.length - 1);
-  final i = math.min(s.length - 2, x.floor());
-  return Color.lerp(s[i], s[i + 1], x - i)!;
+  final x = v.clamp(0.0, 1.0) * (_rampLight.length - 1);
+  final i = math.min(_rampLight.length - 2, x.floor());
+  return Color.lerp(
+    p.blend(_rampLight[i], _rampDark[i]),
+    p.blend(_rampLight[i + 1], _rampDark[i + 1]),
+    x - i,
+  )!;
 }
 
 /// Every class day of term as one square, Mon–Sat rows, a column per week.
@@ -591,12 +594,13 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(3),
                     gradient: LinearGradient(
-                      colors: p.dark ? _rampDark : _rampLight,
+                      colors: [
+                        for (var i = 0; i < _rampLight.length; i++)
+                          p.blend(_rampLight[i], _rampDark[i]),
+                      ],
                     ),
                     border: Border.all(
-                      color: p.dark
-                          ? const Color(0xFF26384F)
-                          : const Color(0xFFC2D6F0),
+                      color: p.blend(const Color(0xFFC2D6F0), const Color(0xFF26384F)),
                       width: 1,
                     ),
                   ),
@@ -1048,10 +1052,8 @@ class _HeatmapPainter extends CustomPainter {
         final d = days[day];
         if (d != null) {
           if (d.total > 0 && d.attended == 0) {
-            final zeroFill =
-                p.dark ? const Color(0xFF162232) : const Color(0xFFDCE8F8);
-            final zeroBorder =
-                p.dark ? const Color(0xFF26384F) : const Color(0xFFC2D6F0);
+            final zeroFill = p.blend(_rampLight.first, _rampDark.first);
+            final zeroBorder = p.blend(const Color(0xFFC2D6F0), const Color(0xFF26384F));
             canvas.drawRRect(
               rect,
               Paint()..color = zeroFill,
@@ -1110,7 +1112,7 @@ class _HeatmapPainter extends CustomPainter {
       old.geometry.weeks != geometry.weeks ||
       old.geometry.rows != geometry.rows ||
       old.days != days ||
-      old.palette.dark != palette.dark ||
+      old.palette != palette ||
       old.end != end;
 }
 
@@ -1386,5 +1388,5 @@ class _MiniPainter extends CustomPainter {
       old.geometry.plot != geometry.plot ||
       old.geometry.start != geometry.start ||
       old.geometry.end != geometry.end ||
-      old.palette.dark != palette.dark;
+      old.palette != palette;
 }
