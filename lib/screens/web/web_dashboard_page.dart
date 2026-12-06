@@ -39,7 +39,6 @@ class _DashboardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = report;
-    final p = WebPalette.of(context);
     final stats = r.stats;
     final target = r.effectiveOverallTarget;
 
@@ -165,18 +164,22 @@ class _DashboardBody extends StatelessWidget {
         ] else
           WebSection(
             title: 'Day-by-day detail',
-            child: Text(
-              'This report was summarised by AI, so it only has totals. The week '
-              'planner, trend and calendar need an SVKM / Mithibai SAP report '
-              'with lecture-by-lecture rows.',
-              style: sans(14, p.muted, height: 1.55),
+            child: Builder(
+              builder: (context) => Text(
+                'This report was summarised by AI, so it only has totals. The week '
+                'planner, trend and calendar need an SVKM / Mithibai SAP report '
+                'with lecture-by-lecture rows.',
+                style: sans(14, WebPalette.of(context).muted, height: 1.55),
+              ),
             ),
           ),
         SizedBox(height: narrow ? 28 : 48),
-        Text(
-          'Worked out from your uploaded report. Always check against official '
-          'college records.',
-          style: sans(12.5, p.faint),
+        Builder(
+          builder: (context) => Text(
+            'Worked out from your uploaded report. Always check against official '
+            'college records.',
+            style: sans(12.5, WebPalette.of(context).faint),
+          ),
         ),
       ],
     );

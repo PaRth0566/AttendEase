@@ -1,5 +1,6 @@
 import '../models/attendance_point.dart';
 import '../models/attendance_schedule.dart';
+import 'attendance_absence.dart';
 import 'calculation_utils.dart';
 
 class ProjLine {
@@ -15,12 +16,12 @@ class ProjLine {
   double get finalPct => points.last.pct;
 }
 
-/// The user's own third line: skip whole time slots and/or weekdays, or miss
-/// a number of lectures spread evenly over the rest of term.
+/// The user's third line can skip recurring slots, a count, or calendar dates.
 class CustomScenario {
   final bool countMode;
   final Set<int> skipMinutes;
   final Set<int> skipWeekdays;
+  final AbsencePlan? absence;
 
   /// Null defaults to the target-based budget, or zero without a target.
   final int? missCount;
@@ -29,6 +30,7 @@ class CustomScenario {
     this.countMode = false,
     this.skipMinutes = const {},
     this.skipWeekdays = const {},
+    this.absence,
     this.missCount,
   });
 }
@@ -63,7 +65,7 @@ class Projection {
   /// The slider value actually used, clamped to [left].
   final int missCount;
 
-  /// Attend all, recent pace, custom — always in that order.
+  /// Attend all, recent pace, then the custom line when configured.
   final List<ProjLine> lines;
 
   /// minuteOfDay -> display time, for every slot the timetable holds.
@@ -128,9 +130,13 @@ class Projection {
     final pending = report.lectures
         .where((l) => !l.simulated && l.status == 'NU' && inScope(l))
         .length;
+    final absence = custom.absence;
+    // A date-based what-if starts from real marks and assumes full attendance
+    // outside the selection, independently of saved Calendar simulations.
     final simulated = {
-      for (final l in report.lectures)
-        if (l.simulated && (l.status == 'P' || l.status == 'A')) l.key: l,
+      if (absence == null)
+        for (final l in report.lectures)
+          if (l.simulated && (l.status == 'P' || l.status == 'A')) l.key: l,
     };
 
     final byDay = <DateTime, List<ProjectionLecture>>{};
@@ -223,8 +229,24 @@ class Projection {
 
     int missedBy(int k) => left == 0 ? 0 : k * missCount ~/ left;
 
-    final ProjLine third;
-    if (custom.countMode) {
+    final ProjLine? third;
+    if (absence != null) {
+      final skipped = fDays
+          .where(absence.includes)
+          .fold<int>(0, (n, d) => n + futureDays[d]!.length);
+      final label = absence.range == null
+          ? 'Skip selected dates'
+          : 'Skip date range';
+      third = absence.isEmpty
+          ? null
+          : line(
+              '$label ($skipped ${skipped == 1 ? 'lecture' : 'lectures'})',
+              absence.range == null ? 'Selected dates' : 'Date range',
+              (l, _) => l.isEmpty || absence.includes(l.first.day!)
+                  ? 0
+                  : l.length.toDouble(),
+            );
+    } else if (custom.countMode) {
       third = line(
         'Miss $missCount of $left, spread evenly',
         'Miss $missCount',
@@ -286,7 +308,7 @@ class Projection {
           '30-day pace',
           (l, _) => l.length * pace,
         ),
-        third,
+        ?third,
       ],
       slots: Map.fromEntries(
         slots.entries.toList()..sort((x, y) => x.key.compareTo(y.key)),

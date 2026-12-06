@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
+import '../../utils/attendance_absence.dart';
 import '../../utils/attendance_projection.dart';
+import '../../widgets/attendance_absence_controls.dart';
 import 'web_history_chart.dart';
 import 'web_ui.dart';
 
@@ -21,6 +23,38 @@ const _weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   final saved = r.termEndDay;
   if (saved != null) return (saved, false);
   return (last.add(const Duration(days: kTermEstimateWeeks * 7)), true);
+}
+
+Future<void> pickWebForecastTermEnd(
+  BuildContext context,
+  WebReport report,
+) async {
+  final lastRecord = report.lastRecordedDay;
+  if (lastRecord == null) return;
+  final first = report.lectures
+      .where((lecture) => !lecture.simulated)
+      .map((lecture) => lecture.day)
+      .whereType<DateTime>()
+      .fold(lastRecord, (first, day) => day.isBefore(first) ? day : first);
+  final limit = lastRecord.add(const Duration(days: 365));
+  final (end, _) = termEndFor(report);
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: end.isBefore(first)
+        ? first
+        : end.isAfter(limit)
+        ? limit
+        : end,
+    firstDate: first,
+    lastDate: limit,
+    helpText: 'Tentative last day of term',
+  );
+  if (picked != null && context.mounted) {
+    await finishWebReportEdit(
+      context,
+      WebReportStore.instance.setTermEnd(picked),
+    );
+  }
 }
 
 // ── Widget ──────────────────────────────────────────────────────────────────
@@ -43,17 +77,26 @@ class WebProjection extends StatefulWidget {
 
 class _WebProjectionState extends State<WebProjection> {
   int? _subject;
-  bool _countMode = false;
+  ForecastAbsenceMode _mode = ForecastAbsenceMode.recurring;
+  final _absencePlans = <ForecastAbsenceMode, AbsencePlan?>{};
   Set<int>? _minutes;
   bool _usingDefaultSlot = true;
   final Set<int> _days = {};
   int? _miss;
+  (WebReport, double?, DateTime, DateTime)? _projectionInputs;
+  Projection? _projection;
 
-  Future<void> _changeTermEnd(DateTime? date) async {
-    await finishWebReportEdit(
-      context,
-      WebReportStore.instance.setTermEnd(date),
-    );
+  void _updateProjection(VoidCallback update) => setState(() {
+    update();
+    _projectionInputs = null;
+  });
+
+  @override
+  void didUpdateWidget(WebProjection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.report.uploadedAt != oldWidget.report.uploadedAt) {
+      _absencePlans.clear();
+    }
   }
 
   @override
@@ -77,7 +120,7 @@ class _WebProjectionState extends State<WebProjection> {
       child: _Dropdown(
         value: _subject ?? -1,
         items: {-1: 'Overall', for (final s in subjects) s.id!: s.name},
-        onChanged: (v) => setState(() {
+        onChanged: (v) => _updateProjection(() {
           _subject = v == -1 ? null : v;
           _miss = null;
         }),
@@ -86,6 +129,11 @@ class _WebProjectionState extends State<WebProjection> {
 
     // The term end: saved, or a plain estimate until the user sets one.
     final (end, estimated) = termEndFor(r);
+    final now = DateTime.now();
+    final firstAbsence = firstPlannableAbsence(r.lastRecordedDay ?? now, now);
+    final plan = _mode.usesDates && !estimated
+        ? _absencePlans[_mode]?.within(firstAbsence, end)
+        : null;
 
     Projection? buildProjection() => Projection.build(
       report: r,
@@ -93,13 +141,30 @@ class _WebProjectionState extends State<WebProjection> {
       end: end,
       subjectId: _subject,
       custom: CustomScenario(
-        countMode: _countMode,
+        countMode: _mode == ForecastAbsenceMode.count,
+        absence: _mode.usesDates
+            ? plan ?? AbsencePlan.specific(const [])
+            : null,
         skipMinutes: _minutes ?? const {},
         skipWeekdays: _days,
         missCount: _miss,
       ),
     );
-    var proj = buildProjection();
+    final inputs = (r, target, end, firstAbsence);
+    if (_projectionInputs != inputs) {
+      var next = buildProjection();
+      final firstSlot = next?.slots.keys.firstOrNull;
+      // Follow the earliest slot until the user picks their own times.
+      if (next != null &&
+          _usingDefaultSlot &&
+          firstSlot != _minutes?.firstOrNull) {
+        _minutes = {?firstSlot};
+        next = buildProjection();
+      }
+      _projection = next;
+      _projectionInputs = inputs;
+    }
+    final proj = _projection;
     if (proj == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,14 +179,7 @@ class _WebProjectionState extends State<WebProjection> {
         ],
       );
     }
-    // Follow the earliest slot until the user picks their own times.
-    final firstSlot = proj.slots.keys.firstOrNull;
-    if (_usingDefaultSlot && firstSlot != _minutes?.firstOrNull) {
-      _minutes = {if (firstSlot != null) firstSlot};
-      proj = buildProjection()!;
-    }
     final pr = proj;
-    final fmt = DateFormat('d MMM yyyy');
 
     final narrow = webNarrow(context);
     final toolbar = Wrap(
@@ -131,64 +189,33 @@ class _WebProjectionState extends State<WebProjection> {
       children: [
         if (subjects.isNotEmpty) scopePicker,
         _Labeled(
-          label: 'Term ends',
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _OutlineButton(
-                label: fmt.format(end),
-                icon: Icons.calendar_today_outlined,
-                onTap: () async {
-                  final first = pr.history.first.day;
-                  final limit = pr.from.add(const Duration(days: 365));
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: end.isBefore(first)
-                        ? first
-                        : end.isAfter(limit)
-                        ? limit
-                        : end,
-                    firstDate: first,
-                    lastDate: limit,
-                    helpText: 'Last day of term',
-                  );
-                  if (picked != null && context.mounted) {
-                    await _changeTermEnd(picked);
-                  }
-                },
-              ),
-              if (estimated)
-                AppTooltip(
-                  glass: true,
-                  message:
-                      'The report does not say when term ends, so this is '
-                      '$kTermEstimateWeeks weeks after the last record. Set the '
-                      'real date for an exact projection.',
-                  child: Text('estimate', style: sans(12, p.faint)),
-                )
-              else
-                _TextAction(
-                  label: 'Clear',
-                  onTap: () => _changeTermEnd(null),
-                ),
-            ],
-          ),
-        ),
-        _Labeled(
-          label: 'Custom line',
+          label: 'What if I miss lectures?',
           child: _Segmented(
-            options: const ['Skip slots or days', 'Miss a number'],
-            selected: _countMode ? 1 : 0,
-            onSelect: (i) => setState(() => _countMode = i == 1),
+            options: const [
+              'Skip slots or days',
+              'Miss a number',
+              'Specific dates',
+              'Date range',
+            ],
+            selected: _mode.index,
+            onSelect: (i) =>
+                _updateProjection(() => _mode = ForecastAbsenceMode.values[i]),
           ),
         ),
       ],
     );
 
     final Widget custom;
-    if (_countMode) {
+    if (_mode.usesDates) {
+      custom = AttendanceAbsencePicker(
+        rangeMode: _mode == ForecastAbsenceMode.range,
+        first: firstAbsence,
+        end: r.termEndDay,
+        plan: plan,
+        onChanged: (next) =>
+            _updateProjection(() => _absencePlans[_mode] = next),
+      );
+    } else if (_mode == ForecastAbsenceMode.count) {
       custom = Row(
         children: [
           Text('Miss', style: sans(12.5, p.faint)),
@@ -212,7 +239,7 @@ class _WebProjectionState extends State<WebProjection> {
                   label: '${pr.missCount}',
                   onChanged: pr.left == 0
                       ? null
-                      : (v) => setState(() => _miss = v.round()),
+                      : (v) => _updateProjection(() => _miss = v.round()),
                 ),
               ),
             ),
@@ -224,7 +251,12 @@ class _WebProjectionState extends State<WebProjection> {
                 children: [
                   TextSpan(
                     text: '${pr.missCount}',
-                    style: sans(13, p.ink, weight: FontWeight.w600, tabular: true),
+                    style: sans(
+                      13,
+                      p.ink,
+                      weight: FontWeight.w600,
+                      tabular: true,
+                    ),
                   ),
                   TextSpan(text: ' of ${pr.left} lectures'),
                 ],
@@ -271,7 +303,7 @@ class _WebProjectionState extends State<WebProjection> {
                     WebChoiceChip(
                       label: e.value,
                       selected: _minutes!.contains(e.key),
-                      onSelected: (selected) => setState(() {
+                      onSelected: (selected) => _updateProjection(() {
                         _usingDefaultSlot = false;
                         if (selected) {
                           _minutes!.add(e.key);
@@ -298,7 +330,7 @@ class _WebProjectionState extends State<WebProjection> {
                   WebChoiceChip(
                     label: _weekdayShort[w - 1],
                     selected: _days.contains(w),
-                    onSelected: (selected) => setState(() {
+                    onSelected: (selected) => _updateProjection(() {
                       if (selected) {
                         _days.add(w);
                       } else {
@@ -362,6 +394,18 @@ class _WebProjectionState extends State<WebProjection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        ForecastTermEndNotice(
+          confirmedEnd: r.termEndDay,
+          estimatedEnd: estimated ? end : null,
+          onPick: () => pickWebForecastTermEnd(context, r),
+          onReset: estimated
+              ? null
+              : () => finishWebReportEdit(
+                  context,
+                  WebReportStore.instance.setTermEnd(null),
+                ),
+        ),
+        const SizedBox(height: 12),
         _TimetableCheck(report: r, projection: pr),
         const SizedBox(height: 18),
         toolbar,
@@ -373,16 +417,17 @@ class _WebProjectionState extends State<WebProjection> {
           style: sans(12, p.muted, height: 1.4),
         ),
         const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            WebToneIcon(tone: insight != null ? WebTone.neutral : tone),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text.rich(sentence, style: sans(14, p.ink, height: 1.5)),
-            ),
-          ],
-        ),
+        if (!_mode.usesDates || insight != null)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              WebToneIcon(tone: insight != null ? WebTone.neutral : tone),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(sentence, style: sans(14, p.ink, height: 1.5)),
+              ),
+            ],
+          ),
         const SizedBox(height: 12),
         WebProjectionLegend(projection: pr),
         const SizedBox(height: 8),
@@ -394,10 +439,23 @@ class _WebProjectionState extends State<WebProjection> {
             style: sans(12, p.muted, height: 1.4),
           ),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 260,
-          child: WebProjectionChart(projection: pr),
-        ),
+        SizedBox(height: 260, child: WebProjectionChart(projection: pr)),
+        if (plan != null) ...[
+          const SizedBox(height: 16),
+          WebPanel(
+            padding: EdgeInsets.all(narrow ? 14 : 18),
+            child: AttendanceAbsenceSummary(
+              summary: AbsenceImpactSummary.build(
+                report: r,
+                end: end,
+                plan: plan,
+                overallTarget: widget.overallTarget,
+                subjects: subjects,
+                overallOnlyTarget: r.isJunior,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -570,69 +628,6 @@ class _Dropdown extends StatelessWidget {
   }
 }
 
-class _OutlineButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  const _OutlineButton({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return Material(
-      color: p.raised,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: p.rule),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          height: 32,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label, style: sans(13, p.ink, tabular: true)),
-                const SizedBox(width: 8),
-                Icon(icon, size: 14, color: p.muted),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TextAction extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  const _TextAction({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: Text(
-          label,
-          style: sans(12.5, p.muted, decoration: TextDecoration.underline),
-        ),
-      ),
-    );
-  }
-}
-
 class _Segmented extends StatelessWidget {
   final List<String> options;
   final int selected;
@@ -646,49 +641,63 @@ class _Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: p.sunken,
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (i, o) in options.indexed)
-            Flexible(
-              child: Semantics(
-                button: true,
-                selected: i == selected,
-                child: Material(
-                  color: i == selected ? p.raised : Colors.transparent,
-                  shape: const StadiumBorder(),
-                  child: InkWell(
-                    onTap: () => onSelect(i),
-                    customBorder: const StadiumBorder(),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      child: Text(
-                        o,
-                        textAlign: TextAlign.center,
-                        style: sans(
-                          13,
-                          i == selected ? p.ink : p.muted,
-                          weight: i == selected
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                        ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
+        final compact = constraints.maxWidth < 440 * math.max(1, textScale);
+        final segments = [
+          for (final (i, label) in options.indexed)
+            Semantics(
+              button: true,
+              selected: i == selected,
+              child: Material(
+                color: i == selected ? p.raised : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onSelect(i),
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: compact ? 44 : 36),
+                    alignment: Alignment.center,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 3 : 12,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: sans(
+                        compact ? 12 : 13,
+                        i == selected ? p.ink : p.muted,
+                        weight: i == selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+        ];
+        final row = Row(
+          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 2,
+          children: compact
+              ? [for (final segment in segments) Expanded(child: segment)]
+              : segments,
+        );
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.sunken,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: IntrinsicHeight(child: row),
+          ),
+        );
+      },
     );
   }
 }
@@ -1148,7 +1157,7 @@ class _ProjectionPainter extends CustomPainter {
       old.projection != projection ||
       old.hover != hover ||
       old.range != range ||
-      old.palette.dark != palette.dark ||
+      old.palette != palette ||
       old.geometry.plot != geometry.plot ||
       old.endLabels != endLabels;
 }

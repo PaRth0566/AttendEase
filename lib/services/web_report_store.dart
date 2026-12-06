@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
+import '../utils/attendance_absence.dart';
 import 'local_pdf_parser.dart';
 
 export '../models/attendance_schedule.dart' show TimetableSlot;
@@ -530,24 +531,51 @@ class WebReportStore extends ChangeNotifier {
   /// are preserved.
   Future<bool> saveDayPlan(DateTime day, Set<String> missedKeys) => _write((r) {
     if (r == null || !r.canSimulate(day)) return r;
-    final slots = r.expectedOn(day);
+    return _replaceDayPlans(r, r.expectedOn(day), missedKeys.contains);
+  });
+
+  Future<bool> saveAbsencePlan(
+    AbsencePlan plan, {
+    required DateTime uploadedAt,
+  }) => _write((r) {
+    final from = r?.lastRecordedDay;
+    final end = r?.termEndDay;
+    if (r == null ||
+        from == null ||
+        end == null ||
+        r.uploadedAt != uploadedAt) {
+      return r;
+    }
+    final first = firstPlannableAbsence(from, DateTime.now());
+    final slots = r.expectedBetween(from, end).where((slot) {
+      final day = slot.day!;
+      return !day.isBefore(first) && plan.includes(day);
+    }).toList();
+    return _replaceDayPlans(r, slots, (_) => true);
+  });
+
+  WebReport _replaceDayPlans(
+    WebReport r,
+    List<WebLecture> slots,
+    bool Function(String) isMissed,
+  ) {
     if (slots.isEmpty) return r;
-    final date = slots.first.baseDate;
+    final dates = slots.map((slot) => slot.baseDate).toSet();
     return r.copyWith(
       lectures: [
         for (final lecture in r.lectures)
-          if (!lecture.simulated || lecture.baseDate != date) lecture,
+          if (!lecture.simulated || !dates.contains(lecture.baseDate)) lecture,
         for (final slot in slots)
           WebLecture(
             date: slot.date,
             subjectId: slot.subjectId,
             time: slot.time,
-            status: missedKeys.contains(slot.key) ? 'A' : 'P',
+            status: isMissed(slot.key) ? 'A' : 'P',
             simulated: true,
           ),
       ],
     );
-  });
+  }
 
   /// Saves the user's weekly timetable; null goes back to the one
   /// inferred from the report. Simulated lectures that no longer match a slot

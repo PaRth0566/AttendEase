@@ -6,10 +6,12 @@ import 'package:attend_ease/screens/web/web_home_demo.dart';
 import 'package:attend_ease/screens/web/web_projection.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/utils/attendance_absence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 // Mon..Fri: weekday -> subject per slot.
 const _timetable = {
@@ -175,6 +177,63 @@ void main() {
       expect(pr.maxMiss, plain.maxMiss! - 1);
     });
 
+    test('date selections skip exact days and ignore saved simulations', () {
+      final r = _report();
+      final saved = r.expectedOn(_end).first.withStatus('A');
+      final report = r.copyWith(lectures: [...r.lectures, saved]);
+      final monday = DateTime(2026, 9, 28);
+      final plan = AbsencePlan.range(monday, DateTime(2026, 10, 2));
+      final range = Projection.build(
+        report: report,
+        target: 75,
+        end: _end,
+        custom: CustomScenario(absence: plan),
+      )!;
+      final specific = Projection.build(
+        report: report,
+        target: 80,
+        end: _end,
+        subjectId: 2,
+        custom: CustomScenario(
+          absence: AbsencePlan.specific([monday, DateTime(2026, 10, 3), _end]),
+        ),
+      )!;
+      expect(range.lines.last.label, 'Skip date range (10 lectures)');
+      expect(range.lines.last.attended, 10);
+      expect(range.lines.first.attended, 20);
+      expect(range.simulatedAhead, 0);
+      expect(specific.lines.last.label, 'Skip selected dates (2 lectures)');
+      expect(specific.lines.last.attended, 8);
+    });
+
+    test('absence summary finds recovery days and shortfalls by subject', () {
+      final report = _report();
+      final plan = AbsencePlan.specific([DateTime(2026, 9, 28)]);
+      final summary = AbsenceImpactSummary.build(
+        report: report,
+        end: _end,
+        plan: plan,
+        overallTarget: 69,
+        subjects: report.subjects,
+        overallOnlyTarget: false,
+      );
+      expect(summary.schoolDaysMissed, 1);
+      expect(summary.overall.missed, 2);
+      expect(summary.overall.recoveryDays, 2);
+      expect(summary.overall.recoveryDate, DateTime(2026, 9, 30));
+      final risky = summary.subjects.first;
+      expect(risky.name, 'Networks');
+      expect(risky.shortfall, greaterThan(risky.missed));
+      final projection = Projection.build(
+        report: report,
+        target: 80,
+        end: _end,
+        subjectId: 2,
+        custom: CustomScenario(absence: plan),
+      )!;
+      expect(risky.finalPct, projection.lines.last.finalPct);
+    });
+
     test('lectures the portal has not marked are reported, not counted', () {
       final r = _report();
       final first = r.lectures.first;
@@ -235,7 +294,7 @@ void main() {
         MaterialApp(
           theme: AppTheme.lightTheme,
           home: Scaffold(
-            body: Padding(
+            body: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: WebProjection(report: r, overallTarget: 75),
             ),
@@ -248,7 +307,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, _report());
-      expect(find.text('estimate'), findsOneWidget);
+      expect(find.textContaining('Estimated'), findsOneWidget);
       expect(find.textContaining('Skip 9:00 AM ('), findsOneWidget);
       expect(find.text('Attend every lecture'), findsOneWidget);
     });
@@ -274,9 +333,61 @@ void main() {
 
     testWidgets('a saved end date replaces the estimate', (tester) async {
       await pump(tester, _report(termEnd: '2026-10-09'));
-      expect(find.text('estimate'), findsNothing);
+      expect(find.textContaining('Estimated'), findsNothing);
       expect(find.text('9 Oct 2026'), findsOneWidget);
-      expect(find.text('Clear'), findsOneWidget);
+      expect(find.byTooltip('Use estimated date'), findsOneWidget);
+    });
+
+    testWidgets('date modes require a term end and preview picked absences', (
+      tester,
+    ) async {
+      await pump(tester, _report());
+      await tester.tap(find.text('Date range'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Set your tentative term end date first'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Both dates are included.'), findsOneWidget);
+      final chooseRange = find.ancestor(
+        of: find.text('Pick a date range'),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+      );
+      expect(tester.widget<FilledButton>(chooseRange).onPressed, isNull);
+
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final end = DateTime(now.year, now.month, now.day + 14);
+      await pump(
+        tester,
+        _report(termEnd: DateFormat('yyyy-MM-dd').format(end)).copyWith(
+          customTimetable: {
+            for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+              day: const [
+                TimetableSlot(1, '9:00:00 AM'),
+                TimetableSlot(2, '11:00:00 AM'),
+              ],
+          },
+        ),
+      );
+      await tester.tap(find.text('Specific dates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pick specific dates'));
+      await tester.pumpAndSettle();
+      final date = find.descendant(
+        of: find.byType(TableCalendar<void>),
+        matching: find.text('${tomorrow.day}'),
+      );
+      await tester.tap(date);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Skip selected dates (2 lectures)'), findsOneWidget);
+      expect(find.text('Impact of your planned absence'), findsOneWidget);
+
+      await tester.tap(find.text('Miss a number'));
+      await tester.pumpAndSettle();
+      expect(find.text('Impact of your planned absence'), findsNothing);
     });
 
     testWidgets('chips and the slider drive the third line', (tester) async {

@@ -8,7 +8,7 @@ import 'package:flutter/rendering.dart';
 import '../screens/web/web_platform.dart';
 import '../screens/web/web_rendering.dart';
 
-/// Crossfades the app theme and supports a circular reveal for website toggles.
+/// Crossfades the app theme using a snapshot of the outgoing frame.
 ///
 /// ## Why a snapshot crossfade and not `AnimatedTheme`
 ///
@@ -51,7 +51,6 @@ class ThemeCrossfade extends StatefulWidget {
     required this.child,
     this.duration = const Duration(milliseconds: 300),
     this.curve = Curves.easeInOutCubic,
-    this.radialReveal = kIsWeb,
     super.key,
   });
 
@@ -64,9 +63,6 @@ class ThemeCrossfade extends StatefulWidget {
   /// Applied to the fade. Ease-in-out cubic so the dissolve accelerates smoothly
   /// off the old theme and decelerates onto the new one.
   final Curve curve;
-
-  /// Enables a circular reveal when the caller supplies a trigger context.
-  final bool radialReveal;
 
   /// The nearest controller above [context]. Throws if none is mounted.
   static ThemeCrossfadeController of(BuildContext context) {
@@ -92,8 +88,7 @@ class ThemeCrossfade extends StatefulWidget {
 /// cannot reach into the widget's animation state.
 abstract class ThemeCrossfadeController {
   /// Photographs the current UI, then runs [applyThemeChange] and reveals the
-  /// new theme. Pass [triggerContext] to start a circular website reveal at
-  /// the center of that control.
+  /// new theme.
   ///
   /// Optionally pass [maskRect] and [maskBorderRadius] to cut out a hole over
   /// interactive toggle widgets so they can animate live alongside the theme dissolve.
@@ -102,7 +97,6 @@ abstract class ThemeCrossfadeController {
     VoidCallback? onMidpoint,
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
-    BuildContext? triggerContext,
   });
 }
 
@@ -120,10 +114,9 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   ui.Image? _snapshot;
   Rect? _maskRect;
   BorderRadius? _maskBorderRadius;
-  ({Offset center, double radius})? _revealStart;
 
-  /// Guards against a second toggle landing mid-fade.
-  bool _capturing = false;
+  bool _transitioning = false;
+  Future<void> Function()? _pendingTransition;
 
   @override
   void initState() {
@@ -140,6 +133,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     WidgetsBinding.instance.removeObserver(this);
     _stopWatchingWebView?.call();
     _controller.dispose();
+    _pendingTransition = null;
     _snapshot?.dispose();
     _snapshot = null;
     super.dispose();
@@ -147,7 +141,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!widget.radialReveal) return;
+    if (!kIsWeb) return;
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
@@ -177,74 +171,44 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     VoidCallback? onMidpoint,
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
-    BuildContext? triggerContext,
   }) async {
-    if (WebRendering.lightweightOf(context)) {
-      applyThemeChange();
-      onMidpoint?.call();
-      return;
+    // A later choice supersedes a queued choice. Let the current fade finish
+    // and paint before photographing the next outgoing theme.
+    _pendingTransition = () => _animate(
+      applyThemeChange,
+      onMidpoint: onMidpoint,
+      maskRect: maskRect,
+      maskBorderRadius: maskBorderRadius,
+    );
+    if (_transitioning) return;
+    _transitioning = true;
+    try {
+      while (mounted && _pendingTransition != null) {
+        final next = _pendingTransition!;
+        _pendingTransition = null;
+        await next();
+        if (mounted && _pendingTransition != null) {
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
+    } finally {
+      _transitioning = false;
     }
-    if (widget.radialReveal && triggerContext != null) {
-      await _reveal(applyThemeChange, onMidpoint, triggerContext);
-      return;
-    }
+  }
+
+  Future<void> _animate(
+    VoidCallback applyThemeChange, {
+    VoidCallback? onMidpoint,
+    Rect? maskRect,
+    BorderRadius? maskBorderRadius,
+  }) async {
     if (MediaQuery.disableAnimationsOf(context)) {
       applyThemeChange();
       onMidpoint?.call();
       return;
     }
-    if (_capturing || _snapshot != null) {
-      applyThemeChange();
-      onMidpoint?.call();
-      return;
-    }
-    _capturing = true;
-    _maskRect = maskRect;
-    _maskBorderRadius = maskBorderRadius;
-
-    final ui.Image? image = await _capture();
-    if (!mounted) {
-      image?.dispose();
-      _capturing = false;
-      return;
-    }
-
-    if (image == null) {
-      applyThemeChange();
-      onMidpoint?.call();
-      _capturing = false;
-      return;
-    }
-
-    try {
-      setState(() => _snapshot = image);
-      applyThemeChange();
-      onMidpoint?.call();
-
-      await WidgetsBinding.instance.endOfFrame;
-      if (mounted && identical(_snapshot, image)) {
-        await _controller.forward(from: 0).orCancel;
-      }
-    } on TickerCanceled {
-      // The animation was interrupted.
-    } finally {
-      _capturing = false;
-      if (mounted && identical(_snapshot, image)) {
-        _disposeSnapshot();
-        _controller.reset();
-      }
-    }
-  }
-
-  Future<void> _reveal(
-    VoidCallback applyThemeChange,
-    VoidCallback? onMidpoint,
-    BuildContext triggerContext,
-  ) async {
-    if (_snapshot != null) return;
     final boundary = _boundaryKey.currentContext?.findRenderObject();
-    if (MediaQuery.disableAnimationsOf(context) ||
-        boundary is! RenderRepaintBoundary ||
+    if (boundary is! RenderRepaintBoundary ||
         !boundary.hasSize ||
         boundary.size.isEmpty) {
       applyThemeChange();
@@ -252,39 +216,30 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       return;
     }
 
-    final trigger = triggerContext.findRenderObject();
-    final start = trigger is RenderBox && trigger.hasSize
-        ? (
-            center: trigger.localToGlobal(
-              trigger.size.center(Offset.zero),
-              ancestor: boundary,
-            ),
-            radius: trigger.size.center(Offset.zero).distance + 1,
-          )
-        : (center: boundary.size.center(Offset.zero), radius: 22.0);
-    final ui.Image image;
-    try {
-      image = boundary.toImageSync(pixelRatio: _webPixelRatio(boundary.size));
-    } catch (_) {
+    final duration = WebRendering.duration(context, widget.duration);
+    final image = await _capture(boundary, sync: kIsWeb);
+    if (!mounted) {
+      image?.dispose();
+      return;
+    }
+    if (image == null) {
       applyThemeChange();
       onMidpoint?.call();
       return;
     }
-
     setState(() {
       _snapshot = image;
-      _revealStart = start;
+      _maskRect = maskRect;
+      _maskBorderRadius = maskBorderRadius;
     });
     try {
       applyThemeChange();
       onMidpoint?.call();
       // Paint the new palette and start the live icon transition before the
-      // reveal starts travelling. The toggle is visible from the first frame.
+      // outgoing snapshot starts fading.
       await WidgetsBinding.instance.endOfFrame;
       if (mounted && identical(_snapshot, image)) {
-        await _controller
-            .animateTo(1, duration: const Duration(milliseconds: 450))
-            .orCancel;
+        await _controller.animateTo(1, duration: duration).orCancel;
       }
     } on TickerCanceled {
       // The screen was removed while the animation was running.
@@ -298,28 +253,37 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
 
   double _webPixelRatio(Size size) {
     // Cap the raster area on high-DPI desktop and mobile displays.
+    final lightweight = WebRendering.lightweightOf(context);
+    final pixels = lightweight ? 900000 : 1800000;
     return math.min(
       MediaQuery.devicePixelRatioOf(context),
-      math.min(1.25, math.sqrt(1800000 / (size.width * size.height))),
+      math.min(
+        lightweight ? 1.0 : 1.25,
+        math.sqrt(pixels / (size.width * size.height)),
+      ),
     );
   }
 
-  Future<ui.Image?> _capture() async {
-    final context = _boundaryKey.currentContext;
-    final object = context?.findRenderObject();
-    if (object is! RenderRepaintBoundary ||
-        !object.hasSize ||
-        object.size.isEmpty) {
-      return null;
-    }
-    final double pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context!) ?? 1;
+  Future<ui.Image?> _capture(
+    RenderRepaintBoundary boundary, {
+    required bool sync,
+  }) async {
+    final ratio = sync
+        ? _webPixelRatio(boundary.size)
+        : MediaQuery.devicePixelRatioOf(context);
     try {
-      if (kIsWeb) {
-        return object.toImageSync(pixelRatio: _webPixelRatio(object.size));
-      }
-      return await object.toImage(pixelRatio: pixelRatio);
+      return sync
+          ? boundary.toImageSync(pixelRatio: ratio)
+          : await boundary.toImage(pixelRatio: ratio);
     } catch (_) {
-      return null;
+      // A previous frame can still be settling when a new theme is requested.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !boundary.attached) return null;
+      try {
+        return await boundary.toImage(pixelRatio: ratio);
+      } catch (_) {
+        return null;
+      }
     }
   }
 
@@ -329,7 +293,6 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       _snapshot = null;
       _maskRect = null;
       _maskBorderRadius = null;
-      _revealStart = null;
     });
     old?.dispose();
   }
@@ -339,25 +302,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     return Stack(
       children: [
         RepaintBoundary(key: _boundaryKey, child: widget.child),
-        if (_revealStart case final start?)
-          Positioned.fill(
-            child: AbsorbPointer(
-              child: ClipPath(
-                key: const ValueKey('web-theme-reveal'),
-                clipper: _ThemeRevealClipper(
-                  start.center,
-                  start.radius,
-                  _controller,
-                ),
-                child: RawImage(
-                  image: _snapshot,
-                  fit: BoxFit.fill,
-                  filterQuality: FilterQuality.low,
-                ),
-              ),
-            ),
-          )
-        else if (_snapshot != null)
+        if (_snapshot != null)
           Positioned.fill(
             child: IgnorePointer(
               child: AnimatedBuilder(
@@ -390,41 +335,6 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
       ],
     );
   }
-}
-
-class _ThemeRevealClipper extends CustomClipper<Path> {
-  _ThemeRevealClipper(this.origin, this.buttonRadius, this.animation)
-    : super(reclip: animation);
-
-  final Offset origin;
-  final double buttonRadius;
-  final Animation<double> animation;
-
-  @override
-  Path getClip(Size size) {
-    final endRadius =
-        1 +
-        Offset(
-          math.max(origin.dx.abs(), (size.width - origin.dx).abs()),
-          math.max(origin.dy.abs(), (size.height - origin.dy).abs()),
-        ).distance;
-    final startRadius = math.min(buttonRadius, endRadius);
-    final radius = ui.lerpDouble(
-      startRadius,
-      endRadius,
-      Curves.easeInOutSine.transform(animation.value),
-    )!;
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addOval(Rect.fromCircle(center: origin, radius: radius));
-  }
-
-  @override
-  bool shouldReclip(_ThemeRevealClipper oldClipper) =>
-      oldClipper.origin != origin ||
-      oldClipper.buttonRadius != buttonRadius ||
-      oldClipper.animation != animation;
 }
 
 class _HoleClipper extends CustomClipper<Path> {

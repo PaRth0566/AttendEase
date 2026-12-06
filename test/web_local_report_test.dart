@@ -18,19 +18,21 @@ import 'package:attend_ease/screens/web/web_home_page.dart';
 import 'package:attend_ease/screens/web/web_lecture_budget.dart';
 import 'package:attend_ease/screens/web/web_links.dart';
 import 'package:attend_ease/screens/web/web_profile_page.dart';
-import 'package:attend_ease/screens/web/web_projection.dart' show WebProjectionChart;
+import 'package:attend_ease/screens/web/web_projection.dart' show WebProjection, WebProjectionChart;
 import 'package:attend_ease/screens/web/web_pull_to_refresh.dart';
 import 'package:attend_ease/screens/web/web_share.dart';
 import 'package:attend_ease/screens/web/web_terms_page.dart';
 import 'package:attend_ease/screens/web/web_timetable_page.dart';
 import 'package:attend_ease/screens/web/web_ui.dart'
-    show WebControlGrid, WebThemeToggle, WebWordmark, kDisplay, marginLectures;
+    show WebControlGrid, WebPalette, WebThemeToggle, WebWordmark, kDisplay, marginLectures;
 import 'package:attend_ease/services/web_report_importer.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/services/auth_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/theme_provider.dart';
-import 'package:attend_ease/widgets/theme_crossfade.dart';
+import 'package:attend_ease/utils/attendance_absence.dart';
+import 'package:attend_ease/widgets/attendance_absence_controls.dart';
+import 'package:attend_ease/screens/web/website_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +40,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 /// A report whose lectures end yesterday, so the week planner, trend and
 /// calendar all have something to show relative to "today".
@@ -188,24 +191,14 @@ void main() {
   });
 
   for (final reduceMotion in [false, true]) {
-    testWidgets('web theme changes both ways (reduced motion: $reduceMotion)', (
-      tester,
-    ) async {
+    testWidgets('web theme toggles retarget immediately (reduced motion: $reduceMotion)', (tester) async {
       themeProvider.initializeTheme('light');
-      addTearDown(() => themeProvider.initializeTheme(null));
-      await tester.pumpWidget(
-        AnimatedBuilder(
-          animation: themeProvider,
-          builder: (context, _) => MaterialApp(
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
-            themeMode: themeProvider.themeMode,
-            themeAnimationDuration: Duration.zero,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-              child: ThemeCrossfade(radialReveal: true, child: child!),
-            ),
-            home: const Scaffold(
+      final router = GoRouter(
+        initialLocation: '/web',
+        routes: [
+          GoRoute(
+            path: '/web',
+            builder: (_, _) => const Scaffold(
               body: Align(
                 alignment: Alignment.topRight,
                 child: Padding(
@@ -215,68 +208,63 @@ void main() {
               ),
             ),
           ),
+        ],
+      );
+      addTearDown(router.dispose);
+      addTearDown(() => themeProvider.initializeTheme(null));
+      await tester.pumpWidget(
+        AnimatedBuilder(
+          animation: themeProvider,
+          builder: (context, _) => MaterialApp.router(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: themeProvider.themeMode,
+            themeAnimationDuration: Duration.zero,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+              child: WebsiteTheme(router: router, child: child!),
+            ),
+          ),
         ),
       );
+      await tester.pumpAndSettle();
 
       final toggle = find.byType(WebThemeToggle);
-      final reveal = find.byKey(const ValueKey('web-theme-reveal'));
-      for (final next in [ThemeMode.dark, ThemeMode.light]) {
-        final incoming = next == ThemeMode.dark
-            ? Icons.light_mode_outlined
-            : Icons.dark_mode_outlined;
-        final outgoing = next == ThemeMode.dark
-            ? Icons.dark_mode_outlined
-            : Icons.light_mode_outlined;
+      final light = const WebPalette(Brightness.light).paper;
+      final dark = const WebPalette(Brightness.dark).paper;
+      Color paper() => WebPalette.of(tester.element(toggle)).paper;
+
+      expect(paper(), light);
+      for (var cycle = 0; cycle < 4; cycle++) {
         await tester.tap(toggle);
         await tester.pump();
-        expect(themeProvider.themeMode, next);
+        expect(themeProvider.themeMode, ThemeMode.dark);
+        await tester.pump(const Duration(milliseconds: 40));
         if (reduceMotion) {
-          expect(reveal, findsNothing);
+          expect(paper(), dark);
         } else {
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 70));
-          expect(reveal, findsOneWidget);
-          final clip = tester.widget<ClipPath>(reveal).clipper!;
-          final size = tester.getSize(reveal);
-          final origin = tester.getCenter(toggle) - tester.getTopLeft(reveal);
-          final path = clip.getClip(size);
-          expect(path.contains(origin), isFalse);
-          expect(path.contains(origin - const Offset(18, 0)), isFalse);
-          expect(path.contains(const Offset(12, 12)), isTrue);
-          expect(path.contains(Offset(12, size.height - 12)), isTrue);
-          expect(find.byIcon(incoming), findsOneWidget);
-          expect(find.byIcon(outgoing), findsOneWidget);
-          await tester.pump(const Duration(milliseconds: 200));
-          expect(find.byIcon(incoming), findsOneWidget);
-          expect(find.byIcon(outgoing), findsOneWidget);
-          expect(
-            clip.getClip(size).contains(origin - const Offset(90, 0)),
-            isFalse,
-          );
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(reveal, findsOneWidget);
-          expect(find.byIcon(outgoing), findsNothing);
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(reveal, findsNothing);
+          expect(paper().r, inExclusiveRange(dark.r, light.r));
+        }
+
+        final beforeReversing = paper();
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(themeProvider.themeMode, ThemeMode.light);
+        if (reduceMotion) {
+          expect(paper(), light);
+        } else {
+          expect(paper(), beforeReversing);
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(paper().r, inExclusiveRange(beforeReversing.r, light.r));
         }
         await tester.pumpAndSettle();
-        expect(reveal, findsNothing);
-        expect(find.byIcon(incoming), findsOneWidget);
-        expect(find.byIcon(outgoing), findsNothing);
+        expect(paper(), light);
       }
-      if (!reduceMotion) {
-        await tester.tap(toggle);
-        await tester.pump(const Duration(milliseconds: 80));
-        expect(reveal, findsOneWidget);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-        await tester.pumpAndSettle();
-        expect(reveal, findsNothing);
-        expect(themeProvider.themeMode, ThemeMode.dark);
-        await tester.tap(toggle);
-        await tester.pumpAndSettle();
-        expect(themeProvider.themeMode, ThemeMode.light);
-      }
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(paper(), dark);
+      expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -308,6 +296,63 @@ void main() {
     expect(evaluateDayPlan(report, day, {}).overall.attended, 5);
     expect(report.stats[1], {'attended': 5, 'total': 6});
   });
+
+  test(
+    'saving an inclusive date range replaces only selected Calendar days',
+    () async {
+      final now = DateTime.now();
+      final first = DateTime(now.year, now.month, now.day + 1);
+      final last = DateTime(now.year, now.month, now.day + 2);
+      final other = DateTime(now.year, now.month, now.day + 3);
+      final days = DateFormat('yyyy-MM-dd');
+      final report = sampleReport().copyWith(
+        termEnd: days.format(other),
+        customTimetable: {
+          for (final day in [first, last, other])
+            day.weekday: const [TimetableSlot(1, '9:20:00 AM')],
+        },
+        lectures: [
+          WebLecture(
+            date: days.format(now),
+            subjectId: 1,
+            time: '',
+            status: 'P',
+          ),
+          for (final day in [first, other])
+            WebLecture(
+              date: days.format(day),
+              subjectId: 1,
+              time: '9:20:00 AM',
+              status: 'P',
+              simulated: true,
+            ),
+        ],
+      );
+      final store = WebReportStore.instance;
+      await store.save(report);
+      final plan = AbsencePlan.range(first, last);
+      expect(
+        await store.saveAbsencePlan(plan, uploadedAt: report.uploadedAt),
+        isTrue,
+      );
+      expect(
+        await store.saveAbsencePlan(plan, uploadedAt: report.uploadedAt),
+        isTrue,
+      );
+      await store.load();
+      final marks = {
+        for (final lecture in store.report!.lectures)
+          lecture.baseDate: lecture.status,
+      };
+      expect(marks, {
+        days.format(now): 'P',
+        days.format(first): 'A',
+        days.format(last): 'A',
+        days.format(other): 'P',
+      });
+      expect(store.report!.simulatedCount, 3);
+    },
+  );
 
   test('existing and newly selected light/dark modes survive reload', () async {
     final prefs = await SharedPreferences.getInstance();
@@ -959,14 +1004,51 @@ void main() {
         },
       ));
       await pumpAt(tester, '/web/dashboard', size: const Size(320, 700));
+      final planner = find.byType(WebDayPlanner);
+      Rect chipFace(Finder chip) => tester.getRect(
+        find.descendant(of: chip, matching: find.byType(Material)).first,
+      );
+      List<Rect> plannerModes() => [
+        for (final label in ['One day', 'Specific dates', 'Date range'])
+          chipFace(find.descendant(
+            of: planner,
+            matching: find.widgetWithText(ChoiceChip, label),
+          )),
+      ];
+      void expectCompactPlannerRow() {
+        final modes = plannerModes();
+        expect(modes.map((rect) => rect.top), everyElement(modes.first.top));
+        expect(modes.last.right, lessThanOrEqualTo(tester.getRect(planner).right - 15));
+        expect(modes.map((rect) => rect.size), everyElement(modes.first.size));
+      }
+      expectCompactPlannerRow();
+      final segments = [
+        for (final label in ['Skip slots or days', 'Miss a number', 'Specific dates', 'Date range'])
+          tester.getRect(find.ancestor(
+            of: find.descendant(of: find.byType(WebProjection), matching: find.text(label)),
+            matching: find.byType(InkWell),
+          ).first),
+      ];
+      expect(segments.map((rect) => rect.top), everyElement(segments.first.top));
+      expect(segments.last.right, lessThan(320));
       final dateGrid = find.descendant(
         of: find.byType(WebDayPlanner),
         matching: find.byType(WebControlGrid),
-      );
+      ).last;
       final dates = find.descendant(
         of: dateGrid,
         matching: find.byType(ChoiceChip),
       );
+      void expectMatchingPlannerRows() {
+        final modes = plannerModes();
+        for (final (index, mode) in modes.indexed) {
+          final date = chipFace(dates.at(index));
+          expect(mode.left, closeTo(date.left, 0.01));
+          expect(mode.width, closeTo(date.width, 0.01));
+          expect(mode.height, closeTo(date.height, 0.01));
+          expect(date.top - mode.bottom, closeTo(8, 0.01));
+        }
+      }
       expect(dates, findsNWidgets(4));
       final firstDate = tester.getRect(dates.at(0));
       expect(tester.getRect(dates.at(1)).top, firstDate.top);
@@ -1001,15 +1083,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      tester.view.physicalSize = const Size(565, 700);
+      await tester.pumpAndSettle();
+      expectMatchingPlannerRows();
+
       tester.view.physicalSize = const Size(1440, 1000);
       await tester.pumpAndSettle();
+      expectCompactPlannerRow();
+      expectMatchingPlannerRows();
       final lastDate = tester.getRect(dates.at(3));
+      expect(plannerModes().map((rect) => rect.size), everyElement(lastDate.size));
       expect(tester.getSize(picker), lastDate.size);
       expect(tester.getRect(picker).top, lastDate.top);
       expect(tester.getRect(picker).left - lastDate.right, 8);
       await Scrollable.ensureVisible(tester.element(picker), alignment: 0.5);
       await tester.pumpAndSettle();
-      final planner = find.byType(WebDayPlanner);
       final pickerRect = tester.getRect(picker);
       final blankSpace = Offset(pickerRect.right + 30, pickerRect.center.dy);
       final plannerRect = tester.getRect(planner);
@@ -1028,6 +1116,68 @@ void main() {
       expect(tester.getRect(planner), plannerRect);
       expect(tester.getRect(picker), pickerRect);
     });
+
+    testWidgets(
+      'phone: a multi-day plan previews and saves both range endpoints',
+      (tester) async {
+        final now = DateTime.now();
+        final first = DateTime(now.year, now.month, now.day + 1);
+        final last = DateTime(now.year, now.month, now.day + 2);
+        final end = DateTime(now.year, now.month, now.day + 5);
+        await WebReportStore.instance.save(
+          sampleReport().copyWith(
+            termEnd: DateFormat('yyyy-MM-dd').format(end),
+            customTimetable: {
+              for (final day in [first, last])
+                day.weekday: const [TimetableSlot(1, '9:20:00 AM')],
+            },
+          ),
+        );
+        await pumpAt(tester, '/web/dashboard', size: const Size(320, 700));
+        Finder inPlanner(Finder matching) =>
+            find.descendant(of: find.byType(WebDayPlanner), matching: matching);
+        Future<void> tapPlanner(Finder target) async {
+          await Scrollable.ensureVisible(
+            tester.element(target),
+            alignment: 0.4,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        await tapPlanner(inPlanner(find.text('Date range')));
+        expect(
+          inPlanner(find.textContaining('Both dates are included.')),
+          findsOneWidget,
+        );
+        await tapPlanner(inPlanner(find.text('Pick a date range')));
+        final dialog = find.byType(AbsenceCalendarDialog);
+        final calendar = find.byType(TableCalendar<void>);
+        Finder day(DateTime date) => find.descendant(of: calendar, matching: find.text('${date.day}'));
+        await tester.tap(day(first));
+        await tester.pumpAndSettle();
+        if (first.month != last.month) {
+          await tester.tap(find.descendant(of: calendar, matching: find.byIcon(Icons.chevron_right)));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(day(last));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Apply range'));
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(
+          inPlanner(
+            find.textContaining('miss 2 classes on 2 school days'),
+          ),
+          findsOneWidget,
+        );
+        expect(WebReportStore.instance.report!.simulatedCount, 0);
+        await tapPlanner(inPlanner(find.text('Save to Calendar')));
+        expect(WebReportStore.instance.report!.simulatedCount, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('a returning browser opens the saved dashboard directly', (tester) async {
       final store = WebReportStore.instance;
