@@ -68,6 +68,32 @@ class AppPageTransition {
     );
   }
 
+  /// A detail page glides a short distance while its whole surface fades.
+  static Page<dynamic> slidePage(GoRouterState state, Widget child) {
+    return CustomTransitionPage(
+      key: state.pageKey,
+      child: child,
+      transitionDuration: AppMotion.emphasized,
+      reverseTransitionDuration: AppMotion.standard,
+      transitionsBuilder: (context, animation, _, child) {
+        if (MediaQuery.disableAnimationsOf(context)) return child;
+        final progress = animation.drive(
+          CurveTween(curve: Curves.easeInOutCubic),
+        );
+        return FadeTransition(
+          opacity: progress,
+          child: SlideTransition(
+            textDirection: Directionality.of(context),
+            position: progress.drive(
+              Tween(begin: const Offset(0.08, 0), end: Offset.zero),
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   /// Centered scale + fade "morph". Kept for pages opened from something that
   /// has no single anchor rect (e.g. an app-bar action). Prefer
   /// [containerPage] when the origin is a card or tile.
