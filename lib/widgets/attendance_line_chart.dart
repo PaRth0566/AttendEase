@@ -88,6 +88,7 @@ class AttendanceLineChart extends StatelessWidget {
         return AttendanceHistoryChart(
           history: history,
           geometry: geometry,
+          dismissTouchOnRelease: true,
           projectedDays: future?.skip(1).map((point) => point.day) ?? const [],
           chart: (hover, range) => _AttendanceLinePainter(
             geometry: geometry,
