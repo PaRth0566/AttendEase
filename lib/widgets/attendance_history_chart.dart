@@ -56,6 +56,7 @@ class AttendanceHistoryChart extends StatefulWidget {
     required this.rangeTip,
     this.hoverLayer,
     this.hoverWithMouse = true,
+    this.dismissTouchOnRelease = false,
     this.projectedDays = const [],
   });
 
@@ -67,6 +68,7 @@ class AttendanceHistoryChart extends StatefulWidget {
   final Widget Function(ProjPoint first, ProjPoint last) rangeTip;
   final Widget Function(Positioned? tip)? hoverLayer;
   final bool hoverWithMouse;
+  final bool dismissTouchOnRelease;
 
   @override
   State<AttendanceHistoryChart> createState() => _AttendanceHistoryChartState();
@@ -172,7 +174,13 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
         if (!_touchPositions.containsKey(event.pointer)) return;
         _touchPositions[event.pointer] = event.localPosition;
       default:
-        _touchPositions.remove(event.pointer);
+        final removed = _touchPositions.remove(event.pointer);
+        if (widget.dismissTouchOnRelease &&
+            removed != null &&
+            _touchPositions.isEmpty) {
+          _clearHover();
+          if (_range != null) setState(() => _range = null);
+        }
         return;
     }
 
@@ -189,7 +197,10 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
 
   void _tap(TapUpDetails event) {
     // Lifting either finger after a comparison should not open a date tooltip.
-    if (event.kind == PointerDeviceKind.touch && _usedTwoFingers) return;
+    if (event.kind == PointerDeviceKind.touch &&
+        (_usedTwoFingers || widget.dismissTouchOnRelease)) {
+      return;
+    }
     if (event.kind == PointerDeviceKind.mouse && _range != null) {
       setState(() => _range = null);
     }
@@ -239,7 +250,9 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
   void _endDrag() {
     _dragInPlot = false;
     _mouseRangeStart = null;
-    _scheduleDismiss();
+    if (!widget.dismissTouchOnRelease || _touchPositions.isEmpty) {
+      _scheduleDismiss();
+    }
   }
 
   Widget _hoverOverlay(DateTime? hover) {
@@ -296,6 +309,16 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
           onPointerCancel: _handleTouch,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onTapDown: widget.dismissTouchOnRelease
+                ? (event) {
+                    if (event.kind == PointerDeviceKind.touch &&
+                        _touchPositions.length == 1 &&
+                        !_usedTwoFingers &&
+                        g.plot.inflate(6).contains(event.localPosition)) {
+                      _updateHover(event.localPosition.dx);
+                    }
+                  }
+                : null,
             onTapUp: _tap,
             onHorizontalDragDown: (event) => _dragOrigin = event.localPosition,
             onHorizontalDragStart: _startDrag,

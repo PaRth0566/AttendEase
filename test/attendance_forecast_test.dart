@@ -586,7 +586,8 @@ void main() {
           ),
         );
 
-        await tester.tapAt(point(projectedDay));
+        final finger = await tester.startGesture(point(lastDay));
+        await finger.moveTo(point(projectedDay));
         await tester.pump();
         final projected = appTooltipFor('Mon 21 Sep · Projected');
         expect(projected, findsOneWidget);
@@ -602,12 +603,21 @@ void main() {
           );
         }
 
+        await finger.up();
+        await tester.pump();
+        expect(projected, findsNothing);
+
         final first = await tester.startGesture(point(firstDay));
         final second = await tester.startGesture(point(lastDay));
+        await tester.pump();
+        final comparison = appTooltipFor('100% → 70%');
+        expect(comparison, findsOneWidget);
         await first.up();
+        await tester.pump();
+        expect(comparison, findsOneWidget);
         await second.up();
         await tester.pump();
-        expect(appTooltipFor('100% → 70%'), findsOneWidget);
+        expect(comparison, findsNothing);
         expect(projected, findsNothing);
       },
     );
@@ -643,15 +653,18 @@ void main() {
         .position;
     final before = position.pixels;
 
-    await tester.tapAt(firstPoint);
+    final finger = await tester.startGesture(lastPoint);
+    await finger.moveTo(firstPoint);
     await tester.pump();
-    expect(find.textContaining('Algorithms · 7 Sep'), findsOneWidget);
+    final dateTip = find.textContaining('Algorithms · 7 Sep');
+    expect(dateTip, findsOneWidget);
+    await finger.cancel();
+    await tester.pump();
+    expect(dateTip, findsNothing);
     final first = await tester.startGesture(firstPoint);
     final second = await tester.startGesture(lastPoint);
     await first.moveBy(const Offset(0, -40));
     await second.moveBy(const Offset(0, -40));
-    await first.up();
-    await second.up();
     await tester.pumpAndSettle();
     expect(position.pixels, before);
     expect(find.text('100% → 50%'), findsOneWidget);
@@ -675,6 +688,11 @@ void main() {
       }
     });
     expect(find.text('100% → 100%'), findsOneWidget);
+
+    await first.up();
+    await second.up();
+    await tester.pump();
+    expect(find.text('100% → 100%'), findsNothing);
 
     await tester.dragFrom(firstPoint, const Offset(0, 65));
     await tester.pumpAndSettle();

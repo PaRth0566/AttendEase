@@ -284,6 +284,41 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
   late DateTime? _end = widget.plan?.range?.end;
   late DateTime _focused =
       _start ?? (_selected.toList()..sort()).firstOrNull ?? widget.first;
+  late PageController _calendarPages;
+
+  Widget _buildMonthHeader(BuildContext context, DateTime month) {
+    final labels = MaterialLocalizations.of(context);
+    const duration = Duration(milliseconds: 300);
+    const curve = Curves.easeOut;
+    return Row(
+      children: [
+        IconButton(
+          tooltip: labels.previousMonthTooltip,
+          onPressed: DateUtils.isSameMonth(month, widget.first)
+              ? null
+              : () => _calendarPages.previousPage(
+                  duration: duration,
+                  curve: curve,
+                ),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Expanded(
+          child: Text(
+            labels.formatMonthYear(month),
+            style: Theme.of(context).textTheme.titleMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        IconButton(
+          tooltip: labels.nextMonthTooltip,
+          onPressed: DateUtils.isSameMonth(month, widget.last)
+              ? null
+              : () => _calendarPages.nextPage(duration: duration, curve: curve),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
 
   void _select(DateTime day, DateTime focused) {
     setState(() {
@@ -306,6 +341,17 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dayTextStyle = TextStyle(color: colors.onSurface);
+    final selectedDayDecoration = BoxDecoration(
+      color: colors.primary,
+      shape: BoxShape.circle,
+    );
+    final selectedDayTextStyle = TextStyle(
+      color: colors.primary.computeLuminance() < 0.179
+          ? Colors.white
+          : Colors.black,
+      fontWeight: FontWeight.bold,
+    );
     final rangeMode = widget.rangeMode;
     final range = _start != null && _end != null
         ? AbsencePlan.range(_start!, _end!)
@@ -344,31 +390,39 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
               availableGestures: AvailableGestures.horizontalSwipe,
               headerStyle: const HeaderStyle(
                 formatButtonVisible: false,
-                titleCentered: true,
+                leftChevronVisible: false,
+                rightChevronVisible: false,
+              ),
+              calendarBuilders: CalendarBuilders(
+                headerTitleBuilder: _buildMonthHeader,
+              ),
+              daysOfWeekStyle: DaysOfWeekStyle(
+                weekdayStyle: dayTextStyle,
+                weekendStyle: dayTextStyle,
               ),
               calendarStyle: CalendarStyle(
                 outsideDaysVisible: false,
                 isTodayHighlighted: false,
-                selectedDecoration: BoxDecoration(
-                  color: colors.primary,
-                  shape: BoxShape.circle,
+                cellMargin: const EdgeInsets.all(4),
+                defaultTextStyle: dayTextStyle,
+                weekendTextStyle: dayTextStyle,
+                disabledTextStyle: TextStyle(
+                  color: colors.onSurface.withValues(alpha: 0.48),
                 ),
-                selectedTextStyle: TextStyle(color: colors.onPrimary),
-                rangeStartDecoration: BoxDecoration(
-                  color: colors.primary,
-                  shape: BoxShape.circle,
+                selectedDecoration: selectedDayDecoration,
+                selectedTextStyle: selectedDayTextStyle,
+                rangeStartDecoration: selectedDayDecoration,
+                rangeEndDecoration: selectedDayDecoration,
+                rangeStartTextStyle: selectedDayTextStyle,
+                rangeEndTextStyle: selectedDayTextStyle,
+                rangeHighlightColor: colors.primary.withValues(alpha: 0.28),
+                withinRangeTextStyle: dayTextStyle.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
-                rangeEndDecoration: BoxDecoration(
-                  color: colors.primary,
-                  shape: BoxShape.circle,
-                ),
-                rangeStartTextStyle: TextStyle(color: colors.onPrimary),
-                rangeEndTextStyle: TextStyle(color: colors.onPrimary),
-                rangeHighlightColor: colors.primary.withValues(alpha: 0.16),
-                withinRangeTextStyle: TextStyle(color: colors.onSurface),
               ),
               selectedDayPredicate: (day) =>
                   _selected.contains(DateUtils.dateOnly(day)),
+              onCalendarCreated: (controller) => _calendarPages = controller,
               onPageChanged: (focused) => _focused = focused,
               onDaySelected: _select,
             ),
