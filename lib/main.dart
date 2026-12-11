@@ -20,6 +20,7 @@ import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
 import 'services/scheduled_fetch_service.dart';
+import 'services/notification_service.dart';
 import 'services/web_account_session.dart';
 import 'services/web_report_store.dart';
 import 'widgets/incoming_pdf_handler.dart';
@@ -93,6 +94,7 @@ void main() async {
   // sure it's set if the student turned it on. Non-fatal: the app works
   // without it.
   unawaited(ScheduledFetchService.ensureScheduled());
+  unawaited(NotificationService.listenForTaps(() => AppRouter.router.go('/app/dashboard')));
 
   // Pre-warm the liquid-glass shaders used by the bottom nav bar. Without
   // this the bar flashes white the first time it paints. Non-fatal: if the

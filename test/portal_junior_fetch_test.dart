@@ -1,4 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:attend_ease/services/scheduled_fetch_service.dart';
+import 'package:attend_ease/database/subject_dao.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -30,6 +35,7 @@ class _FakePortal {
   /// Whether the attendance server answers with its own logon page.
   final bool refusesTicket;
   int launches = 0;
+  List<int>? reportBytes;
 
   /// Set-Cookie lines the login answers with, and what the attendance server
   /// was then sent.
@@ -95,7 +101,9 @@ class _FakePortal {
       );
     }
     if (r.url.path.endsWith('innerpage')) return ok('<form action="$_wd$_app"></form>');
-    if (r.url.path.endsWith('.pdf')) return ok('%PDF-1.4');
+    if (r.url.path.endsWith('.pdf')) {
+      return http.Response.bytes(reportBytes ?? utf8.encode('%PDF-1.4'), 200, request: r);
+    }
     final q = Uri.splitQueryString(r.body)['SAPEVENTQUEUE'];
     if (q == null) {
       _year = null;
@@ -416,6 +424,69 @@ void main() {
     expect(prefs.getInt('semester'), 12);
     expect(prefs.getString('term'), 'SYJC');
   });
+
+  for (final allowed in [true, false]) {
+    test('daytime signup imports first report, schedules nightly and respects notification permission $allowed', () async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      await DBHelper.resetForTest();
+      DBHelper.databaseFileName = 'deferred_portal_test.db';
+      await databaseFactory.deleteDatabase('${await getDatabasesPath()}/${DBHelper.databaseFileName}');
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const alarm = MethodChannel('com.parthm.attendease/nightly');
+      const notifications = MethodChannel('dexterous.com/flutter/local_notifications');
+      final alarms = <int>[];
+      final posted = <Map>[];
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      messenger.setMockMethodCallHandler(alarm, (call) async {
+        alarms.add(call.arguments['at'] as int);
+        return true;
+      });
+      messenger.setMockMethodCallHandler(notifications, (call) async {
+        if (call.method == 'show') posted.add(call.arguments as Map);
+        if (call.method == 'areNotificationsEnabled') return allowed;
+        return true;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(alarm, null);
+        messenger.setMockMethodCallHandler(notifications, null);
+      });
+      final doc = pw.Document()..addPage(pw.Page(build: (_) => pw.Column(children: [
+        pw.Text('Attendance Report TEST STUDENT Student Name'),
+        pw.Text('1 Economics Aug 3, 2026 9:20:00 AM 10:20:00 AM P'),
+      ])));
+      final portal = _FakePortal({year: [_sy]})..reportBytes = await doc.save();
+      final signup = DateTime.utc(2099, 12, 11, 8);
+      await portal.run(() => const AutoRefreshService().enroll('test', 'example'));
+      await ScheduledFetchService.queueFirstFetch(signup, const TimeOfDay(hour: 18, minute: 3));
+      expect(portal.launches, 0);
+      final prefs = await SharedPreferences.getInstance();
+      final due = ScheduledFetchService.nextAttempt(prefs)!;
+      expect(due.toUtc().hour, 12);
+      expect(due.toUtc().minute, 33);
+      final nightly = await ScheduledFetchService.load();
+      expect(nightly.enabled, isTrue);
+      expect(nightly.time.hour >= 19 || nightly.time.hour < 6, isTrue);
+      await ScheduledFetchService.ensureScheduled();
+      expect(alarms.last, due.millisecondsSinceEpoch);
+      await portal.run(() => ScheduledFetchService.runScheduled(at: due));
+      expect(prefs.getBool('is_setup_complete'), isTrue);
+      expect(ScheduledFetchService.firstPending(prefs), isFalse);
+      expect(prefs.getInt('semester'), syjcSemester);
+      expect((await SubjectDao().getSubjectsBySemester(syjcSemester)).single.name, 'Economics');
+      expect(alarms.last, greaterThan(due.millisecondsSinceEpoch));
+      final next = DateTime.fromMillisecondsSinceEpoch(alarms.last, isUtc: true)
+          .add(const Duration(hours: 5, minutes: 30));
+      expect([next.hour, next.minute], [nightly.time.hour, nightly.time.minute]);
+      expect(posted.map((n) => n['id']), allowed ? [1002, 1001] : isEmpty);
+      if (allowed) {
+        expect(posted.last['body'], contains('1/1'));
+        expect(posted.every((n) => n['payload'] == 'dashboard'), isTrue);
+      }
+    });
+  }
 
   group('screens', () {
     setUp(() => FlutterSecureStorage.setMockInitialValues({}));

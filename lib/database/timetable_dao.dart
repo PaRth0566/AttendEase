@@ -4,6 +4,55 @@ import '../models/timetable_entry.dart';
 import 'db_helper.dart';
 
 class TimetableDao {
+  /// Keep IDs for matching subject occurrences. Retired slots with marks
+  /// remain as historical parents outside the active weekday range.
+  Future<void> replaceLearnedDay(
+    DatabaseExecutor db,
+    int semester,
+    int day,
+    List<int> subjects,
+  ) async {
+    final old = (await db.rawQuery(
+      '''
+      SELECT t.id, t.subject_id FROM timetable t JOIN subjects s ON s.id = t.subject_id
+      WHERE s.semester = ? AND t.day_of_week = ? ORDER BY t.lecture_order
+    ''',
+      [semester, day],
+    )).toList();
+    for (final (index, subject) in subjects.indexed) {
+      final match = old.indexWhere((row) => row['subject_id'] == subject);
+      if (match < 0) {
+        await db.insert('timetable', {
+          'subject_id': subject,
+          'day_of_week': day,
+          'lecture_order': index + 1,
+        });
+      } else {
+        await db.update(
+          'timetable',
+          {'lecture_order': index + 1},
+          where: 'id = ?',
+          whereArgs: [old.removeAt(match)['id']],
+        );
+      }
+    }
+    for (final row in old) {
+      final id = row['id'];
+      final deleted = await db.rawDelete(
+        'DELETE FROM timetable WHERE id = ? AND NOT EXISTS (SELECT 1 FROM attendance_records WHERE timetable_entry_id = ?)',
+        [id, id],
+      );
+      if (deleted == 0) {
+        await db.update(
+          'timetable',
+          {'day_of_week': -1},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
+  }
+
   // INSERT TIMETABLE ENTRY
   Future<void> insertEntry(TimetableEntry entry) async {
     final Database db = await DBHelper.instance.database;

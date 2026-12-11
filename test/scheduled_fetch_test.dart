@@ -9,10 +9,12 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:attend_ease/screens/setup/fetch_sap_screen.dart';
+import 'package:attend_ease/screens/setup/setup_choice_screen.dart';
 import 'package:attend_ease/services/auto_refresh_service.dart';
 import 'package:attend_ease/services/notification_service.dart';
 import 'package:attend_ease/services/scheduled_fetch_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/theme/container_transform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -95,20 +97,151 @@ void main() {
       expect((await ScheduledFetchService.load()).time, ninePm);
     });
 
-    testWidgets('is the one the SAP sign-in screen offers', (tester) async {
+    testWidgets('appears in a compact, editable box on SAP sign-in', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final time = (await ScheduledFetchService.load()).time;
       tester.view.physicalSize = const Size(400, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(theme: AppTheme.lightTheme, home: const FetchSapScreen()),
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: FetchSapScreen(now: () => DateTime.utc(2026, 12, 4, 14)),
+        ),
       );
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(FetchSapScreen));
       expect(find.text(time.format(context)), findsOneWidget);
-      expect(find.textContaining('Random for each student'), findsOneWidget);
+      expect(find.text('Auto-assigned'), findsOneWidget);
+      expect(find.byTooltip('Change nightly fetch time'), findsOneWidget);
+
+      final label = find.text('Nightly time');
+      final card = find.ancestor(of: label, matching: find.byType(InkWell));
+      final field = tester.getRect(find.byType(TextFormField).first);
+      final box = tester.getRect(card);
+      expect(box.left, field.left);
+      expect(box.width, field.width);
+      expect(box.height, inInclusiveRange(48, 80));
+
+      await tester.ensureVisible(label);
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(find.byType(TimePickerDialog), findsOneWidget);
     });
+  });
+
+  test('first fetch spreads phones across 6:00 through 6:09 IST', () {
+    final random = Random(1);
+    final minutes = <int>{};
+    for (var i = 0; i < 500; i++) {
+      final time = ScheduledFetchService.randomFirstTime(random);
+      expect(time.hour, 18);
+      minutes.add(time.minute);
+    }
+    expect(minutes, Set.of(List.generate(10, (i) => i)));
+    expect(ScheduledFetchService.firstAttempt(DateTime.utc(2026, 12, 31, 5),
+        const TimeOfDay(hour: 6, minute: 59), 59), DateTime.utc(2027, 1, 1, 1, 29, 59));
+  });
+
+  testWidgets('daytime signup offers an editable first time and schedules the first fetch', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.lightTheme,
+        home: FetchSapScreen(now: () => DateTime.utc(2026, 12, 11, 4))));
+    await tester.pumpAndSettle();
+    expect(find.text('First fetch time (IST)'), findsOneWidget);
+    expect(find.byTooltip('Change time'), findsOneWidget);
+    expect(find.text('One-time'), findsOneWidget);
+    expect(find.text('Schedule first fetch'), findsOneWidget);
+    expect(find.text('Fetch & Continue'), findsNothing);
+    expect(find.textContaining('SAP only releases'), findsOneWidget);
+
+    final timeCard = find.text('First fetch time (IST)');
+    await tester.ensureVisible(timeCard);
+    await tester.tap(timeCard);
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+  });
+
+  testWidgets('profile setup gives all options matching card sizes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [320.0, 400.0]) {
+      tester.view.physicalSize = Size(width, 1200);
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.darkTheme, home: const SetupChoiceScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      final titles = [
+        find.textContaining('Auto-Fetch from SAP'),
+        find.text('Smart PDF Extraction'),
+        find.text('Manual Configuration'),
+      ];
+      expect(find.text('Preferred'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final cards = find.byType(ContainerTransformAnchor);
+      expect(cards, findsNWidgets(3));
+      final firstCard = tester.getRect(cards.first);
+      final titleInset = tester.getTopLeft(titles.first) - firstCard.topLeft;
+      for (var index = 0; index < titles.length; index++) {
+        final card = cards.at(index);
+        final box = tester.getRect(card);
+        final ink = tester.widget<Ink>(
+          find.descendant(of: card, matching: find.byType(Ink)),
+        );
+        expect(box.size, firstCard.size);
+        expect(box.left, firstCard.left);
+        expect(tester.getTopLeft(titles[index]) - box.topLeft, titleInset);
+        expect(
+          (ink.decoration as BoxDecoration).color,
+          index == 0
+              ? AppTheme.darkTheme.colorScheme.primary.withValues(alpha: 0.1)
+              : Colors.white.withValues(alpha: 0.05),
+        );
+      }
+    }
+  });
+
+  test('a failed first import stays pending, retries, and respects cancellation', () async {
+    const channel = MethodChannel('com.parthm.attendease/nightly');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    FlutterSecureStorage.setMockInitialValues({
+      'svkm_portal_username': 'student',
+      'svkm_portal_password': 'test',
+    });
+    SharedPreferences.setMockInitialValues({});
+    final signup = DateTime.utc(2099, 12, 11, 8);
+    await ScheduledFetchService.queueFirstFetch(signup, const TimeOfDay(hour: 18, minute: 2));
+    final prefs = await SharedPreferences.getInstance();
+    final due = ScheduledFetchService.nextAttempt(prefs)!;
+    var attempts = 0;
+    Future<void> run(DateTime now) => http.runWithClient(
+      () => ScheduledFetchService.runScheduled(at: now),
+      () => MockClient((_) async {
+        attempts++;
+        throw http.ClientException('offline');
+      }),
+    );
+    await run(signup);
+    expect(attempts, 0);
+    expect(ScheduledFetchService.nextAttempt(prefs), due);
+    await run(due);
+    expect(attempts, 1);
+    expect(ScheduledFetchService.firstPending(prefs), isTrue);
+    expect(prefs.getBool('is_setup_complete'), isNot(true));
+    expect(ScheduledFetchService.nextAttempt(prefs), due.add(const Duration(minutes: 15)));
+    await const AutoRefreshService().disenroll();
+    await ScheduledFetchService.disable();
+    await run(due.add(const Duration(minutes: 15)));
+    expect(attempts, 1);
+    expect(ScheduledFetchService.firstPending(prefs), isFalse);
   });
 
   test('notifications are silent from 10 PM to 7 AM', () {

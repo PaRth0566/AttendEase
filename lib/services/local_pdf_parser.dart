@@ -570,6 +570,61 @@ class LocalPdfParser {
   //   {'date': 'yyyy-MM-dd' (optionally with a '_n' suffix), 'subject': ...,
   //    'time': '9:20:01 AM', 'status': 'P'|'A'|'NU'|'NC'}
 
+  /// Three matching sequences among the five latest distinct teaching dates
+  /// confirm a weekday. Median start times discount occasional delays.
+  static Map<int, List<InferredSlot>> confirmedWeeklySlots(
+    List<Map<String, String>> records,
+  ) {
+    final days = <int, Map<String, List<InferredSlot>>>{};
+    for (final row in records) {
+      final date = (row['date'] ?? '').split('_').first;
+      final weekday = DateTime.tryParse(date)?.weekday;
+      final subject = row['subject']?.trim() ?? '';
+      final time = row['time']?.trim() ?? '';
+      if (weekday == null ||
+          subject.isEmpty ||
+          time.isEmpty ||
+          row['status'] == 'NC') {
+        continue;
+      }
+      ((days[weekday] ??= {})[date] ??= []).add((
+        subject: subject,
+        time: time,
+        minute: _timeToMinutes(time),
+      ));
+    }
+    final confirmed = <int, List<InferredSlot>>{};
+    for (final day in days.entries) {
+      final dates = day.value.keys.toList()..sort();
+      final recent = [for (final d in dates.reversed.take(5)) day.value[d]!];
+      final sequences = <List<String>>[];
+      for (final slots in recent) {
+        slots.sort((a, b) {
+          final byTime = a.minute.compareTo(b.minute);
+          if (byTime != 0) return byTime;
+          return subjectNameKey(a.subject).compareTo(subjectNameKey(b.subject));
+        });
+        sequences.add([for (final slot in slots) subjectNameKey(slot.subject)]);
+      }
+      for (final sequence in sequences) {
+        final matches = [
+          for (var i = 0; i < recent.length; i++)
+            if (listEquals(sequence, sequences[i])) recent[i],
+        ];
+        if (matches.length < 3) continue;
+        final typical = <InferredSlot>[];
+        for (var i = 0; i < sequence.length; i++) {
+          final sightings = [for (final match in matches) match[i]]
+            ..sort((a, b) => a.minute.compareTo(b.minute));
+          typical.add(sightings[sightings.length ~/ 2]);
+        }
+        confirmed[day.key] = typical;
+        break;
+      }
+    }
+    return confirmed;
+  }
+
   /// Weekday (`'1'` = Monday) → subjects in the order they are taught.
   static Map<String, List<String>> inferWeeklyTimetable(
     List<Map<String, String>> records,

@@ -5,6 +5,7 @@ import 'app_refresh_bus.dart';
 import 'attendance_report_sync_service.dart';
 import 'cloud_sync_service.dart';
 import 'portal/portal_credentials_store.dart';
+import 'scheduled_fetch_service.dart';
 import 'portal/portal_scraper.dart';
 
 /// Outcome of an on-device refresh.
@@ -116,6 +117,9 @@ class AutoRefreshService {
   // racing would sign in twice.
   static bool _running = false;
 
+  static bool credentialsRejected(SharedPreferences prefs) =>
+      prefs.getBool(_rejectedKey) ?? false;
+
   static bool isPaused(SharedPreferences prefs) =>
       prefs.getBool(_pausedKey) ?? false;
 
@@ -141,9 +145,9 @@ class AutoRefreshService {
     // The nightly fetch runs in its own background isolate and writes these
     // keys there; re-read so a fetch it just made counts.
     await prefs.reload();
-    if (isPaused(prefs)) return false;
+    if (isPaused(prefs) || ScheduledFetchService.firstPending(prefs)) return false;
     if (!(prefs.getBool('is_setup_complete') ?? false)) return false;
-    if (prefs.getBool(_rejectedKey) ?? false) return false;
+    if (credentialsRejected(prefs)) return false;
     final last = prefs.getInt(_lastFetchedKey) ?? 0;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - last < _staleAfter.inMilliseconds) return false;
@@ -182,15 +186,15 @@ class AutoRefreshService {
     if (!isWithinFetchWindow(at)) return const NightlyFetchResult(NightlyOutcome.skipped);
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    if (isPaused(prefs) || !(prefs.getBool('is_setup_complete') ?? false)) {
+    if (isPaused(prefs) || (!ScheduledFetchService.firstPending(prefs) && !(prefs.getBool('is_setup_complete') ?? false))) {
       return const NightlyFetchResult(NightlyOutcome.skipped);
     }
     // Already told once; repeating a bad login every night risks a lockout.
-    if (prefs.getBool(_rejectedKey) ?? false) return const NightlyFetchResult(NightlyOutcome.skipped);
+    if (credentialsRejected(prefs)) return const NightlyFetchResult(NightlyOutcome.skipped);
     if (!await _store.has()) return const NightlyFetchResult(NightlyOutcome.skipped);
 
     try {
-      final check = await _scrapeAndImport();
+      final check = await _scrapeAndImport(firstFetch: prefs.getInt(ScheduledFetchService.firstFetchKey));
       if (check.needsConfirmation) {
         return const NightlyFetchResult(
             NightlyOutcome.needsAttention,
@@ -250,9 +254,14 @@ class AutoRefreshService {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload(); // see the nightly fetch, which writes from another isolate
-    if (prefs.getBool(_rejectedKey) ?? false) {
+    if (credentialsRejected(prefs)) {
       return const FetchResult(FetchOutcome.rejected,
           'Your saved SVKM password was rejected. Update it in Profile → Auto-Refresh from SAP.');
+    }
+    if (ScheduledFetchService.firstPending(prefs) && !isPaused(prefs) &&
+        (await ScheduledFetchService.load()).enabled && prefs.getString(ScheduledFetchService.firstIssueKey) == null) {
+      return const FetchResult(FetchOutcome.cooldown,
+          'Your first SAP fetch is scheduled. Your dashboard will update automatically.');
     }
     if (!isWithinFetchWindow()) {
       return const FetchResult(FetchOutcome.outsideWindow,
@@ -267,7 +276,12 @@ class AutoRefreshService {
           'Already updated recently — you can refresh again in about ${_hm(left)}.');
     }
     try {
-      final check = await _scrapeAndImport(confirmReplace: confirmReplace);
+      final first = prefs.getInt(ScheduledFetchService.firstFetchKey);
+      final check = await _scrapeAndImport(confirmReplace: confirmReplace, firstFetch: first, manual: true);
+      if (first != null && (check.imported || check.unchanged)) {
+        await ScheduledFetchService.finishFirstReport(first,
+            NightlyFetchResult(check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate), DateTime.now());
+      }
       if (check.imported) {
         AppRefreshBus.instance.refreshAll();
         return FetchResult(FetchOutcome.imported, check.message ?? 'Attendance updated.');
@@ -353,7 +367,7 @@ class AutoRefreshService {
           'Connect your SVKM account first: Profile → Auto-Refresh from SAP.');
     }
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_rejectedKey) ?? false) {
+    if (credentialsRejected(prefs)) {
       return const FetchResult(FetchOutcome.rejected,
           'Your saved SVKM password was rejected. Update it in Profile → Auto-Refresh from SAP.');
     }
@@ -512,9 +526,10 @@ class AutoRefreshService {
   /// before it is pulled once more on the same sign-in: refreshing stops at
   /// the new semester, so without this the old one's last weeks would never
   /// arrive.
-  Future<AutoRefreshCheck> _scrapeAndImport({ReportReplaceConfirm? confirmReplace}) async {
+  Future<AutoRefreshCheck> _scrapeAndImport({ReportReplaceConfirm? confirmReplace, int? firstFetch, bool manual = false}) async {
     final creds = await _store.read();
     if (creds == null) {
+      if (firstFetch != null) throw const FormatException('Reconnect SAP in Profile.');
       return const AutoRefreshCheck(imported: false, message: 'Not connected.');
     }
     final prefs = await SharedPreferences.getInstance();
@@ -535,10 +550,17 @@ class AutoRefreshService {
     var wrote = false;
     try {
       report = await session.fetch();
+      if (firstFetch != null) {
+        await prefs.reload();
+        if (firstFetch != prefs.getInt(ScheduledFetchService.firstFetchKey) || (!manual && isPaused(prefs))) {
+          throw StateError('The first fetch was cancelled.');
+        }
+      }
       result = await sync.syncFromBytes(
         report.bytes,
         confirmReplace: confirmReplace,
         expectedSemester: report.semester,
+        learnTimetable: true,
         skipIfUnchanged: true,
         backup: false,
       );
@@ -565,6 +587,7 @@ class AutoRefreshService {
             old.bytes,
             expectedSemester: previous,
             updateProfile: false,
+            learnTimetable: true,
             skipIfUnchanged: true,
             backup: false,
           );
@@ -582,7 +605,7 @@ class AutoRefreshService {
       session.close();
     }
 
-    if (wrote) await CloudSyncService().backupDataToCloud();
+    if (wrote && firstFetch == null) await CloudSyncService().backupDataToCloud();
 
     if (result == null) {
       return const AutoRefreshCheck(
@@ -618,7 +641,7 @@ class AutoRefreshService {
       'enrolled': true,
       'paused': isPaused(prefs),
       'usernameMasked': masked,
-      if (prefs.getBool(_rejectedKey) ?? false) 'lastError': 'invalid_credentials',
+      if (credentialsRejected(prefs)) 'lastError': 'invalid_credentials',
     };
   }
 
@@ -651,6 +674,8 @@ class AutoRefreshService {
     await prefs.remove(_lastFetchedKey);
     await prefs.remove(_openFailedKey);
     await prefs.remove(_rejectedKey);
+    await prefs.remove(ScheduledFetchService.firstFetchKey);
+    await prefs.remove(ScheduledFetchService.firstIssueKey);
     await prefs.remove(_legacyTermStartKey);
     await prefs.remove(_currentSemesterKey);
   }
@@ -663,7 +688,13 @@ class AutoRefreshService {
     if (creds == null) {
       throw const FormatException('Enable auto-refresh first.');
     }
-    return enroll(creds.username, password);
+    final warning = await enroll(creds.username, password);
+    final prefs = await SharedPreferences.getInstance();
+    if (ScheduledFetchService.firstPending(prefs)) {
+      await prefs.remove(ScheduledFetchService.firstIssueKey);
+      await ScheduledFetchService.resumeFirstFetch(prefs);
+    }
+    return warning;
   }
 
 }

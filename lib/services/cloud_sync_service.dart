@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -9,6 +11,7 @@ import 'package:sqflite/sqflite.dart';
 import '../database/db_helper.dart'; // Ensure this path matches your project!
 import 'attendance_preferences_service.dart';
 import 'auth_service.dart';
+import 'scheduled_fetch_service.dart';
 import 'web_report_store.dart';
 import '../utils/db_utils.dart';
 
@@ -26,7 +29,10 @@ class CloudSyncService {
   // Static so it guards the whole app: callers create a fresh
   // CloudSyncService() each time, so a per-instance flag never stopped a backup
   // and a restore (pull-to-refresh, semester switch, auto-refresh) overlapping.
-  static bool _isSyncing = false;
+  static Completer<void>? _activeSync;
+  static bool get _isSyncing => _activeSync != null;
+
+  static const forecastTermEndPrefix = 'forecast_term_end_';
 
   static const _prefsWhitelist = {
     'name',
@@ -54,15 +60,123 @@ class CloudSyncService {
         key.startsWith('semester_start_') ||
         key.startsWith('semester_end_') ||
         key.startsWith('junior_term_start_') ||
-        key.startsWith('junior_term_end_');
+        key.startsWith('junior_term_end_') ||
+        key.startsWith(forecastTermEndPrefix);
+  }
+
+  static Future<bool> _runSync(
+    Future<bool> Function() action, {
+    bool waitForCurrent = false,
+  }) async {
+    while (_activeSync != null) {
+      if (!waitForCurrent) return false;
+      await _activeSync!.future;
+    }
+    final sync = _activeSync = Completer<void>();
+    try {
+      return await action();
+    } finally {
+      _activeSync = null;
+      sync.complete();
+    }
+  }
+
+  static const _forecastDatesField = 'forecast_term_end_dates';
+  static const _pendingForecastPrefix = 'pending_forecast_term_end_';
+
+  /// Keep a local retry until Firestore acknowledges this semester's change.
+  Future<bool> saveForecastPreference(String key, String? date) async {
+    final user = _auth.currentUser;
+    final prefs = await SharedPreferences.getInstance();
+    if (user == null || user.isAnonymous || !user.emailVerified) {
+      return storeForecastDate(prefs, key, date);
+    }
+    return _runSync(() async {
+      if (_auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
+      final semester = key.substring(forecastTermEndPrefix.length);
+      if (!await prefs.setString('$_pendingForecastPrefix$semester', date ?? '') ||
+          !await storeForecastDate(prefs, key, date)) {
+        return false;
+      }
+      return _pushForecastDates(user, prefs);
+    }, waitForCurrent: true);
+  }
+
+  static Future<bool> storeForecastDate(SharedPreferences prefs, String key, String? date) =>
+      date == null ? prefs.remove(key) : prefs.setString(key, date);
+
+  Future<bool> flushForecastDates() => _runSync(() async {
+    final user = _auth.currentUser;
+    if (user == null || user.isAnonymous || !user.emailVerified) return true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return _pushForecastDates(user, prefs);
+  }, waitForCurrent: true);
+
+  Future<bool> _pushForecastDates(User user, SharedPreferences prefs) async {
+    final changes = <String, String?>{};
+    for (final key in prefs.getKeys()) {
+      if (!key.startsWith(_pendingForecastPrefix)) continue;
+      final value = prefs.getString(key);
+      if (value != null) {
+        changes[key.substring(_pendingForecastPrefix.length)] =
+            value.isEmpty ? null : value;
+      }
+    }
+    if (changes.isEmpty) return true;
+    try {
+      if (_auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
+      await _firestore.collection('users').doc(user.uid).set(
+        {_forecastDatesField: changes},
+        SetOptions(merge: true),
+      ).timeout(const Duration(seconds: 12));
+      if (_auth.currentUser?.uid != user.uid) return false;
+      for (final semester in changes.keys) {
+        await prefs.remove('$_pendingForecastPrefix$semester');
+      }
+      return true;
+    } catch (error) {
+      debugPrint('Forecast date sync failed: $error');
+      return false;
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> restoreForecastDates(
+    SharedPreferences prefs, Map<String, dynamic> legacy, Map<String, dynamic> saved,
+  ) async {
+    final dates = <String, dynamic>{
+      for (final key in legacy.keys)
+        if (key.startsWith(forecastTermEndPrefix))
+          key.substring(forecastTermEndPrefix.length): legacy[key],
+      ...saved,
+    };
+    for (final entry in dates.entries) {
+      final semester = entry.key;
+      final value = entry.value;
+      if (int.tryParse(semester) == null ||
+          prefs.containsKey('$_pendingForecastPrefix$semester')) {
+        continue;
+      }
+      if (value == null || (value is String && DateTime.tryParse(value) != null)) {
+        await storeForecastDate(prefs, '$forecastTermEndPrefix$semester', value as String?);
+      }
+    }
   }
 
   // 1. BACKUP EVERYTHING (SQLite + SharedPreferences)
-  Future<bool> backupDataToCloud() async {
-    if (_isSyncing) return false;
-    _isSyncing = true;
+  Future<bool> backupDataToCloud({bool waitForCurrent = false}) =>
+      _runSync(_backupDataToCloud, waitForCurrent: waitForCurrent);
+
+  Future<bool> _backupDataToCloud({User? expectedUser}) async {
     try {
-      final user = _auth.currentUser;
+      final user = expectedUser ?? _auth.currentUser;
       if (user == null || user.isAnonymous) {
         debugPrint(
           '☁️ [Sync] Backup skipped: No user logged in or user is anonymous.',
@@ -70,7 +184,10 @@ class CloudSyncService {
         return false;
       }
 
-      if (!await AuthService.matchesLocalAccount(user.uid)) return false;
+      if (_auth.currentUser?.uid != user.uid ||
+          !await AuthService.matchesLocalAccount(user.uid)) {
+        return false;
+      }
 
       // Check network
       final List<ConnectivityResult> connectivityResult = await (Connectivity()
@@ -83,8 +200,11 @@ class CloudSyncService {
       final db = await DBHelper.instance.database;
       final prefs = await SharedPreferences.getInstance();
 
+      if (user.emailVerified && !await _pushForecastDates(user, prefs)) return false;
+
       // Grab SQLite Data
       final subjects = await db.query('subjects');
+      if (subjects.isEmpty && ScheduledFetchService.firstPending(prefs)) return false;
       final timetable = await db.query('timetable');
       final attendanceRecords = (await db.query('attendance_records'))
           .map(Map<String, Object?>.of)
@@ -107,7 +227,8 @@ class CloudSyncService {
       // Grab all SharedPreferences Data (Name, Course, Semester Dates, etc.)
       final Map<String, dynamic> userPrefs = {};
       for (String key in prefs.getKeys()) {
-        if (isPrefKeyAllowed(key)) {
+        if (isPrefKeyAllowed(key) &&
+            (user.emailVerified || !key.startsWith(forecastTermEndPrefix))) {
           userPrefs[key] = prefs.get(key);
         }
       }
@@ -138,8 +259,9 @@ class CloudSyncService {
       try {
         await _firestore.runTransaction((txn) async {
           final snapshot = await txn.get(userDoc);
+          Map<String, dynamic>? existing;
           if (snapshot.exists) {
-            final existing = snapshot.data();
+            existing = snapshot.data();
             if (existing != null && existing['last_backed_up'] is Timestamp) {
               final cloudTime = (existing['last_backed_up'] as Timestamp)
                   .toDate();
@@ -151,7 +273,11 @@ class CloudSyncService {
               }
             }
           }
-          txn.set(userDoc, backupData);
+          txn.set(userDoc, {
+            ...backupData,
+            if (existing?.containsKey(_forecastDatesField) == true)
+              _forecastDatesField: existing![_forecastDatesField],
+          });
         });
       } on _SkipBackup {
         // Not an error: another device wrote a newer backup while this one was
@@ -175,15 +301,13 @@ class CloudSyncService {
     } catch (e) {
       debugPrint("☁️ [Sync] Backup Error: $e");
       return false;
-    } finally {
-      _isSyncing = false;
     }
   }
 
   // 2. RESTORE EVERYTHING (Returns true if returning user, false if new user)
-  Future<bool> restoreDataFromCloud() async {
-    if (_isSyncing) return false;
-    _isSyncing = true;
+  Future<bool> restoreDataFromCloud() => _runSync(_restoreDataFromCloud);
+
+  Future<bool> _restoreDataFromCloud() async {
     try {
       final user = _auth.currentUser;
       if (user == null || user.isAnonymous) {
@@ -207,6 +331,12 @@ class CloudSyncService {
       }
 
       final data = docSnapshot.data()!;
+      final settings = await SharedPreferences.getInstance();
+      if (user.emailVerified) {
+        await restoreForecastDates(settings, Map<String, dynamic>.from(data['preferences'] as Map? ?? {}),
+            Map<String, dynamic>.from(data[_forecastDatesField] as Map? ?? {}));
+      }
+      if (!data.containsKey('subjects')) return false;
       final db = await DBHelper.instance.database;
       final prefs = await SharedPreferences.getInstance();
 
@@ -240,6 +370,7 @@ class CloudSyncService {
 
           // Skip protected keys — handled separately below
           if (!isPrefKeyAllowed(key) ||
+              key.startsWith(forecastTermEndPrefix) ||
               skipKeys.contains(key) ||
               (kIsWeb && WebReportStore.browserPreferenceKeys.contains(key))) {
             continue;
@@ -434,8 +565,6 @@ class CloudSyncService {
     } catch (e) {
       debugPrint("☁️ [Sync] Restore Error: $e");
       return false;
-    } finally {
-      _isSyncing = false;
     }
   }
 

@@ -9,6 +9,7 @@ import 'package:attend_ease/database/subject_dao.dart';
 import 'package:attend_ease/database/timetable_dao.dart';
 import 'package:attend_ease/models/subject.dart';
 import 'package:attend_ease/models/timetable_entry.dart';
+import 'package:attend_ease/services/attendance_forecast_service.dart';
 import 'package:attend_ease/services/pdf_attendance_import_service.dart';
 
 /// "Not Conducted" has to survive the whole trip: it is created by the import,
@@ -46,6 +47,81 @@ void main() {
     );
     return (dbmsId: dbmsId, netId: netId);
   }
+
+  test(
+    'SAP learns a later practical and new order after repeated Saturdays',
+    () async {
+      final ids = await seedSemester();
+      final service = PdfAttendanceImportService();
+      final records = <Map<String, String>>[];
+      Future<List<int>?> fetch(String date, List<String> order) async {
+        for (final (index, subject) in order.indexed) {
+          records.add({
+            'date': date,
+            'time': '${9 + index}:00 AM',
+            'status': 'P',
+            'subject': subject,
+          });
+        }
+        await service.replaceSemesterFromParsedPdf(
+          semester: 1,
+          learnTimetable: true,
+          updateSemesterBounds: false,
+          data: {
+            'subjects': ['DBMS', '.NET'],
+            'attendanceRecords': records,
+            'inferredTimetable': {
+              '6': ['DBMS'],
+            },
+          },
+        );
+        return (await TimetableDao().getWeeklyTimetable(1))[6];
+      }
+
+      expect(await fetch('2026-07-04', ['DBMS']), [ids.dbmsId]);
+      final regular = ['.NET', 'DBMS'];
+      expect(await fetch('2026-07-11', regular), [ids.dbmsId]);
+      expect(await fetch('2026-07-18', regular), [ids.dbmsId]);
+      final learned = [ids.netId, ids.dbmsId];
+      expect(await fetch('2026-07-25', regular), learned);
+      expect(await fetch('2026-08-01', regular.reversed.toList()), learned);
+      expect(await fetch('2026-08-08', regular.reversed.toList()), learned);
+      expect(
+        await fetch('2026-08-15', regular.reversed.toList()),
+        learned.reversed.toList(),
+      );
+      final forecast = await const AttendanceForecastService().load();
+      final saturday = forecast.weeklySlots[DateTime.saturday]!;
+      expect(saturday.map((slot) => slot.subjectId), learned.reversed);
+      expect(saturday.map((slot) => slot.time), ['9:00 AM', '10:00 AM']);
+
+      final entries = await TimetableDao().getEntriesForDay(
+        DateTime.saturday,
+        1,
+      );
+      final practical = entries.singleWhere(
+        (entry) => entry.subjectId == ids.netId,
+      );
+      await AttendanceDao().upsertAttendance(
+        timetableId: practical.id!,
+        date: '2026-06-27',
+        status: 'A',
+        source: 'manual',
+      );
+      await fetch('2026-08-22', ['DBMS']);
+      await fetch('2026-08-29', ['DBMS']);
+      expect(await fetch('2026-09-05', ['DBMS']), [ids.dbmsId]);
+      final history = await AttendanceDao().getAttendanceHistoryForSubject(
+        ids.netId,
+      );
+      expect(
+        history.any(
+          (row) => row['date'] == '2026-06-27' && row['status'] == 'A',
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test(
     'first upload materializes NC for a planned lecture the report omits',

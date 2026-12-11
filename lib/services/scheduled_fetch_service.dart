@@ -13,6 +13,7 @@ import '../database/subject_dao.dart';
 import '../firebase_options.dart';
 import 'auto_refresh_service.dart';
 import 'notification_service.dart';
+import 'cloud_sync_service.dart';
 import 'portal/portal_scraper.dart' show fyjcSemester, periodName, syjcSemester;
 
 /// The alarm side of the nightly fetch, in Android (NightlyFetch.kt).
@@ -69,6 +70,59 @@ class NightlySchedule {
 /// swiped away. Android only.
 class ScheduledFetchService {
   ScheduledFetchService._();
+
+  // Device-only. The first alarm and the recurring time have separate lifetimes.
+  static const firstFetchKey = 'sap_first_fetch_at';
+  static const daytimeSetupKey = 'sap_daytime_setup';
+  static const firstIssueKey = 'sap_first_fetch_issue';
+  static const _ist = Duration(hours: 5, minutes: 30);
+
+  static TimeOfDay randomFirstTime(Random random) =>
+      TimeOfDay(hour: 18, minute: random.nextInt(10));
+
+  /// The chosen time in the IST report window following a daytime signup.
+  static DateTime firstAttempt(DateTime signup, TimeOfDay time, int second) {
+    if (!isAllowedTime(time)) throw ArgumentError.value(time);
+    final day = signup.toUtc().add(_ist);
+    return DateTime.utc(day.year, day.month, day.day + (time.hour < 7 ? 1 : 0),
+        time.hour, time.minute, second).subtract(_ist);
+  }
+
+  static bool firstPending(SharedPreferences prefs) => prefs.containsKey(firstFetchKey);
+
+  static DateTime? nextAttempt(SharedPreferences prefs) {
+    final ms = prefs.getInt(_nextAtKey) ?? prefs.getInt(firstFetchKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> queueFirstFetch(DateTime signup, TimeOfDay time) async {
+    final random = Random();
+    final due = firstAttempt(signup, time, random.nextInt(60));
+    var recurring = randomTime(random);
+    while (recurring == time) {
+      recurring = randomTime(random);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_hourKey, recurring.hour);
+    await prefs.setInt(_minuteKey, recurring.minute);
+    await prefs.setBool(_timeSettledKey, true);
+    await prefs.setBool(daytimeSetupKey, true);
+    await prefs.remove(firstIssueKey);
+    await prefs.remove(_failedTriesKey);
+    await prefs.remove(_failedWindowKey);
+    await prefs.setInt(firstFetchKey, due.millisecondsSinceEpoch);
+    await prefs.setInt(_nextAtKey, due.millisecondsSinceEpoch);
+    await prefs.setBool(_enabledKey, true);
+    await const AutoRefreshService().setPaused(false);
+    try {
+      await _schedule(due.isAfter(DateTime.now()) ? due : DateTime.now(), requiredAlarm: true);
+    } catch (_) {
+      await disable();
+      await prefs.remove(firstFetchKey);
+      await prefs.remove(daytimeSetupKey);
+      throw const FormatException('Your phone could not schedule the first fetch. Please try again.');
+    }
+  }
 
   static const String _enabledKey = 'nightly_fetch_enabled';
   static const String _hourKey = 'nightly_fetch_hour';
@@ -199,7 +253,28 @@ class ScheduledFetchService {
     await prefs.setInt(_minuteKey, time.minute);
     await prefs.setBool(_timeSettledKey, true);
     await prefs.remove(_movedKey);
-    await _schedule(_nextAlarm(DateTime.now(), time));
+
+    if (firstPending(prefs)) {
+      await ensureScheduled();
+    } else {
+      await _schedule(_recurringAlarm(prefs, DateTime.now(), time));
+    }
+  }
+
+  static DateTime _recurringAlarm(SharedPreferences prefs, DateTime now, TimeOfDay time) {
+    if (prefs.getBool(daytimeSetupKey) != true) return _nextAlarm(now, time);
+    final ist = now.toUtc().add(_ist);
+    var due = DateTime.utc(ist.year, ist.month, ist.day, time.hour, time.minute)
+        .subtract(_ist);
+    if (!due.isAfter(now)) due = due.add(const Duration(days: 1));
+    return due.add(Duration(seconds: Random().nextInt(60)));
+  }
+
+  static Future<void> resumeFirstFetch(SharedPreferences prefs) async {
+    if (!firstPending(prefs) || !canRun(prefs)) return;
+    // A corrected password can use the current portal window immediately.
+    await prefs.remove(_nextAtKey);
+    await ensureScheduled();
   }
 
   static Future<void> disable() async {
@@ -222,7 +297,7 @@ class ScheduledFetchService {
 
   static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  static bool _canRun(SharedPreferences prefs) =>
+  static bool canRun(SharedPreferences prefs) =>
       (prefs.getBool(_enabledKey) ?? false) && !AutoRefreshService.isPaused(prefs);
 
   /// On app start or resume: make sure the alarm is set if nightly fetch is on — for a
@@ -232,25 +307,36 @@ class ScheduledFetchService {
   static Future<void> ensureScheduled() async {
     final s = await load();
     final prefs = await SharedPreferences.getInstance();
-    if (!_canRun(prefs)) return;
+    if (!canRun(prefs)) return;
     final now = DateTime.now();
     final saved = prefs.getInt(_nextAtKey);
     final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
-    await _schedule(pending != null && pending.isAfter(now) ? pending : _nextAlarm(now, s.time));
+    if (pending != null && pending.isAfter(now)) {
+      await _schedule(pending);
+    } else if (firstPending(prefs)) {
+      final due = DateTime.fromMillisecondsSinceEpoch(prefs.getInt(firstFetchKey)!);
+      final open = const AutoRefreshService().isWithinFetchWindow(now);
+      final next = open ? now.add(const Duration(seconds: 1))
+          : firstAttempt(now, randomFirstTime(Random()), Random().nextInt(60));
+      await _schedule(due.isAfter(now) ? due : next);
+    } else {
+      await _schedule(_recurringAlarm(prefs, now, s.time));
+    }
   }
 
   /// Sets the alarm for [at], replacing whatever was set.
-  static Future<void> _schedule(DateTime at) async {
+  static Future<void> _schedule(DateTime at, {bool requiredAlarm = false}) async {
     if (!_android) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      if (!_canRun(prefs)) return;
+      if (!canRun(prefs)) return;
       await prefs.setInt(_nextAtKey, at.millisecondsSinceEpoch);
       final exact = await _channel.invokeMethod<bool>('schedule', {'at': at.millisecondsSinceEpoch});
       debugPrint('[Nightly] next run at $at (${exact == true ? 'exact' : 'within 10 min'})');
     } catch (e) {
       debugPrint('[Nightly] could not schedule: $e');
+      if (requiredAlarm) rethrow;
     }
   }
 
@@ -258,11 +344,30 @@ class ScheduledFetchService {
   /// schedule the next run — or a retry later tonight if it failed, up to
   /// [maxTries] tries.
   static Future<void> runScheduled({@visibleForTesting DateTime? at}) async {
-    final s = await load();
+    await load();
     final prefs = await SharedPreferences.getInstance();
-    if (!_canRun(prefs)) return;
+    if (!canRun(prefs)) return;
     final now = at ?? DateTime.now();
 
+    final first = prefs.getInt(firstFetchKey);
+    final scheduled = nextAttempt(prefs);
+    if (first != null && scheduled != null && scheduled.isAfter(now)) {
+      await _schedule(scheduled);
+      return;
+    }
+    if (first != null && !const AutoRefreshService().isWithinFetchWindow(now)) {
+      await _schedule(firstAttempt(now, randomFirstTime(Random()), Random().nextInt(60)));
+      return;
+    }
+    // Arm a fallback before starting the network request. Android may reclaim
+    // the background engine before it has time to report an outcome.
+    var firstRetryArmed = false;
+    if (first != null) {
+      firstRetryArmed = await countFailedTry(prefs, now) < maxTries && retryFitsWindow(now, _retryAfter);
+      final fallback = firstRetryArmed ? now.add(_retryAfter)
+          : _recurringAlarm(prefs, now, (await load()).time);
+      await _schedule(fallback);
+    }
     NightlyFetchResult result;
     try {
       result = await const AutoRefreshService().scheduledFetch(now: now);
@@ -271,9 +376,21 @@ class ScheduledFetchService {
     }
     debugPrint('[Nightly] ${result.outcome}: ${result.message ?? ''}');
     await prefs.reload();
-    if (!_canRun(prefs)) return;
+    if (!canRun(prefs)) return;
 
-    if (result.outcome == NightlyOutcome.failed &&
+    if (first != prefs.getInt(firstFetchKey)) return;
+    final success = result.outcome == NightlyOutcome.updated || result.outcome == NightlyOutcome.upToDate;
+    if (first != null && success) {
+      await finishFirstReport(first, result, now);
+      return;
+    } else if (first != null && result.outcome != NightlyOutcome.skipped) {
+      await prefs.setString(firstIssueKey, result.outcome == NightlyOutcome.rejected
+          ? 'SAP rejected your login. Update your password in SAP settings.'
+          : result.message ?? 'SAP could not deliver your report yet.');
+    }
+
+    if (result.outcome == NightlyOutcome.failed && firstRetryArmed) return;
+    if (first == null && result.outcome == NightlyOutcome.failed &&
         await countFailedTry(prefs, now) < maxTries &&
         retryFitsWindow(now, _retryAfter)) {
       await _schedule(now.add(_retryAfter));
@@ -283,7 +400,31 @@ class ScheduledFetchService {
     await prefs.remove(_failedWindowKey);
 
     await _notify(result);
-    await _schedule(_nextAlarm(at ?? DateTime.now(), s.time));
+    await _schedule(_recurringAlarm(prefs, at ?? DateTime.now(), (await load()).time));
+  }
+
+  /// Completes daytime setup after a SAP fetch or a manually imported PDF.
+  static Future<void> finishFirstReport(int token, NightlyFetchResult? result, DateTime now) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (prefs.getInt(firstFetchKey) != token) return;
+    await prefs.setBool('is_setup_complete', true);
+    await prefs.remove(firstFetchKey);
+    await prefs.remove(firstIssueKey);
+    await prefs.remove(_failedTriesKey);
+    await prefs.remove(_failedWindowKey);
+    if (result != null) {
+      await NotificationService.showFetchResult(
+        firstReport: true,
+        dashboard: true,
+        title: 'Your first SAP report is ready',
+        body: 'Tap to open your attendance dashboard.',
+      );
+      await _notify(result, dashboard: true);
+    }
+    final nightly = await load();
+    if (canRun(prefs)) await _schedule(_recurringAlarm(prefs, now, nightly.time));
+    if (Firebase.apps.isNotEmpty) await CloudSyncService().backupDataToCloud();
   }
 
   /// Records a failed try made at [now] and returns how many tonight has had.
@@ -297,19 +438,19 @@ class ScheduledFetchService {
     return before + 1;
   }
 
-  static Future<void> _notify(NightlyFetchResult result) async {
+  static Future<void> _notify(NightlyFetchResult result, {bool dashboard = false}) async {
     switch (result.outcome) {
       case NightlyOutcome.skipped:
         return;
       case NightlyOutcome.updated:
         await NotificationService.showFetchResult(
-          title: 'Attendance updated',
+          dashboard: dashboard, title: 'Attendance updated',
           body: await _summary() ?? 'Your latest attendance has been fetched from SAP.',
         );
       case NightlyOutcome.upToDate:
         final summary = await _summary();
         await NotificationService.showFetchResult(
-          title: 'Attendance is up to date',
+          dashboard: dashboard, title: 'Attendance is up to date',
           body: summary == null ? 'No new lectures on SAP since the last fetch.' : 'No new lectures. $summary',
         );
       case NightlyOutcome.rejected:

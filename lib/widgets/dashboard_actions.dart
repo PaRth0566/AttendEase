@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_refresh_bus.dart';
 import '../services/attendance_report_sync_service.dart';
 import '../services/auto_refresh_service.dart';
 import '../services/haptics.dart';
+import '../services/portal/portal_credentials_store.dart';
 import '../services/review_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
@@ -12,15 +15,16 @@ import '../theme/app_motion.dart';
 import 'app_tooltip.dart';
 import 'report_replace_dialog.dart';
 
+const _autoRefreshPath = '/app/profile/auto-refresh';
+
 /// A circular "fetch attendance from SAP" button for the dashboard AppBar.
 ///
-/// Runs the on-device portal fetch ([AutoRefreshService.manualFetch]) — which
-/// enforces the portal's 6 PM–7 AM download window and a cooldown between
-/// fetches — then reports the outcome in a snackbar. Three states, like its
-/// sibling `SyncReportButton`: a cloud icon at rest, a progress ring while
-/// fetching, and a tick briefly after a successful import.
+/// Opens SAP setup without a saved login. Otherwise it shows a progress ring
+/// during the fetch, followed by a brief result icon and a snackbar.
 class AutoFetchButton extends StatefulWidget {
-  const AutoFetchButton({super.key});
+  const AutoFetchButton({super.key, this.service = const AutoRefreshService()});
+
+  final AutoRefreshService service;
 
   @override
   State<AutoFetchButton> createState() => _AutoFetchButtonState();
@@ -28,24 +32,19 @@ class AutoFetchButton extends StatefulWidget {
 
 class _AutoFetchButtonState extends State<AutoFetchButton> {
   bool _fetching = false;
-  bool _justFinished = false;
-  bool _busy = false;
+  FetchResult? _result;
 
-  static const Duration _minSpinner = Duration(milliseconds: 900);
-  static const Duration _doneLinger = Duration(milliseconds: 1600);
+  static const Duration _resultLinger = Duration(milliseconds: 1600);
+
+  bool get _busy => _fetching || _result != null;
 
   Future<void> _fetch() async {
     if (_busy) return;
-    _busy = true;
-    final startedAt = DateTime.now();
-    setState(() {
-      _fetching = true;
-      _justFinished = false;
-    });
+    setState(() => _fetching = true);
 
     FetchResult result;
     try {
-      result = await const AutoRefreshService().manualFetch();
+      result = await widget.service.manualFetch();
     } catch (_) {
       result = const FetchResult(
         FetchOutcome.failed,
@@ -53,25 +52,21 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
       );
     }
 
-    // Keep the ring up long enough to read as work, not a flicker.
-    final remaining = _minSpinner - DateTime.now().difference(startedAt);
-    if (remaining > Duration.zero) await Future<void>.delayed(remaining);
-    if (!mounted) {
-      _busy = false;
+    if (!mounted) return;
+    if (result.outcome == FetchOutcome.notEnrolled) {
+      setState(() => _fetching = false);
+      context.push(_autoRefreshPath);
       return;
     }
 
     setState(() {
       _fetching = false;
-      _justFinished = result.isSuccess;
+      _result = result;
     });
     _showMessage(result);
 
-    if (result.isSuccess) {
-      await Future<void>.delayed(_doneLinger);
-      if (mounted) setState(() => _justFinished = false);
-    }
-    _busy = false;
+    await Future<void>.delayed(_resultLinger);
+    if (mounted) setState(() => _result = null);
   }
 
   void _showMessage(FetchResult result) {
@@ -108,20 +103,25 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
 
   @override
   Widget build(BuildContext context) {
+    final result = _result;
+    final label =
+        result?.message ??
+        (_fetching
+            ? 'Fetching attendance from SAP'
+            : 'Fetch attendance from SAP');
     return _DashboardActionButton(
-      label: _fetching
-          ? 'Fetching attendance from SAP'
-          : 'Fetch attendance from SAP',
-      tooltip: _fetching ? 'Fetching…' : 'Fetch from SAP',
+      label: label,
+      tooltip: result?.message ?? (_fetching ? 'Fetching…' : 'Fetch from SAP'),
       onTap: _busy ? null : _fetch,
       child: AnimatedSwitcher(
         duration: AppMotion.duration(context, AppMotion.fast),
-        child: _icon(_actionIconColor(context), context.appColors.success),
+        child: _icon(context),
       ),
     );
   }
 
-  Widget _icon(Color content, Color success) {
+  Widget _icon(BuildContext context) {
+    final content = _actionIconColor(context);
     if (_fetching) {
       return SizedBox.square(
         key: const ValueKey('fetching'),
@@ -132,12 +132,16 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
         ),
       );
     }
-    if (_justFinished) {
+    final result = _result;
+    if (result != null) {
+      final completed =
+          result.isSuccess || result.outcome == FetchOutcome.nothingNew;
+      final colors = context.appColors;
       return Icon(
-        Icons.check_rounded,
-        key: const ValueKey('done'),
+        completed ? Icons.check_rounded : Icons.close_rounded,
+        key: ValueKey(result.outcome),
         size: 20,
-        color: success,
+        color: completed ? colors.success : colors.danger,
       );
     }
     return Icon(
@@ -273,6 +277,8 @@ class SapPortalAction extends StatelessWidget {
 
 /// A circular "sync a new attendance report" button for a screen's AppBar.
 ///
+/// On the app, opens SAP setup if the user has no saved SVKM login.
+///
 /// Same job as the Sync New Report screen — pick a PDF, replace that semester's
 /// records, back up — reduced to one tap from the dashboard. It moves through
 /// three states: the upload icon at rest, a progress ring while the report is
@@ -332,6 +338,14 @@ class _SyncReportButtonState extends State<SyncReportButton> {
     setState(() => _justFinished = false);
 
     try {
+      if (!kIsWeb) {
+        final hasLogin = await const PortalCredentialsStore().has();
+        if (!mounted) return;
+        if (!hasLogin) {
+          context.push(_autoRefreshPath);
+          return;
+        }
+      }
       final result = await const AttendanceReportSyncService().pickAndSync(
         // The ring starts when the *import* does, not when the button is
         // tapped: everything before this is the OS file picker sitting over the
@@ -397,7 +411,7 @@ class _SyncReportButtonState extends State<SyncReportButton> {
         isError: true,
       );
     } finally {
-      _busy = false;
+      if (mounted) setState(() => _busy = false);
     }
   }
 

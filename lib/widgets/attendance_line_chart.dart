@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import '../models/attendance_point.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
+import '../theme/app_motion.dart';
 import '../theme/attendance_chart_palette.dart';
 import '../utils/attendance_projection.dart';
 import 'attendance_history_chart.dart';
@@ -15,7 +16,7 @@ const attendanceChartGestureHint =
 
 /// The app's attendance chart, themed by Material and used by the dashboard
 /// and subject details.
-class AttendanceLineChart extends StatelessWidget {
+class AttendanceLineChart extends StatefulWidget {
   const AttendanceLineChart({
     super.key,
     required this.history,
@@ -25,18 +26,74 @@ class AttendanceLineChart extends StatelessWidget {
     this.target,
     this.targetLabel = 'Target',
     this.projected = const [],
+    this.scenarioReveal,
+    this.animateHistory = false,
   });
 
   final List<ProjPoint> history;
+  final Animation<double>? scenarioReveal;
   final String? subjectName;
   final DateTime? from;
   final DateTime? to;
   final double? target;
   final String targetLabel;
   final List<ProjLine> projected;
+  final bool animateHistory;
+
+  @override
+  State<AttendanceLineChart> createState() => _AttendanceLineChartState();
+}
+
+class _AttendanceLineChartState extends State<AttendanceLineChart>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _historyReveal;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateHistoryReveal();
+  }
+
+  @override
+  void didUpdateWidget(AttendanceLineChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animateHistory != widget.animateHistory) {
+      _updateHistoryReveal();
+    }
+  }
+
+  void _updateHistoryReveal() {
+    if (!widget.animateHistory) return;
+    final reveal = _historyReveal ??= AnimationController(
+      vsync: this,
+      duration: AppMotion.slow,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) {
+      reveal.value = 1;
+    } else if (reveal.isDismissed && !reveal.isAnimating) {
+      reveal.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _historyReveal?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final AttendanceLineChart(
+      :history,
+      :subjectName,
+      :from,
+      :to,
+      :target,
+      :targetLabel,
+      :projected,
+      :scenarioReveal,
+      :animateHistory,
+    ) = widget;
     final theme = Theme.of(context);
     final colors = context.appColors;
     final scheme = theme.colorScheme;
@@ -94,6 +151,8 @@ class AttendanceLineChart extends StatelessWidget {
             geometry: geometry,
             history: history,
             projected: projected,
+            scenarioReveal: scenarioReveal,
+            historyReveal: animateHistory ? _historyReveal : null,
             forecastStart: forecastStart,
             target: target,
             hover: hover,
@@ -278,6 +337,8 @@ class _ChartTooltip extends StatelessWidget {
 class _AttendanceLinePainter extends CustomPainter {
   _AttendanceLinePainter({
     required this.geometry,
+    required this.scenarioReveal,
+    required this.historyReveal,
     required this.history,
     required this.projected,
     required this.forecastStart,
@@ -291,7 +352,10 @@ class _AttendanceLinePainter extends CustomPainter {
     required this.actualColor,
     required this.seriesColors,
     required this.highlight,
-  });
+  }) : super(repaint: Listenable.merge([scenarioReveal, historyReveal]));
+
+  final Animation<double>? scenarioReveal;
+  final Animation<double>? historyReveal;
 
   final AttendanceChartGeometry geometry;
   final List<ProjPoint> history;
@@ -316,21 +380,33 @@ class _AttendanceLinePainter extends CustomPainter {
     textDirection: TextDirection.ltr,
   )..layout();
 
-  void _line(Canvas canvas, Path path, Color color, {bool dashed = false}) {
+  void _line(
+    Canvas canvas,
+    Path path,
+    Color color, {
+    bool dashed = false,
+    double progress = 1,
+  }) {
+    if (progress <= 0) return;
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
-    if (!dashed) {
+    if (!dashed && progress == 1) {
       canvas.drawPath(path, paint);
       return;
     }
     for (final metric in path.computeMetrics()) {
-      for (var distance = 0.0; distance < metric.length; distance += 9) {
+      final visibleLength = progress * metric.length;
+      if (!dashed) {
+        canvas.drawPath(metric.extractPath(0, visibleLength), paint);
+        continue;
+      }
+      for (var distance = 0.0; distance < visibleLength; distance += 9) {
         canvas.drawPath(
-          metric.extractPath(distance, math.min(distance + 5, metric.length)),
+          metric.extractPath(distance, math.min(distance + 5, visibleLength)),
           paint,
         );
       }
@@ -432,18 +508,28 @@ class _AttendanceLinePainter extends CustomPainter {
       final x = math.min(dividerX + 6, plot.right - label.width);
       label.paint(canvas, Offset(x, plot.top - label.height - 2));
     }
-    _line(canvas, g.line(history), actualColor);
+    final historyProgress = historyReveal?.value ?? 1;
+    _line(canvas, g.line(history), actualColor, progress: historyProgress);
     if (forecastStart != null) {
+      final scenarioProgress = scenarioReveal?.value ?? 1;
       for (final (index, line) in projected.indexed) {
-        _line(canvas, g.line(line.points), seriesColors[index], dashed: true);
+        _line(
+          canvas,
+          g.line(line.points),
+          seriesColors[index],
+          dashed: true,
+          progress: scenarioProgress,
+        );
       }
     }
     highlight.paintStroke(canvas);
-    _dot(
-      canvas,
-      ProjPoint(start ?? history.last.day, history.last.pct),
-      actualColor,
-    );
+    if (historyProgress == 1) {
+      _dot(
+        canvas,
+        ProjPoint(start ?? history.last.day, history.last.pct),
+        actualColor,
+      );
+    }
     if (hover case final day?) {
       final x = g.x(day);
       canvas.drawLine(
@@ -470,6 +556,8 @@ class _AttendanceLinePainter extends CustomPainter {
       old.geometry.start != geometry.start ||
       old.geometry.end != geometry.end ||
       old.history != history ||
+      old.historyReveal != historyReveal ||
+      old.scenarioReveal != scenarioReveal ||
       old.projected != projected ||
       old.target != target ||
       old.forecastStart != forecastStart ||

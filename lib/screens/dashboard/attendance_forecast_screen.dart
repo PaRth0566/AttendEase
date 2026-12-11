@@ -9,6 +9,7 @@ import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_forecast_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/attendance_chart_palette.dart';
 import '../../utils/attendance_absence.dart';
 import '../../utils/attendance_projection.dart';
@@ -30,7 +31,13 @@ class AttendanceForecastScreen extends StatefulWidget {
       _AttendanceForecastScreenState();
 }
 
-class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
+class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
+    with SingleTickerProviderStateMixin {
+  late final _lineReveal = AnimationController(
+    vsync: this,
+    duration: AppMotion.slow,
+    value: 1,
+  );
   final _service = const AttendanceForecastService();
   final _days = <int>{};
   Set<int>? _times;
@@ -52,7 +59,16 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
   @override
   void dispose() {
     AppRefreshBus.instance.removeListener(_refresh);
+    _lineReveal.dispose();
     super.dispose();
+  }
+
+  void _revealScenario() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _lineReveal.value = 1;
+    } else {
+      _lineReveal.forward(from: 0);
+    }
   }
 
   void _refresh() => unawaited(_load());
@@ -78,17 +94,19 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
   }
 
   Future<void> _save(Future<bool> operation) async {
+    var saved = false;
     try {
-      if (await operation) {
-        await _load();
-        return;
-      }
+      saved = await operation;
     } catch (error) {
       debugPrint('Attendance forecast save error: $error');
     }
     if (!mounted) return;
+    await _load();
+    if (!mounted || saved) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not save the forecast setting.')),
+      const SnackBar(
+        content: Text('Could not finish saving the forecast date. Try again.'),
+      ),
     );
   }
 
@@ -336,13 +354,24 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
               label: 'So far',
               percent: result.pct,
             ),
-            for (final (index, line) in result.lines.indexed)
+            for (final (index, line) in result.lines.take(2).indexed)
               _ScenarioResult(
                 color: scenarioColors[index],
                 label: line.label,
                 percent: line.finalPct,
                 projected: true,
               ),
+            _ForecastTransition(
+              child: result.lines.length > 2
+                  ? _ScenarioResult(
+                      key: ValueKey(_mode),
+                      color: scenarioColors[2],
+                      label: result.lines[2].label,
+                      percent: result.lines[2].finalPct,
+                      projected: true,
+                    )
+                  : const SizedBox.shrink(),
+            ),
             const Divider(height: AppDimens.space16),
             SizedBox(
               height: 240,
@@ -351,11 +380,15 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
                 to: end.isBefore(result.from) ? result.from : end,
                 target: target,
                 projected: result.lines,
+                scenarioReveal: _lineReveal,
               ),
             ),
             Text(attendanceChartGestureHint, style: theme.textTheme.bodySmall),
-            if (!_mode.usesDates || result.left == 0)
-              Text(summary, style: theme.textTheme.bodyMedium),
+            _ForecastTransition(
+              child: !_mode.usesDates || result.left == 0
+                  ? Text(summary, style: theme.textTheme.bodyMedium)
+                  : const SizedBox.shrink(),
+            ),
             if (forecast.weeklySlots.isNotEmpty)
               Text(
                 'Based on the weekly timetable in Profile.',
@@ -373,24 +406,30 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
               first: firstAbsence,
               end: forecast.termEndDay,
               plan: plan,
-              onChanged: (next) => setState(() => _absencePlans[_mode] = next),
+              onChanged: (next) {
+                setState(() => _absencePlans[_mode] = next);
+                _revealScenario();
+              },
             ),
           ),
-        if (plan != null)
-          _ForecastCard(
-            children: [
-              AttendanceAbsenceSummary(
-                summary: AbsenceImpactSummary.build(
-                  report: forecast,
-                  end: end,
-                  plan: plan,
-                  overallTarget: forecast.overallTarget,
-                  subjects: forecast.subjects,
-                  overallOnlyTarget: forecast.isJunior,
+        _ForecastTransition(
+          child: plan == null
+              ? const SizedBox.shrink()
+              : _ForecastCard(
+                  children: [
+                    AttendanceAbsenceSummary(
+                      summary: AbsenceImpactSummary.build(
+                        report: forecast,
+                        end: end,
+                        plan: plan,
+                        overallTarget: forecast.overallTarget,
+                        subjects: forecast.subjects,
+                        overallOnlyTarget: forecast.isJunior,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
+        ),
       ],
     );
   }
@@ -428,7 +467,11 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
                       child: _ForecastModeButton(
                         label: label,
                         selected: mode == _mode,
-                        onPressed: () => setState(() => _mode = mode),
+                        onPressed: () {
+                          if (mode == _mode) return;
+                          setState(() => _mode = mode);
+                          _revealScenario();
+                        },
                       ),
                     ),
                 ],
@@ -437,61 +480,113 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen> {
           ),
         ),
         const Divider(height: AppDimens.space12),
-        if (_mode.usesDates)
-          datePicker
-        else if (_mode == ForecastAbsenceMode.count) ...[
-          Text(
-            'Miss ${result.missCount} of ${result.left} lectures',
-            style: theme.textTheme.labelLarge,
-          ),
-          Slider(
-            value: result.missCount.toDouble(),
-            max: result.left.toDouble(),
-            divisions: result.left,
-            label: '${result.missCount}',
-            onChanged: (value) => setState(() => _missCount = value.round()),
-          ),
-        ] else ...[
-          if (result.weekdays.isNotEmpty) ...[
-            Text('Skip days', style: theme.textTheme.labelLarge),
-            _ForecastChipGrid(
-              minWidth: 46,
-              maxColumns: 7,
-              labels: {
-                for (final day in result.weekdays)
-                  day: weekdays.format(DateTime(2024, 1, day)),
-              },
-              selection: _days,
-              onChanged: (day, selected) =>
-                  setState(() => _toggle(_days, day, selected)),
-            ),
-          ],
-          if (result.slots.isNotEmpty) ...[
-            if (result.weekdays.isNotEmpty)
-              const SizedBox(height: AppDimens.space4),
-            Text('Skip times', style: theme.textTheme.labelLarge),
-            if (result.slots.length > 4)
-              _SkipTimesButton(
-                labels: [
-                  for (final slot in result.slots.entries)
-                    if (times.contains(slot.key)) slot.value,
+        _ForecastTransition(
+          child: Column(
+            key: ValueKey(_mode),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppDimens.space8,
+            children: [
+              if (_mode.usesDates)
+                datePicker
+              else if (_mode == ForecastAbsenceMode.count) ...[
+                Text(
+                  'Miss ${result.missCount} of ${result.left} lectures',
+                  style: theme.textTheme.labelLarge,
+                ),
+                Slider(
+                  value: result.missCount.toDouble(),
+                  max: result.left.toDouble(),
+                  divisions: result.left,
+                  label: '${result.missCount}',
+                  onChanged: (value) =>
+                      setState(() => _missCount = value.round()),
+                ),
+              ] else ...[
+                if (result.weekdays.isNotEmpty) ...[
+                  Text('Skip days', style: theme.textTheme.labelLarge),
+                  _ForecastChipGrid(
+                    minWidth: 46,
+                    maxColumns: 7,
+                    labels: {
+                      for (final day in result.weekdays)
+                        day: weekdays.format(DateTime(2024, 1, day)),
+                    },
+                    selection: _days,
+                    onChanged: (day, selected) =>
+                        setState(() => _toggle(_days, day, selected)),
+                  ),
                 ],
-                onPressed: () => _chooseTimes(context, result.slots, times),
-              )
-            else
-              _ForecastChipGrid(
-                minWidth: 74,
-                maxColumns: 6,
-                labels: result.slots,
-                selection: times,
-                onChanged: (time, selected) => setState(() {
-                  final selection = _times ??= {...times};
-                  _toggle(selection, time, selected);
-                }),
-              ),
-          ],
-        ],
+                if (result.slots.isNotEmpty) ...[
+                  if (result.weekdays.isNotEmpty)
+                    const SizedBox(height: AppDimens.space4),
+                  Text('Skip times', style: theme.textTheme.labelLarge),
+                  if (result.slots.length > 4)
+                    _SkipTimesButton(
+                      labels: [
+                        for (final slot in result.slots.entries)
+                          if (times.contains(slot.key)) slot.value,
+                      ],
+                      onPressed: () =>
+                          _chooseTimes(context, result.slots, times),
+                    )
+                  else
+                    _ForecastChipGrid(
+                      minWidth: 74,
+                      maxColumns: 6,
+                      labels: result.slots,
+                      selection: times,
+                      onChanged: (time, selected) => setState(() {
+                        final selection = _times ??= {...times};
+                        _toggle(selection, time, selected);
+                      }),
+                    ),
+                ],
+              ],
+            ],
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _ForecastTransition extends StatelessWidget {
+  const _ForecastTransition({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: AppMotion.duration(context, AppMotion.emphasized),
+      switchInCurve: Curves.easeInOut,
+      switchOutCurve: Curves.easeInOut,
+      layoutBuilder: (current, previous) => AnimatedSize(
+        duration: AppMotion.duration(context, AppMotion.emphasized),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topLeft,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topLeft,
+          children: [
+            for (final old in previous)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: ExcludeSemantics(child: IgnorePointer(child: old)),
+              ),
+            if (current != null) current,
+          ],
+        ),
+      ),
+      transitionBuilder: (child, animation) => SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, .03),
+          end: Offset.zero,
+        ).animate(animation),
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: child,
     );
   }
 }
@@ -764,6 +859,7 @@ class _ForecastChipGrid extends StatelessWidget {
 
 class _ScenarioResult extends StatelessWidget {
   const _ScenarioResult({
+    super.key,
     required this.color,
     required this.label,
     required this.percent,
@@ -793,7 +889,13 @@ class _ScenarioResult extends StatelessWidget {
             style: text.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
           ),
         ),
-        Text('${percent.toStringAsFixed(1)}%', style: text.labelLarge),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: percent, end: percent),
+          duration: AppMotion.duration(context, AppMotion.standard),
+          curve: AppMotion.enter,
+          builder: (_, value, _) =>
+              Text('${value.toStringAsFixed(1)}%', style: text.labelLarge),
+        ),
       ],
     );
   }

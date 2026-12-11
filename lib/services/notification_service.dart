@@ -11,6 +11,17 @@ class NotificationService {
   NotificationService._();
 
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static void Function()? openDashboard;
+
+  static Future<void> listenForTaps(void Function() navigate) async {
+    openDashboard = navigate;
+    try {
+      await _init();
+    } catch (error) {
+      debugPrint('Notification tap handling unavailable: $error');
+    }
+  }
+
   static bool _ready = false;
 
   /// The status-bar icon (android/app/src/main/res/drawable), kept from
@@ -29,6 +40,9 @@ class NotificationService {
   static Future<void> _init() async {
     if (_ready || kIsWeb) return;
     await _plugin.initialize(
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == 'dashboard') openDashboard?.call();
+      },
       settings: const InitializationSettings(
         android: AndroidInitializationSettings(_icon),
       ),
@@ -73,12 +87,14 @@ class NotificationService {
 
   /// Shows (or replaces) the nightly fetch's result, silently at night (see
   /// [isQuietHour]). Tapping it opens the app.
-  static Future<void> showFetchResult({required String title, required String body}) async {
+  static Future<void> showFetchResult({required String title, required String body, bool firstReport = false, bool dashboard = false}) async {
     if (kIsWeb) return;
     try {
       await _init();
+      if (dashboard && !await enabled()) return;
       await _plugin.show(
-        id: _fetchResultId,
+        id: firstReport ? 1002 : _fetchResultId,
+        payload: dashboard ? 'dashboard' : null,
         title: title,
         body: body,
         notificationDetails: NotificationDetails(

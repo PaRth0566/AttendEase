@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:math' show Random;
+
+import '../../router/app_router.dart';
+import 'sap_pending_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -24,7 +28,8 @@ import '../../widgets/pdf_source_widgets.dart';
 /// came from. Credentials are optionally kept in the device keystore to power
 /// ongoing auto-refresh; nothing is ever sent to a server.
 class FetchSapScreen extends StatefulWidget {
-  const FetchSapScreen({super.key});
+  const FetchSapScreen({super.key, this.now});
+  final DateTime Function()? now;
 
   @override
   State<FetchSapScreen> createState() => _FetchSapScreenState();
@@ -35,6 +40,10 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _busy = false;
+  DateTime get _now => widget.now?.call() ?? DateTime.now();
+  late DateTime _opened;
+  late bool _daytime;
+  TimeOfDay _firstTime = ScheduledFetchService.randomFirstTime(Random());
   bool _obscure = true;
   bool _keepSignedIn = true;
 
@@ -50,6 +59,8 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
   @override
   void initState() {
     super.initState();
+    _opened = _now;
+    _daytime = !const AutoRefreshService().isWithinFetchWindow(_opened);
     ScheduledFetchService.load().then((schedule) {
       if (mounted) setState(() => _nightlyTime ??= schedule.time);
     });
@@ -71,16 +82,17 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     );
   }
 
-  // PLACEHOLDER_FETCH_BODY
-
   Future<void> _fetch() async {
     if (!_formKey.currentState!.validate()) {
       Haptics.error();
       return;
     }
-    if (!const AutoRefreshService().isWithinFetchWindow()) {
-      _snack('The SVKM portal only allows downloads between 6 PM and 7 AM. '
-          'Try this evening, or use "Smart PDF Extraction" or "Manual" for now.');
+    if (_busy) return;
+    if (!_daytime && !const AutoRefreshService().isWithinFetchWindow(_now)) {
+      setState(() {
+        _opened = _now;
+        _daytime = true;
+      });
       return;
     }
     setState(() => _busy = true);
@@ -88,6 +100,25 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       final id = _usernameController.text.trim();
       final pass = _passwordController.text;
 
+      if (_daytime) {
+        final warning = await const AutoRefreshService().enroll(id, pass);
+        if (!mounted) return;
+        await ScheduledFetchService.queueFirstFetch(_opened, _firstTime);
+        if (!mounted) return;
+        try {
+          await NotificationService.requestPermission();
+        } catch (error) {
+          debugPrint('Notification permission unavailable: $error');
+        }
+        if (!mounted) return;
+        AppRouter.invalidateDataCache();
+        Haptics.success();
+        if (warning != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning)));
+        }
+        context.go(SapPendingScreen.routePath);
+        return;
+      }
       // Degree or junior college, the current semester or term, and its dates
       // all come from the portal's own dropdowns and the semester calendar —
       // nothing for the student to pick.
@@ -117,6 +148,8 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       context.go('/setup/basic', extra: data);
     } on PortalException catch (e) {
       _snack(e.userMessage);
+    } on FormatException catch (e) {
+      _snack(e.message);
     } on TimeoutException {
       _snack('The report took too long to read. Please try again.');
     } catch (_) {
@@ -180,35 +213,77 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
             'It\'s silent from 10 PM to 7 AM.',
           ),
         ),
-        if (_nightly)
-          ListTile(
-            contentPadding: const EdgeInsets.only(left: 56),
-            onTap: _pickNightlyTime,
-            leading: const Icon(Icons.schedule_rounded),
-            title: const Text('Time'),
-            subtitle: Text(
-              _timePicked
-                  ? 'Between 6:00 PM and 6:59 AM'
-                  : 'Random for each student. Tap to change.',
-              style: theme.textTheme.bodySmall,
-            ),
-            trailing: Text(
-              _nightlyTime?.format(context) ?? '',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        if (_nightly) const BatteryUnrestrictedNotice(),
+        if (_nightly) ...[
+          const SizedBox(height: AppDimens.space4),
+          _nightlyTimeCard(theme),
+          const BatteryUnrestrictedNotice(),
+        ],
       ],
+    );
+  }
+
+  Widget _nightlyTimeCard(ThemeData theme) {
+    final accent = theme.colorScheme.primary;
+    final time = _nightlyTime;
+    return Material(
+      color: accent.withValues(alpha: 0.10),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppDimens.brMd,
+        side: BorderSide(color: accent.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: time == null ? null : _pickNightlyTime,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppDimens.space12,
+            vertical: AppDimens.space8,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.schedule_rounded, size: 22, color: accent),
+              const SizedBox(width: AppDimens.space12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Nightly time', style: theme.textTheme.titleSmall),
+                    const SizedBox(height: AppDimens.space2),
+                    Wrap(
+                      spacing: AppDimens.space8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          time?.format(context) ?? '…',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          _timePicked ? 'Custom time' : 'Auto-assigned',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppDimens.space8),
+              Tooltip(
+                message: 'Change nightly fetch time',
+                child: Icon(Icons.edit_outlined, size: 20, color: accent),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
+    return PopScope(canPop: !_busy, child: Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Fetch from SAP'),
@@ -231,7 +306,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _busyView(ThemeData theme) {
@@ -242,7 +317,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           CircularProgressIndicator(color: theme.colorScheme.primary),
           const SizedBox(height: 16),
           Text(
-            'Signing in and fetching from SAP…',
+            _daytime ? 'Setting up your first SAP fetch...' : 'Signing in and fetching from SAP…',
             style: TextStyle(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.bold,
@@ -253,7 +328,39 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     );
   }
 
-  // PLACEHOLDER_FETCH_FORM
+  Future<void> _pickFirstFetchTime() async {
+    final time = await showAppTimePicker(
+      context: context,
+      initialTime: _firstTime,
+      helpText: 'First fetch in IST (6 PM to 7 AM)',
+    );
+    if (time == null || !mounted) return;
+    if (!ScheduledFetchService.isAllowedTime(time)) {
+      _snack('Choose a time from 6:00 PM to 6:59 AM IST.');
+      return;
+    }
+    setState(() => _firstTime = time);
+  }
+
+  Widget _firstFetchCard(ThemeData theme) {
+    final day = _firstTime.hour < 7 ? 'Tomorrow' : 'Today';
+    return CalloutBox(
+      kind: CalloutKind.info,
+      icon: Icons.schedule_rounded,
+      title: 'First fetch time (IST)',
+      badge: 'One-time',
+      message: '$day at ${_firstTime.format(context)}',
+      onTap: _pickFirstFetchTime,
+      trailing: Tooltip(
+        message: 'Change time',
+        child: Icon(
+          Icons.edit_outlined,
+          color: theme.colorScheme.primary,
+          size: 20,
+        ),
+      ),
+    );
+  }
 
   Widget _formView(ThemeData theme) {
     return Form(
@@ -261,7 +368,14 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const PdfSourceHeroCard(
+          if (_daytime)
+            const PdfSourceHeroCard(
+              icon: Icons.schedule_rounded,
+              title: 'Schedule your first fetch',
+              subtitle: 'SAP only releases attendance between 6 PM and 7 AM IST. '
+                  'We will fetch your report when the portal opens.',
+            )
+          else const PdfSourceHeroCard(
             icon: Icons.cloud_download_rounded,
             title: 'Fetch from SAP',
             subtitle:
@@ -313,7 +427,14 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
             onFieldSubmitted: (_) => _busy ? null : _fetch(),
           ),
           const SizedBox(height: AppDimens.space8),
-          CheckboxListTile(
+          if (_daytime) ...[
+            const SizedBox(height: AppDimens.space16),
+            _firstFetchCard(theme),
+            const SizedBox(height: AppDimens.space12),
+            const Text('Scheduling saves your SAP login securely on this phone and enables '
+                'nightly updates at a separate time. You can disconnect in Profile.'),
+            const BatteryUnrestrictedNotice(),
+          ] else CheckboxListTile(
             value: _keepSignedIn,
             onChanged: (v) {
               Haptics.selection();
@@ -326,7 +447,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
               'Stored only on this device, in its secure keystore.',
             ),
           ),
-          if (_keepSignedIn) _nightlyOption(theme),
+          if (!_daytime && _keepSignedIn) _nightlyOption(theme),
           const SizedBox(height: AppDimens.space8),
           Text(
             'Degree or Junior College, AttendEase works it out from your login and '
@@ -338,7 +459,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
           FilledButton.icon(
             onPressed: _busy ? null : _fetch,
             icon: const Icon(Icons.cloud_download_outlined),
-            label: const Text('Fetch & Continue'),
+            label: Text(_daytime ? 'Schedule first fetch' : 'Fetch & Continue'),
           ),
         ],
       ),

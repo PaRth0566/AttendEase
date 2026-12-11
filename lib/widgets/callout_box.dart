@@ -17,6 +17,8 @@ class CalloutBox extends StatelessWidget {
     this.title,
     this.icon,
     this.trailing,
+    this.badge,
+    this.onTap,
   });
 
   final CalloutKind kind;
@@ -24,6 +26,8 @@ class CalloutBox extends StatelessWidget {
   final String? title;
   final IconData? icon;
   final Widget? trailing;
+  final String? badge;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -61,13 +65,14 @@ class CalloutBox extends StatelessWidget {
         break;
     }
 
-    return Container(
+    final decoration = BoxDecoration(
+      color: bg,
+      borderRadius: AppDimens.brLg,
+      border: Border.all(color: fg.withValues(alpha: 0.35)),
+    );
+    final titleStyle = TextStyle(fontWeight: FontWeight.bold, color: onBg);
+    final content = Padding(
       padding: const EdgeInsets.all(AppDimens.space16),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: AppDimens.brLg,
-        border: Border.all(color: fg.withValues(alpha: 0.35)),
-      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -78,10 +83,34 @@ class CalloutBox extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (title != null) ...[
-                  Text(
-                    title!,
-                    style: TextStyle(fontWeight: FontWeight.bold, color: onBg),
-                  ),
+                  if (badge == null)
+                    Text(title!, style: titleStyle)
+                  else
+                    Row(
+                      children: [
+                        Expanded(child: Text(title!, style: titleStyle)),
+                        const SizedBox(width: AppDimens.space8),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: fg.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppDimens.space8,
+                              vertical: AppDimens.space4,
+                            ),
+                            child: Text(
+                              badge!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: fg,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: AppDimens.space4),
                 ],
                 Text(
@@ -96,6 +125,19 @@ class CalloutBox extends StatelessWidget {
             trailing!,
           ],
         ],
+      ),
+    );
+
+    if (onTap == null) {
+      return DecoratedBox(decoration: decoration, child: content);
+    }
+    return Material(
+      type: MaterialType.transparency,
+      borderRadius: AppDimens.brLg,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Ink(decoration: decoration, child: content),
       ),
     );
   }
