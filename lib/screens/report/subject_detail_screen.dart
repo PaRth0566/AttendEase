@@ -721,6 +721,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                       SizedBox(
                                         height: 140,
                                         child: AttendanceLineChart(
+                                          animateHistory: true,
                                           subjectName: widget.subject.name,
                                           history: _timeline,
                                           from: _timelineStart,

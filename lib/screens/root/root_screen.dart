@@ -159,6 +159,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         // First open: the one-time battery pop-up comes before the tour, so
         // the two never sit on top of each other.
+        final prefs = await SharedPreferences.getInstance();
+        if (!mounted || prefs.getBool(ScheduledFetchService.daytimeSetupKey) == true) return;
         await BatteryPrompt.maybeShow(context);
         if (mounted && !await AppTour.seen()) {
           _startTour();

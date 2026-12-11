@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/scheduled_fetch_service.dart';
 
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
@@ -147,6 +149,7 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   /// redirect asks before letting `/app/*` through.
   Future<bool> _hasSetupData() async {
     try {
+      if (ScheduledFetchService.firstPending(await SharedPreferences.getInstance())) return true;
       final db = await DBHelper.instance.database;
       final subjects = await db.query('subjects', limit: 1);
       return subjects.isNotEmpty;
@@ -168,8 +171,12 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
     // would strand the import waiting on an answer the user cannot give.
     var progress = _showProgress();
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final firstFetch = prefs.getInt(ScheduledFetchService.firstFetchKey);
       final result = await const AttendanceReportSyncService().syncFromBytes(
         pdf.bytes,
+        backup: firstFetch == null,
         confirmReplace: (mismatch) =>
             _handOffToReplaceConfirm(mismatch, progress, (fresh) {
               progress = fresh;
@@ -183,6 +190,10 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
       // Null is a declined replacement: nothing was written, so there is
       // nothing to refresh or announce.
       if (result == null) return;
+      if (firstFetch != null) {
+        await ScheduledFetchService.finishFirstReport(firstFetch, null, DateTime.now());
+        if (!mounted) return;
+      }
 
       // Every mounted tab re-reads the database, so the dashboard, calendar and
       // profile all show the new report without being revisited.

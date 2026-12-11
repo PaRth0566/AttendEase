@@ -56,6 +56,7 @@ class PdfAttendanceImportService {
     required int semester,
     bool updateSemesterBounds = true,
     bool replaceAllAcademicData = false,
+    bool learnTimetable = false,
   }) async {
     final db = await DBHelper.instance.database;
     final prefs = await SharedPreferences.getInstance();
@@ -63,7 +64,13 @@ class PdfAttendanceImportService {
       if (replaceAllAcademicData) {
         await LocalDataResetService.clearAcademicRows(txn);
       }
-      final imported = await _importReport(txn, data, semester, prefs);
+      final imported = await _importReport(
+        txn,
+        data,
+        semester,
+        prefs,
+        learnTimetable,
+      );
       if (replaceAllAcademicData && imported.recordsImported == 0) {
         throw const FormatException(
           'The replacement report contains no usable attendance records.',
@@ -86,6 +93,7 @@ class PdfAttendanceImportService {
     Map<String, dynamic> data,
     int semester,
     SharedPreferences prefs,
+    bool learnTimetable,
   ) async {
     // Reports can introduce subjects after onboarding. Those subjects must use
     // the minimum selected in Attendance Preferences; a fixed 75% here made
@@ -269,8 +277,7 @@ class PdfAttendanceImportService {
       }
     }
 
-    // Inference is setup assistance only. A later report must never rewrite the
-    // user's planned weekly timetable based on temporary real-world changes.
+    // A manual upload seeds an empty plan. SAP also refines established days.
     final recurring = await _timetableDao.getWeeklyTimetable(
       semester,
       executor: db,
@@ -283,6 +290,30 @@ class PdfAttendanceImportService {
             subjectNameToId: subjectNameToId,
           )
         : 0;
+    if (learnTimetable) {
+      final learned = LocalPdfParser.confirmedWeeklySlots([
+        for (final row in records.whereType<Map>())
+          {
+            for (final k in ['date', 'subject', 'time', 'status'])
+              k: row[k]?.toString() ?? '',
+          },
+      ]);
+      final current = hadPlannedTimetable
+          ? recurring
+          : await _timetableDao.getWeeklyTimetable(semester, executor: db);
+      for (final day in learned.entries) {
+        final ids = day.value
+            .map((slot) => subjectNameToId[nameKey(slot.subject)])
+            .toList();
+        if (ids.contains(null) || listEquals(current[day.key], ids)) continue;
+        await _timetableDao.replaceLearnedDay(
+          db,
+          semester,
+          day.key,
+          ids.cast<int>(),
+        );
+      }
+    }
     // Reconcile in both cases. This used to run only when a planned timetable
     // already existed, which meant a *first* upload produced no NC rows at all:
     // the timetable it needs to compare against is the one inferred immediately
@@ -323,8 +354,8 @@ class PdfAttendanceImportService {
         data['term'] != null ||
         semester == 11 ||
         semester == 12) {
-      final term = data['term']?.toString() ??
-          (semester == 12 ? 'SYJC' : 'FYJC');
+      final term =
+          data['term']?.toString() ?? (semester == 12 ? 'SYJC' : 'FYJC');
       await prefs.setString('junior_term_start_$term', startStr);
       await prefs.setString('junior_term_end_$term', endStr);
     }

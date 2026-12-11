@@ -85,7 +85,13 @@ object NightlyScheduler {
                 Log.w(TAG, "exact alarm refused, using a window", error)
             }
         }
-        alarms.setWindow(AlarmManager.RTC_WAKEUP, atMillis, INEXACT_WINDOW_MS, intent)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains("flutter.sap_first_fetch_at")) {
+            // Let the first import wake a dozing phone at the earliest permitted time.
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, intent)
+        } else {
+            alarms.setWindow(AlarmManager.RTC_WAKEUP, atMillis, INEXACT_WINDOW_MS, intent)
+        }
         return false
     }
 
@@ -107,8 +113,10 @@ object NightlyScheduler {
             val saved = prefs.getLong(NEXT_AT, 0L)
             val at = if (saved > now) {
                 saved
+            } else if (prefs.contains("flutter.sap_first_fetch_at")) {
+                maxOf(now + 1000L, prefs.getLong("flutter.sap_first_fetch_at", now))
             } else {
-                nextOccurrence(prefs.getLong(HOUR, 21L).toInt(), prefs.getLong(MINUTE, 0L).toInt(), now)
+                nextOccurrence(prefs.getLong(HOUR, 21L).toInt(), prefs.getLong(MINUTE, 0L).toInt(), now, prefs.getBoolean("flutter.sap_daytime_setup", false))
             }
             val exact = schedule(context, at)
             Log.i(TAG, "re-armed for $at (exact=$exact)")
@@ -117,8 +125,9 @@ object NightlyScheduler {
         }
     }
 
-    private fun nextOccurrence(hour: Int, minute: Int, now: Long): Long {
-        val at = Calendar.getInstance().apply {
+    private fun nextOccurrence(hour: Int, minute: Int, now: Long, useIst: Boolean): Long {
+        val zone = if (useIst) java.util.TimeZone.getTimeZone("Asia/Kolkata") else java.util.TimeZone.getDefault()
+        val at = Calendar.getInstance(zone).apply {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)

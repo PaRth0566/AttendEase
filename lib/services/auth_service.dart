@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
 import 'haptics.dart';
+import 'cloud_sync_service.dart';
 import 'notification_service.dart';
 import 'local_data_reset_service.dart';
 import 'incoming_pdf_service.dart';
@@ -280,7 +281,9 @@ class AuthService {
   /// portal id + password in the keystore, the nightly fetch job, posted
   /// notifications and any PDF copies in the cache. A guest's anonymous
   /// Firebase account is deleted as well, since nothing can sign back into it.
-  Future<void> signOut() => _finishAccountSession(deleteAccount: false);
+  Future<void> signOut({bool allowUnsyncedForecast = false}) => _finishAccountSession(
+    deleteAccount: false, allowUnsyncedForecast: allowUnsyncedForecast,
+  );
 
   /// Firebase validates recent authentication before deleting the account.
   /// The Auth deletion trigger removes the server data after it succeeds.
@@ -385,7 +388,7 @@ class AuthService {
     return prefs.getString(_accountStorageKey) == 'owner:$uid';
   }
 
-  Future<void> _finishAccountSession({required bool deleteAccount}) async {
+  Future<void> _finishAccountSession({required bool deleteAccount, bool allowUnsyncedForecast = false}) async {
     final pending = _activeSignOut;
     if (pending != null) {
       if (deleteAccount) {
@@ -398,6 +401,11 @@ class AuthService {
     final operation = _withAccountStorage((prefs) async {
       if (_auth.currentUser?.uid != user?.uid) {
         throw StateError('The signed-in account changed.');
+      }
+      if (!deleteAccount && !allowUnsyncedForecast &&
+          user?.emailVerified == true &&
+          !await CloudSyncService().flushForecastDates()) {
+        throw const AuthFailure('forecast_sync', 'Your tentative end date could not sync. Try again before logging out.');
       }
       final previousState = prefs.getString(_accountStorageKey);
       await _setStorageState(prefs, _cleanupRequired);

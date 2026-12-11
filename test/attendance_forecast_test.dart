@@ -9,6 +9,7 @@ import 'package:attend_ease/screens/dashboard/dashboard_screen.dart';
 import 'package:attend_ease/screens/report/subject_detail_screen.dart';
 import 'package:attend_ease/services/app_refresh_bus.dart';
 import 'package:attend_ease/services/attendance_forecast_service.dart';
+import 'package:attend_ease/services/cloud_sync_service.dart';
 import 'package:attend_ease/services/pdf_attendance_import_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/attendance_chart_palette.dart';
@@ -68,6 +69,53 @@ void main() {
       '${await getDatabasesPath()}/${DBHelper.databaseFileName}',
     );
     await importReport('A');
+  });
+
+  test(
+    'Only explicitly selected semester end dates are eligible for backup',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final firstKey = 'forecast_term_end_$semester';
+      final otherKey = 'forecast_term_end_${semester + 1}';
+      expect((await service.load()).termEndDay, isNull);
+      expect(prefs.containsKey(firstKey), isFalse);
+
+      await service.setTermEnd(semester, DateTime(2026, 9, 28));
+      await service.setTermEnd(semester + 1, DateTime(2027, 3, 9));
+      expect(CloudSyncService.isPrefKeyAllowed(firstKey), isTrue);
+      expect(CloudSyncService.isPrefKeyAllowed(otherKey), isTrue);
+      expect(
+        CloudSyncService.isPrefKeyAllowed('forecast_timetable_$semester'),
+        isFalse,
+      );
+      expect(prefs.getString(firstKey), '2026-09-28');
+      expect(prefs.getString(otherKey), '2027-03-09');
+
+      await service.setTermEnd(semester, null);
+      expect(prefs.containsKey(firstKey), isFalse);
+      expect(prefs.getString(otherKey), '2027-03-09');
+      expect((await service.load()).termEndDay, isNull);
+    },
+  );
+
+  test('verified cloud restore keeps semester dates, clears resets and preserves pending edits', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('forecast_term_end_3', '2026-09-20');
+    await prefs.setString('forecast_term_end_5', '2026-10-11');
+    await prefs.setString('pending_forecast_term_end_5', '2026-10-11');
+
+    await CloudSyncService.restoreForecastDates(prefs, {
+      'forecast_term_end_3': '2026-09-20',
+      'forecast_term_end_4': '2027-03-10',
+    }, {
+      '3': null,
+      '4': '2027-03-15',
+      '5': '2026-10-02',
+    });
+
+    expect(prefs.containsKey('forecast_term_end_3'), isFalse);
+    expect(prefs.getString('forecast_term_end_4'), '2027-03-15');
+    expect(prefs.getString('forecast_term_end_5'), '2026-10-11');
   });
 
   test(
@@ -162,6 +210,21 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(ready, findsOneWidget);
+  }
+
+  Map<int, List<Path>> paintedLines(WidgetTester tester) {
+    final finder = find.byType(AttendanceHistoryChart);
+    final chart = tester.widget<AttendanceHistoryChart>(finder);
+    final canvas = TestRecordingCanvas();
+    chart.chart(null, null).paint(canvas, tester.getSize(finder));
+    final paths = <int, List<Path>>{};
+    for (final record in canvas.invocations) {
+      final call = record.invocation;
+      if (call.memberName != #drawPath) continue;
+      final [Path path, Paint paint] = call.positionalArguments;
+      (paths[paint.color.toARGB32()] ??= []).add(path);
+    }
+    return paths;
   }
 
   testWidgets('many lecture times stay compact until the picker opens', (
@@ -292,7 +355,15 @@ void main() {
     await tester.ensureVisible(mode);
     await tester.pumpAndSettle();
     await tester.tap(mode);
+    await tester.pump();
+    final reveal = tester
+        .widget<AttendanceLineChart>(find.byType(AttendanceLineChart))
+        .scenarioReveal!;
+    expect(reveal.value, 0);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(reveal.value, allOf(greaterThan(0), lessThan(1)));
     await tester.pumpAndSettle();
+    expect(reveal.value, 1);
     expect(find.textContaining('Both dates are included.'), findsOneWidget);
     final picker = find.text('Pick a date range');
     await tester.ensureVisible(picker);
@@ -320,7 +391,22 @@ void main() {
     await tester.tap(day(last));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply range'));
+    await tester.pump();
+    final colors = attendanceSeriesColors(Brightness.light)
+        .map((color) => color.toARGB32());
+    final atStart = paintedLines(tester);
+    for (final color in colors) {
+      expect(atStart[color], isNull);
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final partway = paintedLines(tester);
     await tester.pumpAndSettle();
+    final finished = paintedLines(tester);
+    for (final color in colors) {
+      expect(partway[color] ?? const <Path>[], isNotEmpty);
+      expect(finished[color]!.length, greaterThan(partway[color]!.length));
+    }
     expect(
       tester.widget<AttendanceLineChart>(chart).projected.last.label,
       'Skip date range (1 lecture)',
@@ -623,6 +709,40 @@ void main() {
     );
   }
 
+  testWidgets('the subject chart reveals its solid history line', (tester) async {
+    final history = [
+      ProjPoint(DateTime(2026, 9, 7), 100),
+      ProjPoint(DateTime(2026, 9, 14), 50),
+    ];
+    Widget page({bool disableAnimations = false}) => MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: disableAnimations),
+        child: Center(
+          child: SizedBox(
+            width: 320,
+            height: 140,
+            child: AttendanceLineChart(history: history, animateHistory: true),
+          ),
+        ),
+      ),
+    );
+    final color = attendanceSeriesColors(Brightness.light).first.toARGB32();
+    await tester.pumpWidget(page());
+    expect(paintedLines(tester)[color], isNull);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final partial = paintedLines(tester)[color]!.single.getBounds();
+    await tester.pumpAndSettle();
+    final full = paintedLines(tester)[color]!.single.getBounds();
+    expect(partial.left, full.left);
+    expect(partial.right, lessThan(full.right));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page(disableAnimations: true));
+    expect(paintedLines(tester)[color]!.single.getBounds(), full);
+  });
+
   testWidgets('the subject chart compares dates without scrolling the page', (
     tester,
   ) async {
@@ -641,6 +761,11 @@ void main() {
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
 
+    expect(
+      tester.widget<AttendanceLineChart>(find.byType(AttendanceLineChart))
+          .animateHistory,
+      isTrue,
+    );
     final chart = tester.widget<AttendanceHistoryChart>(finder);
     final origin = tester.getTopLeft(finder);
     Offset point(ProjPoint record) =>

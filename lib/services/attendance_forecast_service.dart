@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +11,7 @@ import '../database/timetable_dao.dart';
 import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
 import 'attendance_preferences_service.dart';
+import 'cloud_sync_service.dart';
 import 'local_pdf_parser.dart';
 
 class AttendanceForecast implements ProjectionSchedule {
@@ -78,7 +80,7 @@ class AttendanceForecastService {
     final target =
         prefs.getDouble(AttendancePreferencesService.overallKey) ??
         AttendancePreferencesService.defaultOverall;
-    final termEnd = prefs.getString('forecast_term_end_$semester') ?? '';
+    final termEnd = prefs.getString(_termEndKey(semester)) ?? '';
     final db = await DBHelper.instance.database;
     final (subjects, history, weekly) = await db.transaction((txn) async {
       return (
@@ -123,7 +125,7 @@ class AttendanceForecastService {
     if (weekly.isEmpty) return const {};
     final names = {for (final subject in subjects) subject.id: subject.name};
     final ids = {for (final subject in subjects) subject.name: subject.id!};
-    final inferred = LocalPdfParser.inferWeeklySlots([
+    final records = <Map<String, String>>[
       for (final lecture in lectures)
         if (names[lecture.subjectId] case final name?)
           {
@@ -132,7 +134,11 @@ class AttendanceForecastService {
             'time': lecture.time,
             'status': lecture.status,
           },
-    ]);
+    ];
+    final inferred = {
+      ...LocalPdfParser.inferWeeklySlots(records),
+      ...LocalPdfParser.confirmedWeeklySlots(records),
+    };
     final detected = {
       for (final entry in inferred.entries)
         entry.key: [
@@ -165,11 +171,16 @@ class AttendanceForecastService {
     }).toList();
   }
 
+  static String _termEndKey(int semester) =>
+      '${CloudSyncService.forecastTermEndPrefix}$semester';
+
   Future<bool> setTermEnd(int semester, DateTime? date) async {
+    final key = _termEndKey(semester);
+    final value = date == null ? null : DateFormat('yyyy-MM-dd').format(date);
+    if (Firebase.apps.isNotEmpty) {
+      return CloudSyncService().saveForecastPreference(key, value);
+    }
     final prefs = await SharedPreferences.getInstance();
-    final key = 'forecast_term_end_$semester';
-    return date == null
-        ? prefs.remove(key)
-        : prefs.setString(key, DateFormat('yyyy-MM-dd').format(date));
+    return CloudSyncService.storeForecastDate(prefs, key, value);
   }
 }

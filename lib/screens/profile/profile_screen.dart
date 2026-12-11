@@ -460,6 +460,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final user = FirebaseAuth.instance.currentUser;
     final isGuest = user?.isAnonymous ?? false;
 
+    var allowUnsyncedForecast = false;
     if (!isGuest) {
       final rootNavigator = AppRouter.rootNavigatorKey.currentState;
       showAppDialog<void>(
@@ -471,7 +472,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
       bool backedUp = false;
       try {
-        backedUp = await CloudSyncService().backupDataToCloud().timeout(
+        backedUp = await CloudSyncService().backupDataToCloud(waitForCurrent: true).timeout(
           const Duration(seconds: 20),
         );
       } catch (e) {
@@ -484,6 +485,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         if (!rootContext.mounted) return;
         final proceed = await _confirmLogoutWithoutBackup(rootContext);
         if (proceed != true) return;
+        allowUnsyncedForecast = true;
       }
     } else {
       if (!rootContext.mounted) return;
@@ -502,7 +504,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     Object? logoutError;
     try {
-      final signOut = AuthService().signOut();
+      final signOut = AuthService().signOut(allowUnsyncedForecast: allowUnsyncedForecast);
       await (kIsWeb ? signOut : signOut.timeout(const Duration(seconds: 20)));
     } catch (e) {
       logoutError = e;

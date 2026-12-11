@@ -9,7 +9,7 @@ import '../database/subject_dao.dart';
 import 'cloud_sync_service.dart';
 import 'local_pdf_parser.dart';
 import 'pdf_attendance_import_service.dart';
-import 'portal/portal_scraper.dart' show periodName;
+import 'portal/portal_scraper.dart' show isJuniorTerm, periodName;
 import 'report_owner_check.dart';
 
 /// What `_applyData` did: where the report landed, and whether it was skipped
@@ -90,6 +90,7 @@ class AttendanceReportSyncService {
   Future<AttendanceReportSyncResult?> pickAndSync({
     void Function(ReportSyncStage stage)? onStage,
     ReportReplaceConfirm? confirmReplace,
+    bool backup = true,
   }) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -107,6 +108,7 @@ class AttendanceReportSyncService {
       fileBytes,
       onStage: onStage,
       confirmReplace: confirmReplace,
+      backup: backup,
     );
   }
 
@@ -147,6 +149,7 @@ class AttendanceReportSyncService {
     int? expectedSemester,
     bool updateProfile = true,
     bool skipIfUnchanged = false,
+    bool learnTimetable = false,
     bool backup = true,
   }) async {
     onStage?.call(ReportSyncStage.reading);
@@ -158,6 +161,13 @@ class AttendanceReportSyncService {
         await LocalPdfParser.extractAttendanceFromPdf(bytes)
             .timeout(parseTimeout);
 
+    // SAP names the term in its selector even when the PDF header omits it.
+    if ((expectedSemester != null && isJuniorTerm(expectedSemester)) &&
+        data['term'] == null && data['semesterNumber'] == null) {
+      data['collegeType'] = 'junior';
+      data['term'] = periodName(expectedSemester);
+    }
+
     onStage?.call(ReportSyncStage.updating);
     final applied = await _applyData(
       data,
@@ -165,6 +175,7 @@ class AttendanceReportSyncService {
       expectedSemester: expectedSemester,
       updateProfile: updateProfile,
       skipIfUnchanged: skipIfUnchanged,
+      learnTimetable: learnTimetable,
     );
     if (applied == null) return null;
 
@@ -258,6 +269,7 @@ class AttendanceReportSyncService {
     int? expectedSemester,
     bool updateProfile = true,
     bool skipIfUnchanged = false,
+    bool learnTimetable = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final activeSemester = prefs.getInt('semester') ?? 1;
@@ -324,7 +336,9 @@ class AttendanceReportSyncService {
     // [reportFingerprint]), and the semester bounds follow it as an import
     // would. The data check covers a reset, which leaves the old fingerprint
     // behind.
-    final fingerprint = reportFingerprint(data);
+    final fingerprint = learnTimetable
+        ? 'schedule-v1:${reportFingerprint(data)}'
+        : reportFingerprint(data);
     final fingerprintKey = '$_fingerprintKeyPrefix$targetSemester';
     if (skipIfUnchanged &&
         prefs.getString(fingerprintKey) == fingerprint &&
@@ -364,6 +378,7 @@ class AttendanceReportSyncService {
       data: data,
       semester: targetSemester,
       replaceAllAcademicData: mismatch != null,
+      learnTimetable: learnTimetable,
     );
 
     await prefs.setInt('semester', targetSemester);

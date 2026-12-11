@@ -1,7 +1,9 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/scheduled_fetch_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import '../theme/app_page_transition.dart';
 
 import '../screens/auth/login_screen.dart';
@@ -21,6 +23,7 @@ import '../screens/setup/add_subjects_screen.dart';
 import '../screens/setup/attendance_criteria_screen.dart';
 import '../screens/setup/basic_info_screen.dart';
 import '../screens/setup/fetch_sap_screen.dart';
+import '../screens/setup/sap_pending_screen.dart';
 import '../screens/setup/setup_choice_screen.dart';
 import '../screens/setup/timetable_setup_screen.dart';
 import '../screens/setup/upload_pdf_screen.dart';
@@ -114,6 +117,14 @@ class AppRouter {
     }
   }
 
+  @visibleForTesting
+  static String? sapSetupRedirect(String location, {required bool pending}) {
+    final onPendingScreen = location == SapPendingScreen.routePath ||
+        location == SapPendingScreen.settingsPath;
+    if (pending) return onPendingScreen ? null : SapPendingScreen.routePath;
+    return onPendingScreen ? '/' : null;
+  }
+
   static final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
@@ -151,8 +162,13 @@ class AppRouter {
       }
 
       await AuthService.waitForSignOut();
+      // If Firebase is slow or unreachable, open the local website. Keep
+      // restoring the session in the background for later account navigation.
       final auth = kIsWeb
-          ? await WebAccountSession.ready
+          ? await WebAccountSession.ready.timeout(
+              const Duration(seconds: 4),
+              onTimeout: () => null,
+            )
           : FirebaseAuth.instance;
       if (auth == null) return WebRoutes.start;
       final location = state.matchedLocation;
@@ -195,6 +211,17 @@ class AppRouter {
 
       // ── 2. LOGGED IN ──────────────────────────────────────────
 
+      if (!kIsWeb) {
+        final prefs = await SharedPreferences.getInstance();
+        final destination = sapSetupRedirect(
+          location,
+          pending: ScheduledFetchService.firstPending(prefs),
+        );
+        if (destination != null) {
+          if (destination == '/') invalidateDataCache();
+          return destination;
+        }
+      }
       if (isLoggingIn) {
         return '/app/dashboard';
       }
@@ -441,6 +468,18 @@ class AppRouter {
           const ForgotPasswordScreen(),
         ),
       ),
+
+      if (!kIsWeb)
+        GoRoute(
+          path: SapPendingScreen.routePath,
+          builder: (context, state) => const SapPendingScreen(),
+          routes: [
+            GoRoute(
+              path: SapPendingScreen.settingsSegment,
+              builder: (context, state) => const AutoRefreshSettingsScreen(),
+            ),
+          ],
+        ),
 
       // Setup Flow (Now as fully linkable routes)
       GoRoute(
