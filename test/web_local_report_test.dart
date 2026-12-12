@@ -833,6 +833,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the missed-lecture options fit at every window width', (
+      tester,
+    ) async {
+      await WebReportStore.instance.save(sampleReport());
+      for (var width = 320.0; width <= 680; width += 12) {
+        await pumpAt(tester, '/web/dashboard', size: Size(width, 844));
+        for (final option in [
+          'Miss a number',
+          'Specific dates',
+          'Date range',
+          'Skip slots or days',
+        ]) {
+          // The day planner has buttons with some of the same names.
+          final button = find.descendant(
+            of: find.byType(WebProjection),
+            matching: find.text(option),
+          );
+          // Centred, clear of the bars over the top and bottom of the page.
+          Scrollable.ensureVisible(tester.element(button), alignment: 0.5);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$option at $width');
+        }
+      }
+    });
+
     testWidgets('phone: bottom tabs switch screens', (tester) async {
       await WebReportStore.instance.save(sampleReport());
       const size = Size(480, 844);

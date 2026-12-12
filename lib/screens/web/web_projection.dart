@@ -638,13 +638,30 @@ class _Segmented extends StatelessWidget {
     required this.onSelect,
   });
 
+  /// The width of every option side by side on one line. Labels are measured
+  /// in the selected weight, so choosing another one never changes the layout.
+  double _rowWidth(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(
+      sans(13, Colors.black, weight: FontWeight.w600),
+    );
+    final labels = options.fold(0.0, (width, label) {
+      return width +
+          TextPainter.computeWidth(
+            text: TextSpan(text: label, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          ).ceilToDouble();
+    });
+    // Each option's side padding, the gaps between them, and the outer padding.
+    return labels + options.length * 24 + (options.length - 1) * 2 + 6;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
-        final compact = constraints.maxWidth < 440 * math.max(1, textScale);
+        final compact = constraints.maxWidth < _rowWidth(context);
         final segments = [
           for (final (i, label) in options.indexed)
             Semantics(
