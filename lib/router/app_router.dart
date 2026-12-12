@@ -444,7 +444,10 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const AutoRefreshSettingsScreen(),
+                          AutoRefreshSettingsScreen(
+                            suggestNewTime: state.uri.queryParameters
+                                .containsKey('new-time'),
+                          ),
                         ),
                   ),
                 ],

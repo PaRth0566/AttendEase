@@ -4,16 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:attend_ease/screens/profile/auto_refresh_settings_screen.dart';
 import 'package:attend_ease/screens/setup/fetch_sap_screen.dart';
 import 'package:attend_ease/screens/setup/setup_choice_screen.dart';
 import 'package:attend_ease/services/auto_refresh_service.dart';
 import 'package:attend_ease/services/notification_service.dart';
 import 'package:attend_ease/services/scheduled_fetch_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/widgets/missed_fetch_prompt.dart';
 import 'package:attend_ease/theme/container_transform.dart';
 
 void main() {
@@ -22,29 +25,18 @@ void main() {
   group('this phone\'s own fetch time', () {
     const ninePm = TimeOfDay(hour: 21, minute: 0);
 
-    test('spreads a college over the night, mostly after midnight', () {
+    test('spreads a college over the evening, 6 PM to 10 PM', () {
       final random = Random(1);
       const phones = 50000;
       final perMinute = <int, int>{};
-      var afterMidnight = 0;
       for (var i = 0; i < phones; i++) {
         final time = ScheduledFetchService.randomTime(random);
-        expect(time.hour >= 19 || time.hour < 6, isTrue, reason: '$time');
-        if (time.hour < 6) afterMidnight++;
+        expect(time.hour, inInclusiveRange(18, 21), reason: '$time');
         perMinute.update(time.hour * 60 + time.minute, (n) => n + 1, ifAbsent: () => 1);
       }
-      expect(afterMidnight / phones, closeTo(0.8, 0.02));
-      // Every minute used, and none by more than half a percent of them.
-      expect(perMinute, hasLength(11 * 60));
-      expect(perMinute.values.reduce((a, b) => a > b ? a : b), lessThan(phones * 0.005));
-    });
-
-    test('leaves the latest of them room for both retries', () {
-      // 5:59 AM IST, then 15 minutes after each try.
-      final latest = DateTime.utc(2026, 12, 4, 0, 29);
-      const quarter = Duration(minutes: 15);
-      expect(ScheduledFetchService.retryFitsWindow(latest, quarter), isTrue);
-      expect(ScheduledFetchService.retryFitsWindow(latest.add(quarter), quarter), isTrue);
+      // Every minute used, and none by more than one percent of them.
+      expect(perMinute, hasLength(4 * 60));
+      expect(perMinute.values.reduce((a, b) => a > b ? a : b), lessThan(phones * 0.01));
     });
 
     test('is chosen once and kept', () async {
@@ -315,6 +307,151 @@ void main() {
         1,
       );
     });
+  });
+
+  group('a night without internet', () {
+    final nine = DateTime.utc(2026, 11, 28, 15, 30).toLocal(); // 9 PM IST
+    const channel = MethodChannel('com.parthm.attendease/nightly');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final scheduled = <DateTime>[];
+
+    Map<String, Object> settings() => {
+          'is_setup_complete': true,
+          'nightly_fetch_enabled': true,
+          'nightly_fetch_hour': nine.hour,
+          'nightly_fetch_minute': nine.minute,
+          'nightly_fetch_time_settled': true,
+        };
+
+    setUp(() {
+      scheduled.clear();
+      SharedPreferences.setMockInitialValues(settings());
+      FlutterSecureStorage.setMockInitialValues({
+        'svkm_portal_username': 'test1234',
+        'svkm_portal_password': 'example',
+      });
+      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'schedule') {
+          scheduled.add(DateTime.fromMillisecondsSinceEpoch(call.arguments['at'] as int));
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    });
+
+    Future<void> run(DateTime at) => http.runWithClient(
+          () => ScheduledFetchService.runScheduled(at: at),
+          () => MockClient((_) async => throw http.ClientException(
+              "SocketException: Failed host lookup: 'portal' (OS Error: No address)")),
+        );
+
+    test('is tried every half hour until the portal closes, then remembered', () async {
+      var at = nine;
+      await run(at);
+      while (scheduled.last.isBefore(nine.add(const Duration(hours: 12)))) {
+        expect(scheduled.last, at.add(const Duration(minutes: 30)));
+        expect(await ScheduledFetchService.takeMissedFetch(), isNull);
+        at = scheduled.last;
+        await run(at);
+      }
+      // The last try is at 6:30 AM; the next one is that night's.
+      expect(at, nine.add(const Duration(hours: 9, minutes: 30)));
+      expect(
+        scheduled.last.difference(nine.add(const Duration(days: 1))).inSeconds,
+        inInclusiveRange(0, 59),
+      );
+
+      final missed = await ScheduledFetchService.takeMissedFetch();
+      expect(missed?.reason, MissedFetchReason.offline);
+      expect(missed?.time, TimeOfDay.fromDateTime(nine));
+      // Told once.
+      expect(await ScheduledFetchService.takeMissedFetch(), isNull);
+    });
+
+    test('keeps a daytime signup\'s first fetch trying, without the missed-night pop-up', () async {
+      await ScheduledFetchService.queueFirstFetch(
+        DateTime.utc(2099, 12, 11, 8),
+        const TimeOfDay(hour: 18, minute: 2),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      // More often than a portal that is down would be tried.
+      for (var i = 0; i < ScheduledFetchService.maxTries + 2; i++) {
+        final at = ScheduledFetchService.nextAttempt(prefs)!;
+        await run(at);
+        expect(ScheduledFetchService.nextAttempt(prefs), at.add(const Duration(minutes: 30)));
+      }
+      expect(ScheduledFetchService.firstPending(prefs), isTrue);
+      expect(prefs.getInt('nightly_fetch_failed_tries'), 0);
+      expect(await ScheduledFetchService.takeMissedFetch(), isNull);
+    });
+
+    test('is forgotten once the student changes the time or turns it off', () async {
+      Future<void> miss() => run(nine.add(const Duration(hours: 9, minutes: 30)));
+      await miss();
+      await ScheduledFetchService.enable(const TimeOfDay(hour: 19, minute: 0));
+      expect(await ScheduledFetchService.takeMissedFetch(), isNull);
+      await miss();
+      await ScheduledFetchService.disable();
+      expect(await ScheduledFetchService.takeMissedFetch(), isNull);
+    });
+
+    test('is also noticed when the phone was off and nothing ran', () async {
+      Future<MissedFetch?> openAppWithRunDue(Duration ago) async {
+        SharedPreferences.setMockInitialValues({
+          ...settings(),
+          'nightly_fetch_next_at': DateTime.now().subtract(ago).millisecondsSinceEpoch,
+        });
+        await ScheduledFetchService.ensureScheduled();
+        return ScheduledFetchService.takeMissedFetch();
+      }
+
+      expect((await openAppWithRunDue(const Duration(hours: 9)))?.reason, MissedFetchReason.notRun);
+      // Android may be up to 10 minutes late, and a run takes a few.
+      expect(await openAppWithRunDue(const Duration(minutes: 12)), isNull);
+      // Still to come tonight.
+      expect(await openAppWithRunDue(const Duration(hours: -2)), isNull);
+    });
+
+    for (final (button, opensSettings) in [('Change time', true), ('Keep', false)]) {
+      testWidgets('asks on the next open whether to change the time: $button', (tester) async {
+        SharedPreferences.setMockInitialValues({...settings(), 'nightly_fetch_missed': 'offline'});
+        tester.view.physicalSize = const Size(800, 500);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        late BuildContext home;
+        final router = GoRouter(routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, _) {
+              home = context;
+              return const Scaffold();
+            },
+          ),
+          GoRoute(
+            path: '/app/profile/auto-refresh',
+            builder: (_, state) => AutoRefreshSettingsScreen(
+              suggestNewTime: state.uri.queryParameters.containsKey('new-time'),
+            ),
+          ),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp.router(theme: AppTheme.lightTheme, routerConfig: router),
+        );
+        MissedFetchPrompt.maybeShow(home);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('no internet'), findsOneWidget);
+
+        await tester.tap(find.textContaining(button).last);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(AutoRefreshSettingsScreen), opensSettings ? findsOneWidget : findsNothing);
+        if (opensSettings) {
+          // Scrolled to, not left below the fold of a short window.
+          expect(find.textContaining('Tap Time below').hitTestable(), findsOneWidget);
+          expect(find.text('Time').hitTestable(), findsOneWidget);
+        }
+      });
+    }
   });
 
   group('nightly fetch time', () {

@@ -80,7 +80,7 @@ class NotificationService {
   }
 
   /// Whether a notification at [now] should arrive without sound or vibration:
-  /// 10 PM to 7 AM. Most nightly fetches run while the student is asleep, and
+  /// 10 PM to 7 AM. A fetch that late may run while the student is asleep, and
   /// the result only has to be there in the morning.
   @visibleForTesting
   static bool isQuietHour(DateTime now) => now.hour >= 22 || now.hour < 7;

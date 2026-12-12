@@ -20,6 +20,7 @@ import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/battery_notices.dart';
+import '../../widgets/missed_fetch_prompt.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
@@ -160,13 +161,16 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         // First open: the one-time battery pop-up comes before the tour, so
         // the two never sit on top of each other.
         final prefs = await SharedPreferences.getInstance();
-        if (!mounted || prefs.getBool(ScheduledFetchService.daytimeSetupKey) == true) return;
-        await BatteryPrompt.maybeShow(context);
-        if (mounted && !await AppTour.seen()) {
-          _startTour();
-        } else {
+        if (!mounted) return;
+        if (prefs.getBool(ScheduledFetchService.daytimeSetupKey) != true) {
+          await BatteryPrompt.maybeShow(context);
+          if (mounted && !await AppTour.seen()) {
+            _startTour();
+            return;
+          }
           await _tellNightlyTimeMoved();
         }
+        await _askAboutMissedFetch();
       });
       // Opening the app refreshes attendance from SAP when it has gone stale
       // (see AutoRefreshService.refreshIfStale — it decides whether to run).
@@ -189,6 +193,16 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  /// After a night when the nightly fetch couldn't run, offers a better time.
+  Future<void> _askAboutMissedFetch() async {
+    // First, so that a run that never happened is noted.
+    await ScheduledFetchService.ensureScheduled();
+    if (!mounted || _tourSegment != -1) return;
+    // Only over the tabs themselves; otherwise it waits for the next time.
+    if (Navigator.of(context, rootNavigator: true).canPop()) return;
+    await MissedFetchPrompt.maybeShow(context);
   }
 
   /// Re-reads every mounted tab's data.
@@ -411,6 +425,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     await prefs.reload();
     final after = await AttendanceReportSyncService.lastUpdatedAt();
     if (after != null && after != before) AppRefreshBus.instance.refreshAll();
+    unawaited(_askAboutMissedFetch());
     await const AutoRefreshService().refreshIfStale();
   }
 

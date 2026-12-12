@@ -55,6 +55,23 @@ class NightlySchedule {
   final TimeOfDay time;
 }
 
+/// Why a whole night went by without a fetch.
+enum MissedFetchReason {
+  /// The phone had no internet at the chosen time, nor at any retry.
+  offline,
+
+  /// The fetch never ran: the phone was off, or Android had stopped the app.
+  notRun,
+}
+
+/// A night without a fetch, to tell the student about when they open the app.
+/// [time] is when it should have run.
+class MissedFetch {
+  const MissedFetch(this.reason, this.time);
+  final MissedFetchReason reason;
+  final TimeOfDay time;
+}
+
 /// Fetches attendance from SAP every night and tells the student with a
 /// notification — so a forgotten fetch doesn't mean waiting until the portal
 /// opens again at 6 PM.
@@ -141,18 +158,13 @@ class ScheduledFetchService {
 
   static const TimeOfDay _oldDefault = TimeOfDay(hour: 21, minute: 0);
 
-  /// How many phones in ten get a time after midnight, when the teachers have
-  /// had the evening to mark lectures. The rest get one from 7 PM.
-  static const int _afterMidnightInTen = 8;
-
-  /// A random time from 7:00 PM to 5:59 AM, mostly after midnight. It stops an
-  /// hour before the portal closes so a failed fetch still has its retries.
+  /// A random time from 6:00 PM, when the portal opens, to 9:59 PM: the hours
+  /// when most students' phones are on and online. Many turn the internet off
+  /// overnight.
   @visibleForTesting
   static TimeOfDay randomTime(Random random) {
-    final minute = random.nextInt(10) < _afterMidnightInTen
-        ? random.nextInt(6 * 60)
-        : 19 * 60 + random.nextInt(5 * 60);
-    return TimeOfDay(hour: minute ~/ 60, minute: minute % 60);
+    final minute = random.nextInt(4 * 60);
+    return TimeOfDay(hour: 18 + minute ~/ 60, minute: minute % 60);
   }
 
   /// Makes sure a time is saved, and that it isn't the old shared default.
@@ -194,6 +206,30 @@ class ScheduledFetchService {
   /// How long to wait before trying again after the portal couldn't be
   /// reached, while the window is still open.
   static const Duration _retryAfter = Duration(minutes: 15);
+
+  /// How long to wait before trying again when the phone had no internet. These
+  /// tries go on until the window closes and don't count towards [maxTries]:
+  /// with no internet, nothing reaches the student's college account.
+  static const Duration _offlineRetryAfter = Duration(minutes: 30);
+
+  /// Why the last night's fetch was missed ([MissedFetchReason.name]), until
+  /// the student has been told or a later night's fetch works.
+  static const String _missedKey = 'nightly_fetch_missed';
+
+  /// How late a run must be before it counts as never having run. Well past the
+  /// 10 minutes Android may hold it back, and the few a run can take.
+  static const Duration _notRunAfter = Duration(minutes: 30);
+
+  /// The night that was missed, once; null when there is nothing to tell.
+  static Future<MissedFetch?> takeMissedFetch() async {
+    final schedule = await load();
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_missedKey);
+    if (saved == null) return null;
+    await prefs.remove(_missedKey);
+    final reason = MissedFetchReason.values.asNameMap()[saved];
+    return reason == null || !canRun(prefs) ? null : MissedFetch(reason, schedule.time);
+  }
 
   /// How many times one night's fetch is tried. Each try signs in to the
   /// student's college account, so a problem that lasts must not go on all
@@ -253,6 +289,7 @@ class ScheduledFetchService {
     await prefs.setInt(_minuteKey, time.minute);
     await prefs.setBool(_timeSettledKey, true);
     await prefs.remove(_movedKey);
+    await prefs.remove(_missedKey); // it was about the old time
 
     if (firstPending(prefs)) {
       await ensureScheduled();
@@ -280,6 +317,7 @@ class ScheduledFetchService {
   static Future<void> disable() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledKey, false);
+    await prefs.remove(_missedKey);
     await cancelPending();
   }
 
@@ -304,6 +342,9 @@ class ScheduledFetchService {
   /// retry still pending tonight, or else the next occurrence of the chosen
   /// time. Setting it again is harmless (it replaces itself), and it brings
   /// the alarm back after a force-stop, which clears it.
+  ///
+  /// Every run sets the next one, so a saved time that is well past means that
+  /// run never happened; it's noted for [takeMissedFetch].
   static Future<void> ensureScheduled() async {
     final s = await load();
     final prefs = await SharedPreferences.getInstance();
@@ -311,6 +352,10 @@ class ScheduledFetchService {
     final now = DateTime.now();
     final saved = prefs.getInt(_nextAtKey);
     final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
+    // The first fetch has its own screen that says where it's at.
+    if (pending != null && !firstPending(prefs) && now.difference(pending) > _notRunAfter) {
+      await prefs.setString(_missedKey, MissedFetchReason.notRun.name);
+    }
     if (pending != null && pending.isAfter(now)) {
       await _schedule(pending);
     } else if (firstPending(prefs)) {
@@ -342,7 +387,7 @@ class ScheduledFetchService {
 
   /// One scheduled run (from [nightlyFetchMain]): fetch, notify, and
   /// schedule the next run — or a retry later tonight if it failed, up to
-  /// [maxTries] tries.
+  /// [maxTries] tries, or if there was no internet, until the window closes.
   static Future<void> runScheduled({@visibleForTesting DateTime? at}) async {
     await load();
     final prefs = await SharedPreferences.getInstance();
@@ -362,8 +407,10 @@ class ScheduledFetchService {
     // Arm a fallback before starting the network request. Android may reclaim
     // the background engine before it has time to report an outcome.
     var firstRetryArmed = false;
+    var firstTries = 0;
     if (first != null) {
-      firstRetryArmed = await countFailedTry(prefs, now) < maxTries && retryFitsWindow(now, _retryAfter);
+      firstTries = await countFailedTry(prefs, now);
+      firstRetryArmed = firstTries < maxTries && retryFitsWindow(now, _retryAfter);
       final fallback = firstRetryArmed ? now.add(_retryAfter)
           : _recurringAlarm(prefs, now, (await load()).time);
       await _schedule(fallback);
@@ -395,6 +442,18 @@ class ScheduledFetchService {
         retryFitsWindow(now, _retryAfter)) {
       await _schedule(now.add(_retryAfter));
       return;
+    }
+    if (result.outcome == NightlyOutcome.offline) {
+      if (retryFitsWindow(now, _offlineRetryAfter)) {
+        // Counted before it ran; with no internet it wasn't a try.
+        if (first != null) await prefs.setInt(_failedTriesKey, firstTries - 1);
+        await _schedule(now.add(_offlineRetryAfter));
+        return;
+      }
+      if (first == null) await prefs.setString(_missedKey, MissedFetchReason.offline.name);
+    } else if (result.outcome == NightlyOutcome.updated ||
+        result.outcome == NightlyOutcome.upToDate) {
+      await prefs.remove(_missedKey);
     }
     await prefs.remove(_failedTriesKey);
     await prefs.remove(_failedWindowKey);
@@ -463,6 +522,11 @@ class ScheduledFetchService {
         await NotificationService.showFetchResult(
           title: 'Attendance not updated',
           body: result.message ?? 'Open AttendEase and fetch from the dashboard to check.',
+        );
+      case NightlyOutcome.offline:
+        await NotificationService.showFetchResult(
+          title: 'Couldn\'t fetch attendance last night',
+          body: 'Your phone had no internet. Open AttendEase to pick a time when it\'s usually on.',
         );
       case NightlyOutcome.failed:
         await NotificationService.showFetchResult(

@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_notices.dart';
+import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
@@ -19,7 +20,11 @@ import '../../widgets/pdf_source_widgets.dart';
 /// nothing is ever sent to an AttendEase server. Pausing keeps the login saved.
 /// Disconnecting SAP Portal wipes the credentials from the device.
 class AutoRefreshSettingsScreen extends StatefulWidget {
-  const AutoRefreshSettingsScreen({super.key});
+  const AutoRefreshSettingsScreen({super.key, this.suggestNewTime = false});
+
+  /// Opened from the "fetch was missed" pop-up: scrolls to the nightly time and
+  /// asks for a better one.
+  final bool suggestNewTime;
 
   @override
   State<AutoRefreshSettingsScreen> createState() =>
@@ -46,6 +51,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     time: TimeOfDay(hour: 0, minute: 0),
   );
 
+  /// Until a new time is picked; see [AutoRefreshSettingsScreen.suggestNewTime].
+  late bool _suggestNewTime = widget.suggestNewTime;
+  final GlobalKey _timeKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +80,18 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
         _nightly = nightly;
         _loading = false;
       });
+      if (_suggestNewTime) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _timeKey.currentContext;
+          if (target == null) return;
+          Scrollable.ensureVisible(
+            target,
+            alignment: 0.4,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+          );
+        });
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -126,7 +147,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     await ScheduledFetchService.enable(picked);
     final nightly = await ScheduledFetchService.load();
     if (!mounted) return;
-    setState(() => _nightly = nightly);
+    setState(() {
+      _nightly = nightly;
+      _suggestNewTime = false;
+    });
     _showSnackBar('Nightly fetch moved to ${picked.format(context)}.');
   }
 
@@ -153,7 +177,17 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           ),
         ),
         if (on) ...[
+          if (_suggestNewTime)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppDimens.space8),
+              child: CalloutBox(
+                kind: CalloutKind.info,
+                message: 'Tap Time below and pick when your internet is usually on. '
+                    '6 PM to 10 PM works for most students.',
+              ),
+            ),
           ListTile(
+            key: _timeKey,
             contentPadding: EdgeInsets.zero,
             enabled: !_busy,
             onTap: _pickNightlyTime,

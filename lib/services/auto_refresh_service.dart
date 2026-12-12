@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,6 +46,9 @@ enum NightlyOutcome {
 
   /// The report looked like a different student or course; nothing imported.
   needsAttention,
+
+  /// The phone had no internet, so nothing was sent to the portal.
+  offline,
 
   /// The portal couldn't be reached or the report couldn't be read.
   failed,
@@ -210,6 +214,10 @@ class AutoRefreshService {
         return const NightlyFetchResult(NightlyOutcome.rejected);
       }
       debugPrint('[Nightly] $e');
+      if (await _noInternet(e)) {
+        return const NightlyFetchResult(
+            NightlyOutcome.offline, 'Your phone had no internet to reach SAP.');
+      }
       // Trying again tonight can't fix these.
       if (const {'term_not_listed', 'not_started'}.contains(e.code)) {
         return NightlyFetchResult(NightlyOutcome.needsAttention, e.userMessage);
@@ -219,6 +227,19 @@ class AutoRefreshService {
       debugPrint('[Nightly] $e');
       return const NightlyFetchResult(
           NightlyOutcome.failed, 'The report from the SVKM portal could not be read.');
+    }
+  }
+
+  /// Whether [e] came from the phone having no internet, rather than from a
+  /// portal that is down: no network at all, or one that can't even look up
+  /// the portal's address (Wi-Fi without internet, mobile data used up).
+  static Future<bool> _noInternet(PortalException e) async {
+    if (e.code != 'network') return false;
+    if (e.message.contains('Failed host lookup')) return true;
+    try {
+      return (await Connectivity().checkConnectivity()).contains(ConnectivityResult.none);
+    } catch (_) {
+      return false;
     }
   }
 

@@ -52,7 +52,7 @@ const faqSections = <FaqSection>[
     ),
     FaqItem(
       'How do automatic checks and Nightly fetch work?',
-      'Auto-refresh checks for a newer report when you open Android. In Profile → Auto-Refresh from SAP, enable Nightly fetch to schedule a check while the app is closed. Use the assigned time or choose one between 6:00 PM and 6:59 AM. A failed scheduled check can retry up to twice, 15 minutes apart, during the download window. Android battery restrictions can delay it, so set AttendEase’s battery usage to Unrestricted if needed. Fetch notifications are silent from 10 PM to 7 AM.',
+      'Auto-refresh checks for a newer report when you open Android. In Profile → Auto-Refresh from SAP, enable Nightly fetch to schedule a check while the app is closed. Use the assigned time, between 6 PM and 10 PM, or choose one between 6:00 PM and 6:59 AM. A failed scheduled check can retry up to twice, 15 minutes apart, during the download window. If your phone has no internet, it checks again every 30 minutes until the window closes; if the whole night is missed, AttendEase tells you when you next open it and offers to change the time. Android battery restrictions can delay it, so set AttendEase’s battery usage to Unrestricted if needed. Fetch notifications are silent from 10 PM to 7 AM.',
     ),
     FaqItem(
       'Can I pause automatic checks or remove my SAP login?',
