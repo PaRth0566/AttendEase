@@ -16,6 +16,8 @@
          fires within 10 minutes of the chosen time. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Lighter and stronger touch feedback (Profile → Vibration). -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <!-- Advertising ID. No AttendEase code reads it. It arrives with

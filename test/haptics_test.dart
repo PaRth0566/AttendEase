@@ -29,7 +29,12 @@ void main() {
       return null;
     });
     messenger.setMockMethodCallHandler(window, (call) async {
-      windowCalls.add(call.arguments);
+      if (call.method == 'play') {
+        final args = call.arguments as Map;
+        played.add('${args['kind']} ${args['strong'] ? 'strong' : 'light'}');
+      } else {
+        windowCalls.add(call.arguments);
+      }
       return null;
     });
     await start();
@@ -162,10 +167,59 @@ void main() {
     expect(windowCalls, [false]);
   });
 
+  testWidgets('strength changes every vibration and is remembered', (
+    tester,
+  ) async {
+    await pump(tester, TextButton(onPressed: () {}, child: const Text('b')));
+    final prefs = await SharedPreferences.getInstance();
+    for (final strength in [HapticStrength.strong, HapticStrength.light]) {
+      played.clear();
+      // Choosing one plays a sample of it.
+      await Haptics.setStrength(strength);
+      await tester.tap(find.text('b'));
+      Haptics.error();
+      await tester.pumpAndSettle();
+      final name = strength.name;
+      expect(played, ['impact $name', 'tap $name', 'error $name']);
+      expect(prefs.getString(Haptics.strengthKey), name);
+      Haptics.initialize(prefs);
+      expect(Haptics.strength, strength);
+    }
+
+    // Normal is the phone's own feedback, and off is still off.
+    played.clear();
+    await Haptics.setStrength(HapticStrength.normal);
+    await tester.pumpAndSettle();
+    expect(played, ['mediumImpact']);
+    await Haptics.setStrength(HapticStrength.strong);
+    await Haptics.setEnabled(false);
+    played.clear();
+    await tester.tap(find.text('b'));
+    Haptics.heavy();
+    await tester.pumpAndSettle();
+    expect(played, isEmpty);
+  });
+
+  testWidgets('a phone that cannot change strength still vibrates', (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      window,
+      (_) async => throw PlatformException(code: 'none'),
+    );
+    await Haptics.setStrength(HapticStrength.strong);
+    await tester.pumpAndSettle();
+    expect(played, ['mediumImpact']);
+  });
+
   test('logging out keeps the choice', () async {
-    await start({Haptics.preferenceKey: false, 'full_name': 'x'});
+    await start({
+      Haptics.preferenceKey: false,
+      Haptics.strengthKey: 'strong',
+      'full_name': 'x',
+    });
     final prefs = await SharedPreferences.getInstance();
     await AuthService.clearAccountPreferences(prefs);
-    expect(prefs.getKeys(), {Haptics.preferenceKey});
+    expect(prefs.getKeys(), Haptics.preferenceKeys);
   });
 }

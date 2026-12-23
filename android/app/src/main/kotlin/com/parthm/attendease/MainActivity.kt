@@ -1,11 +1,17 @@
 package com.parthm.attendease
 
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.Display
@@ -213,7 +219,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // Profile's "Haptic Feedback" switch. Flutter performs all haptics on the
+        // Profile's "Vibration" switch. Flutter performs all haptics on the
         // decor view, including ones its own widgets ask for (date and time
         // pickers, text selection), so this flag is what makes "off" mean off.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, hapticsChannel)
@@ -221,6 +227,13 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "setEnabled" -> {
                         window.decorView.isHapticFeedbackEnabled = call.arguments as? Boolean ?: true
+                        result.success(null)
+                    }
+                    "play" -> {
+                        playHaptic(
+                            call.argument<String>("kind") ?: "tap",
+                            call.argument<Boolean>("strong") ?: false,
+                        )
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -234,6 +247,72 @@ class MainActivity : FlutterActivity() {
         // onCreate, so Dart's main() has not registered its handler yet and a
         // push here would land on nobody. Dart pulls it with getInitialPdf.
         consumeIntent(intent)
+    }
+
+    /**
+     * Touch feedback lighter or stronger than the phone's own, which Android
+     * only plays at one strength. Uses the motor's crisp clicks where they can
+     * be scaled, then plain pulses of the right force, then of the right length.
+     */
+    @Suppress("DEPRECATION")
+    private fun playHaptic(kind: String, strong: Boolean) {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+        if (!vibrator.hasVibrator()) return
+
+        val pulses = when (kind) {
+            "success" -> 2
+            "error" -> 3
+            else -> 1
+        }
+        // A tap is the smallest of these and a removal the firmest.
+        val weight = when (kind) {
+            "tap", "selection" -> 0.6f
+            "heavy" -> 1f
+            else -> 0.8f
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            val length = ((if (strong) 40 else 10) * weight).toLong()
+            vibrator.vibrate(LongArray(pulses * 2) { if (it % 2 == 1) length else if (it == 0) 0L else 80L }, -1)
+            return
+        }
+
+        val click = VibrationEffect.Composition.PRIMITIVE_CLICK
+        val effect = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && vibrator.areAllPrimitivesSupported(click)
+        ) {
+            val scale = (if (strong) 1f else 0.5f) * (if (strong) maxOf(weight, 0.8f) else weight)
+            VibrationEffect.startComposition().apply {
+                repeat(pulses) { addPrimitive(click, scale, if (it == 0) 0 else 80) }
+                // One click is as hard as a motor hits; a second makes it firmer.
+                if (strong && kind == "heavy") addPrimitive(click, scale, 0)
+            }.compose()
+        } else {
+            val length = ((if (strong) 34 else 12) * weight).toLong()
+            val force = ((if (strong) 255 else 70) * weight).toInt().coerceIn(1, 255)
+            VibrationEffect.createWaveform(
+                LongArray(pulses * 2) { if (it % 2 == 1) length else if (it == 0) 0L else 80L },
+                IntArray(pulses * 2) { if (it % 2 == 1) force else 0 },
+                -1,
+            )
+        }
+
+        // As touch feedback, so the phone's own settings for it still apply.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+        } else {
+            vibrator.vibrate(
+                effect,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

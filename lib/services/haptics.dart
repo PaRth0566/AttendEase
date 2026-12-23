@@ -5,7 +5,17 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Every vibration the app makes, and the one switch that turns them off.
+/// How firm the app's vibrations are.
+enum HapticStrength {
+  light,
+
+  /// The phone's own touch feedback, as its maker tuned it.
+  normal,
+  strong,
+}
+
+/// Every vibration the app makes, the one switch that turns them off, and how
+/// firm they are.
 ///
 /// Most screens never call this. Anything drawn with ink — buttons, icon
 /// buttons, list tiles, chips, menu items, cards — gets [tap] from the theme's
@@ -23,20 +33,30 @@ class Haptics {
   Haptics._();
 
   static const String preferenceKey = 'haptics_enabled';
+  static const String strengthKey = 'haptics_strength';
+
+  /// What this phone's owner chose, kept when an account signs out.
+  static const Set<String> preferenceKeys = {preferenceKey, strengthKey};
 
   static const MethodChannel _channel = MethodChannel(
     'com.parthm.attendease/haptics',
   );
 
   static bool _enabled = true;
+  static HapticStrength _strength = HapticStrength.normal;
   static bool _tapPending = false;
 
   /// Whether the student wants haptics. On until they turn it off.
   static bool get enabled => _enabled;
 
+  static HapticStrength get strength => _strength;
+
   /// Restores the saved choice. Called once, before the first frame.
   static void initialize(SharedPreferences prefs) {
     _enabled = prefs.getBool(preferenceKey) ?? true;
+    _strength =
+        HapticStrength.values.asNameMap()[prefs.getString(strengthKey)] ??
+        HapticStrength.normal;
     if (!_enabled) unawaited(_applyToWindow());
   }
 
@@ -50,6 +70,14 @@ class Haptics {
     await prefs.setBool(preferenceKey, value);
   }
 
+  /// Changes how firm every vibration is, and answers with a sample of it.
+  static Future<void> setStrength(HapticStrength value) async {
+    _strength = value;
+    impact();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(strengthKey, value.name);
+  }
+
   /// A plain button press.
   ///
   /// Held until the tap's own handler has run, so a handler that asks for
@@ -60,26 +88,47 @@ class Haptics {
     scheduleMicrotask(() {
       if (!_tapPending) return;
       _tapPending = false;
-      if (_enabled) unawaited(HapticFeedback.lightImpact());
+      if (_enabled) unawaited(_perform('tap', HapticFeedback.lightImpact));
     });
   }
 
-  static void selection() => _play(HapticFeedback.selectionClick);
+  static void selection() => _play('selection', HapticFeedback.selectionClick);
 
-  static void impact() => _play(HapticFeedback.mediumImpact);
+  static void impact() => _play('impact', HapticFeedback.mediumImpact);
 
   // Not `heavyImpact`: on Android that is CONTEXT_CLICK, which most phones play
   // softer than a plain tap. `vibrate` is LONG_PRESS, the firm one.
-  static void heavy() => _play(HapticFeedback.vibrate);
+  static void heavy() => _play('heavy', HapticFeedback.vibrate);
 
-  static void success() => _play(HapticFeedback.successNotification);
+  static void success() => _play('success', HapticFeedback.successNotification);
 
-  static void error() => _play(HapticFeedback.errorNotification);
+  static void error() => _play('error', HapticFeedback.errorNotification);
 
-  static void _play(Future<void> Function() feedback) {
+  static void _play(String kind, Future<void> Function() system) {
     _tapPending = false;
     if (!_enabled || kIsWeb) return;
-    unawaited(feedback());
+    unawaited(_perform(kind, system));
+  }
+
+  /// Android's touch feedback has one fixed strength, so lighter and stronger
+  /// are played by MainActivity instead.
+  static Future<void> _perform(
+    String kind,
+    Future<void> Function() system,
+  ) async {
+    if (_strength == HapticStrength.normal ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return system();
+    }
+    try {
+      await _channel.invokeMethod<void>('play', {
+        'kind': kind,
+        'strong': _strength == HapticStrength.strong,
+      });
+    } catch (error) {
+      debugPrint('[Haptics] strength skipped: $error');
+      await system();
+    }
   }
 
   /// Flutter's own widgets vibrate without asking this class — the date and

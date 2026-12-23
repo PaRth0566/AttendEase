@@ -382,6 +382,13 @@ class AuthService {
     AppRouter.invalidateDataCache();
   });
 
+  /// Whether someone was signed in here last time. Lets the website's front
+  /// door skip waiting for Firebase when nobody was.
+  static Future<bool> hasLocalAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_accountStorageKey)?.startsWith('owner:') ?? false;
+  }
+
   static Future<bool> matchesLocalAccount(String uid) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -471,7 +478,7 @@ class AuthService {
     final protectedKeys = {
       _accountStorageKey,
       // How this phone should feel, not whose account is on it.
-      Haptics.preferenceKey,
+      ...Haptics.preferenceKeys,
       if (preserveBrowserPreferences) ...WebReportStore.browserPreferenceKeys,
     };
     final accountKeys = prefs.getKeys().difference(protectedKeys);
