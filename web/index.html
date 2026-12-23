@@ -26,7 +26,7 @@
        page extend under the notch/home indicator, matching the edge-to-edge
        rendering the app already sets up natively. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="AttendEase - a privacy-conscious attendance tracker with PDF insights and cloud sync.">
+  <meta name="description" content="Import your SVKM SAP attendance report and see how many lectures you can miss, plan days off, and stay above your target.">
   <meta name="google-signin-client_id" content="645842511929-jr72m5715907vmh716ja48eer2k4dgto.apps.googleusercontent.com">
 
   <!-- iOS meta tags & icons -->
@@ -40,15 +40,61 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
 
-  <title>AttendEase</title>
+  <title>AttendEase: plan your SVKM attendance</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <link rel="preload" href="flutter_bootstrap.js" as="script">
-  <link rel="preload" href="main.dart.js" as="script">
 
   <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="landing.css">
   <script src="appearance.js"></script>
+  <script>
+    // Where this release's app files live. tool/version_web_build.mjs fills it
+    // in, so browsers can keep those files for good.
+    window.attendEaseBuild = '';
+    (() => {
+      let known = false;
+      try {
+        known = localStorage.getItem('flutter.web_report_v1') !== null ||
+          (localStorage.getItem('flutter.local_account_storage') || '').includes('owner:');
+      } catch { /* Storage is blocked: treat them as new. */ }
+      const path = location.pathname.slice(new URL(document.baseURI).pathname.length);
+      if (!known && /^(web(\/(home|upload)?)?)?\/?$/.test(path)) {
+        document.documentElement.dataset.landing = '';
+        return;
+      }
+      if (known && /^web\b|^$/.test(path)) document.documentElement.dataset.skeleton = '';
+      const script = document.createElement('link');
+      script.rel = 'preload';
+      script.as = 'script';
+      script.href = `${window.attendEaseBuild}main.dart.js`;
+      document.head.append(script);
+    })();
+  </script>
   <style>
+    @font-face {
+      font-family: Inter;
+      src: url('assets/assets/fonts/Inter-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Inter;
+      src: url('assets/assets/fonts/Inter-SemiBold.ttf') format('truetype');
+      font-weight: 600;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/assets/fonts/PlusJakartaSans-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/assets/fonts/PlusJakartaSans-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-display: swap;
+    }
+
     /* Flutter web routes text input through real <input>/<textarea> elements
        overlaid on the canvas. The browser styles those natively, which shows
        through as artefacts around Flutter TextFields:
@@ -104,7 +150,7 @@
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       overflow: hidden;
       overscroll-behavior: none;
-      touch-action: pan-x pan-y;
+      touch-action: manipulation;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
@@ -154,6 +200,16 @@
       animation: none;
     }
 
+    #startup-text { font-size: 15px; letter-spacing: 0; color: var(--muted); }
+    #startup-text:empty { display: none; }
+
+    /* Someone returning to their report sees the shape of their dashboard. */
+    .skeleton { display: none; }
+    [data-skeleton] #startup-loader:not([hidden]) { place-content: start center; padding: 86px 20px 0; }
+    [data-skeleton] #startup-loader > :not(.skeleton) { display: none; }
+    [data-skeleton] .skeleton { display: grid; gap: 16px; width: min(1080px, calc(100vw - 40px)); }
+    .skeleton i { display: block; border-radius: 14px; background: var(--sunken); }
+
     #startup-error:not([hidden]) {
       position: fixed;
       inset: 0;
@@ -181,12 +237,106 @@
   <div id="startup-loader" role="status" aria-label="Loading AttendEase">
     <div aria-hidden="true"><strong>Attend</strong>Ease</div>
     <div class="loading-bar" aria-hidden="true"></div>
+    <div id="startup-text"></div>
+    <div class="skeleton" aria-hidden="true">
+      <i style="width:52%;height:26px"></i>
+      <i style="width:34%;height:56px"></i>
+      <i style="width:100%;height:10px"></i>
+      <i style="height:210px"></i>
+      <i style="height:260px"></i>
+    </div>
   </div>
   <section id="startup-error" hidden>
     <p role="status" id="startup-message">AttendEase is taking longer than expected to open.</p>
     <button type="button" id="startup-retry">Try again</button>
   </section>
+  <main id="landing">
+    <header>
+      <div class="wrap">
+        <div class="brand"><img src="icons/favicon-32.png" width="28" height="28" alt=""><div>Attend<span>Ease</span></div></div>
+        <a class="nav" href="/web/faq" data-open>FAQ</a>
+        <button class="nav" type="button" data-toggle-theme hidden>
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+        </button>
+        <a class="nav" href="/login" data-open>Log in</a>
+      </div>
+    </header>
+
+    <div class="wrap hero">
+      <div>
+        <h1>Know which lectures you can miss</h1>
+        <p>Import your SVKM SAP attendance report. AttendEase works out how many lectures you can skip in each subject and what a day off will cost you.</p>
+        <div class="actions">
+          <label class="button file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            Import attendance PDF
+            <input type="file" accept="application/pdf,.pdf" aria-label="Import attendance PDF">
+          </label>
+          <a class="button" href="https://sdc-sppap1.svkm.ac.in:50001/irj/portal" target="_blank" rel="noopener">Get your report from SAP</a>
+        </div>
+        <p class="problem" role="alert"></p>
+        <p class="note">No account needed. SAP PDFs are read in this browser and never uploaded. By importing, you accept the <a href="/web/terms" data-open>Terms and Conditions</a>.</p>
+      </div>
+      <div class="demo">
+        <h2 style="font-size:1.3rem">What if you skip on Monday?</h2>
+        <p>Sample data. Tick the lectures you’d miss.</p>
+        <fieldset aria-label="Sample Monday lectures">
+          <label><time>9:00 AM</time>Computer Networks<input type="checkbox" checked></label>
+          <label><time>10:00 AM</time>Data Structures<input type="checkbox"></label>
+          <label><time>11:00 AM</time>Mathematics<input type="checkbox"></label>
+        </fieldset>
+        <output aria-live="polite">
+          <span class="score">Your attendance becomes <strong></strong></span>
+          <span class="verdict"></span>
+        </output>
+      </div>
+    </div>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>Ready in three steps</h2>
+        <ol class="steps">
+          <li><h3>Download your report</h3><p>Sign in to the SAP portal and save the detailed attendance report as a PDF.</p></li>
+          <li><h3>Import it here</h3><p>Every lecture is read in a few seconds. Your timetable is worked out for you.</p></li>
+          <li><h3>Plan your days</h3><p>See your safe skips, try a day off before you take it, and follow your term to the end.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>The questions it answers</h2>
+        <dl class="answers">
+          <div><dt>How many lectures can I skip?</dt><dd>A count for each subject and overall, based on the target you set.</dd></div>
+          <div><dt>Can I take Friday off?</dt><dd>Pick a day, some dates or a whole week and see where every subject lands.</dd></div>
+          <div><dt>Where will I finish the term?</dt><dd>A forecast if you attend everything, keep your current pace, or skip what you planned.</dd></div>
+          <div><dt>How do I get back above 75%?</dt><dd>The fewest lectures you need to attend out of your next 10 or 20.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap android">
+        <div>
+          <h2>On Android?</h2>
+          <p>The app can fetch your SAP report every night, so your numbers are up to date when you wake up.</p>
+        </div>
+        <a class="button" href="https://play.google.com/store/apps/details?id=com.parthm.attendease" target="_blank" rel="noopener">Get it on Google Play</a>
+      </div>
+    </section>
+
+    <footer>
+      <nav class="wrap" aria-label="More">
+        <a href="/web/faq" data-open>FAQ</a>
+        <a href="/web/terms" data-open>Terms</a>
+        <a href="/privacy-policy">Privacy</a>
+        <a href="/delete-account">Delete account and data</a>
+      </nav>
+    </footer>
+  </main>
   <script src="startup.js"></script>
+  <script src="landing.js"></script>
   <script>
     // Drag-and-drop bridge for Flutter web (works with CanvasKit & SkWasm)
     // Runs outside Flutter's shadow root so events are always captured.
@@ -218,8 +368,11 @@
 
       var files = e.dataTransfer && e.dataTransfer.files;
       if (!files || files.length === 0) return;
+      if (window.attendEaseTakeDrop && window.attendEaseTakeDrop(files[0])) return;
+      window.attendEaseSendFile(files[0]);
+    }, false);
 
-      var file = files[0];
+    window.attendEaseSendFile = function(file) {
       var reader = new FileReader();
       reader.onload = function(evt) {
         // FileReader encodes in the browser without a per-byte JS loop.
@@ -230,8 +383,7 @@
         window.dispatchEvent(new CustomEvent('flutter_file_dropped'));
       };
       reader.readAsDataURL(file);
-    }, false);
+    };
   </script>
-  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -9,6 +9,8 @@
   --muted: #545952;
   --accent: #254ccd;
   --danger: #ab352d;
+  --ok: #236b4b;
+  --on-accent: #ffffff;
 }
 
 :root[data-mode="dark"] {
@@ -22,6 +24,8 @@
   --muted: #b6b9c1;
   --accent: #a2b6ff;
   --danger: #ffa198;
+  --ok: #88dcab;
+  --on-accent: #172447;
 }
 
 .is-theme-revealing::view-transition-group(root),

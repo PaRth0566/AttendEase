@@ -224,6 +224,19 @@ cannot use Play in-app updates, so the store listing is the correct destination.
 
 ---
 
+## Web caching
+
+`firebase deploy --only hosting` first runs `tool/version_web_build.mjs`. It
+moves the app's files into `build/web/v/<hash>/`, which browsers keep for a
+year, and points `index.html` at them. Always deploy through the Firebase CLI
+from this folder; there is nothing else to run.
+
+New visitors get the plain HTML page in `web/index.html` (`landing.css`,
+`landing.js`). The Flutter app starts when they import a report or open another
+page. Its wording mirrors `web_home_page.dart`, so change the two together.
+
+---
+
 ## Appendix: if web text disappears
 
 Icons and card outlines paint but **no text**, with the layout still reserving

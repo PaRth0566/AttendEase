@@ -6,10 +6,12 @@ const { runInNewContext } = require('node:vm');
 
 const startup = readFileSync(join(__dirname, '../web/startup.js'), 'utf8');
 
-function browser({ cores = 8, reduceMotion = false } = {}) {
+function browser({ cores = 8, reduceMotion = false, landing = false, build = '' } = {}) {
   const window = new EventTarget();
   const motion = Object.assign(new EventTarget(), { matches: reduceMotion });
-  const dataset = {};
+  const dataset = landing ? { landing: '' } : {};
+  window.attendEaseBuild = build;
+  const scripts = [];
   const nodes = new Map();
   const frames = new Map();
   let time = 0;
@@ -18,6 +20,8 @@ function browser({ cores = 8, reduceMotion = false } = {}) {
     baseURI: 'https://example.test/preview/',
     hidden: false,
     documentElement: { dataset },
+    createElement: () => ({}),
+    head: { append: (node) => scripts.push(node.src) },
     getElementById(id) {
       if (!nodes.has(id)) {
         nodes.set(id, Object.assign(new EventTarget(), {
@@ -41,7 +45,7 @@ function browser({ cores = 8, reduceMotion = false } = {}) {
   });
 
   return {
-    window, document, motion, dataset, frames,
+    window, document, motion, dataset, frames, scripts,
     ready: () => window.dispatchEvent(new Event('attendease-view-ready')),
     interact() {
       time += 3100;
@@ -107,4 +111,15 @@ test('backgrounding cancels the current sample and resumes with a clean window',
   page.document.dispatchEvent(new Event('visibilitychange'));
   for (let i = 0; i < 21; i++) page.step(17);
   assert.equal(page.dataset.attendeaseEffects, 'full');
+});
+
+test('a landing visit starts the app once, only when asked', () => {
+  const page = browser({ landing: true, build: 'v/abc/' });
+  assert.deepEqual(page.scripts, []);
+  page.window.attendEaseBoot();
+  page.window.attendEaseBoot();
+  assert.deepEqual(page.scripts, ['v/abc/flutter_bootstrap.js']);
+  assert.equal(page.window.attendEaseRendererConfig.entrypointBaseUrl,
+    'https://example.test/preview/v/abc/');
+  assert.deepEqual(browser().scripts, ['flutter_bootstrap.js']);
 });

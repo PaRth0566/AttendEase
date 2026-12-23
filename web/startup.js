@@ -3,6 +3,7 @@
   const fallback = document.getElementById('startup-error');
   const message = document.getElementById('startup-message');
   const softwareKey = 'attendease.canvasKitSoftware';
+  let started = false;
   let firstFrame = false;
   let graphicsLost = false;
   let startupTimer;
@@ -17,8 +18,11 @@
   }
 
   const software = usingSoftware();
+  const build = window.attendEaseBuild || '';
   window.attendEaseRendererConfig = {
-    canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).href,
+    entrypointBaseUrl: new URL(build, document.baseURI).href,
+    assetBase: new URL(build, document.baseURI).href,
+    canvasKitBaseUrl: new URL(`${build}canvaskit/`, document.baseURI).href,
     ...(software && { renderer: 'canvaskit', canvasKitForceCpuOnly: true }),
   };
 
@@ -99,7 +103,7 @@
 
   function waitForFirstFrame() {
     clearTimeout(startupTimer);
-    if (!firstFrame && !graphicsLost && !document.hidden && fallback.hidden) {
+    if (started && !firstFrame && !graphicsLost && !document.hidden && fallback.hidden) {
       startupTimer = setTimeout(() => {
         showRetry('AttendEase is taking longer than expected to open.');
       }, 20000);
@@ -181,5 +185,17 @@
       sampleFrames();
     }
   }, { once: true });
-  waitForFirstFrame();
+
+  // A new visitor reads the landing page first, which starts the app when they
+  // need it. Everyone else gets it straight away.
+  window.attendEaseBoot = () => {
+    if (started) return;
+    started = true;
+    const script = document.createElement('script');
+    script.src = `${build}flutter_bootstrap.js`;
+    script.onerror = () => showRetry('AttendEase couldn’t load. Check your connection and try again.');
+    document.head.append(script);
+    waitForFirstFrame();
+  };
+  if (!('landing' in effects)) window.attendEaseBoot();
 })();
