@@ -1,4 +1,5 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -576,6 +577,11 @@ class AutoRefreshService {
         if (firstFetch != prefs.getInt(ScheduledFetchService.firstFetchKey) || (!manual && isPaused(prefs))) {
           throw StateError('The first fetch was cancelled.');
         }
+      } else if (Firebase.apps.isNotEmpty &&
+          await CloudSyncService().syncBidirectional(pullOnly: true) == 'restored') {
+        // Another device backed up since the last sync. Building on its data
+        // keeps this import from competing with it.
+        AppRefreshBus.instance.refreshAll();
       }
       result = await sync.syncFromBytes(
         report.bytes,

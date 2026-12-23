@@ -25,6 +25,7 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/beak_tooltip.dart';
 import '../../widgets/calendar_day_header.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/sync_conflict_dialog.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tooltip.dart';
 import '../web/web_account_navigation.dart';
@@ -1029,7 +1030,8 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   /// Pull-to-refresh: bidirectional cloud sync then reinitialize calendar
   Future<void> _syncAndReload() async {
     Haptics.impact();
-    await CloudSyncService().syncBidirectional();
+    await syncAndResolve(context);
+    if (!mounted) return;
     await _initCalendarDates();
   }
 

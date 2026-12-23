@@ -19,6 +19,7 @@ import '../../utils/db_utils.dart';
 import '../../widgets/terms_notice.dart';
 import 'package:go_router/go_router.dart';
 import '../../widgets/app_tooltip.dart';
+import '../setup/restore_failed_screen.dart';
 import '../web/web_account_navigation.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
@@ -166,10 +167,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    bool hasRestored = await _syncService.restoreDataFromCloud();
+    final outcome = await _syncService.restoreDataFromCloud();
+    bool hasRestored = outcome == RestoreOutcome.restored;
 
     // Check for pending email transfer data (from "Change Email" flow)
-    if (!hasRestored && user.email != null) {
+    if (outcome == RestoreOutcome.noData && user.email != null) {
       try {
         final transferId = user.uid; // Secured: lookup by UID
         final transferDoc = await FirebaseFirestore.instance
@@ -265,6 +267,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (hasRestored || hasLocalData) {
       context.go('/app/dashboard');
+    } else if (outcome == RestoreOutcome.failed) {
+      context.go(RestoreFailedScreen.routePath);
     } else {
       context.go('/setup');
     }

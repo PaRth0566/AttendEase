@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../services/cloud_sync_service.dart';
 import '../services/haptics.dart';
+import 'sync_conflict_dialog.dart';
 
 class BackupSyncCard extends StatefulWidget {
   /// Called after a successful sync so parent screens can reload data.
@@ -64,7 +64,7 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
     setState(() => _isLoading = true);
 
     try {
-      final result = await CloudSyncService().syncBidirectional();
+      final result = await syncAndResolve(context);
 
       if (!mounted) return;
 
@@ -83,6 +83,9 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
           message =
               'Cloud backup needs an account. Link a Google account in '
               'Account Settings to sync.';
+          break;
+        case 'conflict':
+          message = 'Not synced. Nothing was changed.';
           break;
         case 'syncing':
           message = 'A sync is already in progress.';
@@ -122,83 +125,35 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
     }
   }
 
+  /// A row for a grouped card: the profile page supplies the card.
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: Theme.of(context).cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: Theme.of(context).dividerColor,
-        ),
+    final theme = Theme.of(context);
+    return ListTile(
+      minTileHeight: 60,
+      contentPadding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+      horizontalTitleGap: 16,
+      minLeadingWidth: 24,
+      leading: Icon(Icons.cloud_sync_rounded, color: theme.colorScheme.primary),
+      title: Text(
+        'Cloud backup',
+        style: theme.textTheme.titleSmall?.copyWith(fontSize: 15),
       ),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.cloud_sync_rounded,
-                        color: Color(0xFF2563EB),
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          "Cloud Backup",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).textTheme.bodyLarge?.color,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 36.0),
-                    child: Text(
-                      "Last sync: $_lastSyncTime",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).textTheme.bodySmall?.color,
-                      ),
-                    ),
-                  ),
-                ],
+      subtitle: Text(
+        _lastSyncTime == 'Never'
+            ? 'Not backed up yet'
+            : 'Last synced: $_lastSyncTime',
+        style: theme.textTheme.bodySmall,
+      ),
+      trailing: _isLoading
+          ? const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-            ),
-            _isLoading
-                ? const Padding(
-                    padding: EdgeInsets.only(right: 16.0),
-                    child: SizedBox(
-                      height: 24,
-                      width: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : TextButton(
-                    onPressed: _handleSync,
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF2563EB),
-                    ),
-                    child: const Text("Sync Now"),
-                  ),
-          ],
-        ),
-      ),
+            )
+          : TextButton(onPressed: _handleSync, child: const Text('Sync now')),
     );
   }
 }

@@ -21,6 +21,7 @@ import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/battery_notices.dart';
 import '../../widgets/missed_fetch_prompt.dart';
+import '../../widgets/sync_conflict_dialog.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
@@ -177,6 +178,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       unawaited(const AutoRefreshService().refreshIfStale());
     }
   }
+
+  /// Whether this run of the app has already asked about a sync conflict on its
+  /// own. Syncing by hand always asks.
+  static bool _askedAboutConflict = false;
 
   /// Once, for a student whose nightly fetch was moved off the 9:00 PM everyone
   /// used to share.
@@ -436,7 +441,15 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   Future<void> _performSilentSync() async {
     debugPrint('☁️ App Resumed: Checking for cloud updates...');
-    final result = await CloudSyncService().syncBidirectional();
+    var result = await CloudSyncService().syncBidirectional();
+    if (result == 'conflict' &&
+        mounted &&
+        !_askedAboutConflict &&
+        _tourSegment == -1 &&
+        !Navigator.of(context, rootNavigator: true).canPop()) {
+      _askedAboutConflict = true;
+      result = await syncAndResolve(context);
+    }
     if (result == 'restored') {
       debugPrint('☁️ Data updated from cloud! Refreshing UI...');
       // Every page, not just the visible one — they are all mounted now, and a

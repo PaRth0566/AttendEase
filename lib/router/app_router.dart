@@ -6,34 +6,18 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import '../theme/app_page_transition.dart';
 
-import '../screens/auth/login_screen.dart';
-import '../screens/auth/signup_screen.dart';
-import '../screens/calendar/calender_screen.dart';
 import '../screens/dashboard/attendance_forecast_screen.dart';
-import '../screens/dashboard/dashboard_screen.dart';
-import '../screens/dashboard/refresh_pdf_screen.dart';
-import '../screens/profile/account_settings_screen.dart';
-import '../screens/profile/auto_refresh_settings_screen.dart';
-import '../screens/profile/bug_report_screen.dart';
-import '../screens/profile/faq_screen.dart';
-import '../screens/profile/profile_screen.dart';
-import '../screens/report/report_screen.dart';
-import '../screens/root/root_screen.dart';
-import '../screens/setup/add_subjects_screen.dart';
-import '../screens/setup/attendance_criteria_screen.dart';
-import '../screens/setup/basic_info_screen.dart';
-import '../screens/setup/fetch_sap_screen.dart';
+import '../screens/setup/restore_failed_screen.dart';
 import '../screens/setup/sap_pending_screen.dart';
-import '../screens/setup/setup_choice_screen.dart';
-import '../screens/setup/timetable_setup_screen.dart';
-import '../screens/setup/upload_pdf_screen.dart';
 import '../screens/report/subject_detail_screen.dart';
-import '../screens/auth/forgot_password_screen.dart';
 import '../models/subject.dart';
 import '../database/db_helper.dart';
 import '../services/auth_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/web_account_session.dart';
+import 'account_page.dart';
+import 'account_page_loader.dart'
+    if (dart.library.js_interop) 'account_page_loader_web.dart';
 import 'web_routes.dart';
 
 class AppRouter {
@@ -45,7 +29,10 @@ class AppRouter {
     path: AttendanceForecastScreen.routeSegment,
     parentNavigatorKey: rootNavigatorKey,
     pageBuilder: (context, state) =>
-        AppPageTransition.slidePage(state, const AttendanceForecastScreen()),
+        AppPageTransition.containerPage(
+          state,
+          accountPage(AccountPage.forecast),
+        ),
   );
 
   static bool _waitingForWebFirstRoute = false;
@@ -104,18 +91,37 @@ class AppRouter {
     }
   }
 
-  static Future<bool> _hasSetupData() async {
-    if (_hasDataCache != null) return _hasDataCache!;
+  /// Null when the cloud backup could not be checked. That answer is never
+  /// cached, and never means "new student".
+  static Future<bool?> _hasSetupData() async =>
+      _hasDataCache ??= await lookUpSetupData(
+        () => CloudSyncService().restoreDataFromCloud(),
+      );
+
+  @visibleForTesting
+  static Future<bool?> lookUpSetupData(
+    Future<RestoreOutcome> Function() restore,
+  ) async {
     try {
       final db = await DBHelper.instance.database;
       final subjects = await db.query('subjects', limit: 1);
-      return _hasDataCache =
-          subjects.isNotEmpty ||
-          await CloudSyncService().restoreDataFromCloud();
-    } catch (_) {
-      return _hasDataCache = false;
+      if (subjects.isNotEmpty) return true;
+      return switch (await restore()) {
+        RestoreOutcome.restored || RestoreOutcome.keptLocal => true,
+        RestoreOutcome.noData => false,
+        RestoreOutcome.failed => null,
+      };
+    } catch (error) {
+      debugPrint('Setup data check failed: $error');
+      return null;
     }
   }
+
+  static String _startFor(bool? hasSetupData) => switch (hasSetupData) {
+    true => '/app/dashboard',
+    false => '/setup',
+    null => RestoreFailedScreen.routePath,
+  };
 
   @visibleForTesting
   static String? sapSetupRedirect(String location, {required bool pending}) {
@@ -160,6 +166,15 @@ class AppRouter {
       if (state.matchedLocation.startsWith('/web')) {
         return WebRoutes.webRedirect(state.matchedLocation);
       }
+
+      if (kIsWeb &&
+          state.matchedLocation == '/' &&
+          !await AuthService.hasLocalAccount()) {
+        return WebRoutes.start;
+      }
+
+      // Fetched alongside the session check; the page reports a failure itself.
+      if (kIsWeb) loadAccountPages().ignore();
 
       await AuthService.waitForSignOut();
       // If Firebase is slow or unreachable, open the local website. Keep
@@ -232,11 +247,11 @@ class AppRouter {
         if (auth.currentUser?.uid != user.uid) {
           return '/';
         }
-        return hasSetupData ? null : '/setup';
+        return hasSetupData == true ? null : _startFor(hasSetupData);
       }
 
       if (location == '/') {
-        return await _hasSetupData() ? '/app/dashboard' : '/setup';
+        return _startFor(await _hasSetupData());
       }
 
       // Allow everything else (/setup/*)
@@ -268,20 +283,34 @@ class AppRouter {
           ),
         ),
       ),
+      GoRoute(
+        path: RestoreFailedScreen.routePath,
+        builder: (context, _) => RestoreFailedScreen(
+          onRetry: () async {
+            final hasSetupData = await _hasSetupData();
+            if (hasSetupData == null) return false;
+            router.go(_startFor(hasSetupData));
+            return true;
+          },
+          // Safe to offer: a device that never loaded the backup can't
+          // overwrite it (see CloudSyncService.decide).
+          onSetUp: () => router.go('/setup'),
+        ),
+      ),
       // ── Web (browser) experience — see web_routes.dart ────────
       ...WebRoutes.routes,
 
       // Main App with Tabs (Dashboard, Calendar, Profile)
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
-          return RootScreen(navigationShell: navigationShell);
+          return accountPage(AccountPage.root, navigationShell);
         },
         branches: [
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: '/app/dashboard',
-                builder: (context, state) => const DashboardScreen(),
+                builder: (context, state) => accountPage(AccountPage.dashboard),
                 routes: [
                   if (!kIsWeb) attendanceForecastRoute,
                   GoRoute(
@@ -299,7 +328,7 @@ class AppRouter {
                       final subject = state.extra as Subject;
                       return AppPageTransition.containerPage(
                         state,
-                        SubjectDetailScreen(subject: subject),
+                        accountPage(AccountPage.subject, subject),
                       );
                     },
                   ),
@@ -311,7 +340,7 @@ class AppRouter {
             routes: [
               GoRoute(
                 path: '/app/calendar',
-                builder: (context, state) => const CalendarScreen(),
+                builder: (context, state) => accountPage(AccountPage.calendar),
               ),
             ],
           ),
@@ -319,7 +348,7 @@ class AppRouter {
             routes: [
               GoRoute(
                 path: '/app/profile',
-                builder: (context, state) => const ProfileScreen(),
+                builder: (context, state) => accountPage(AccountPage.profile),
                 routes: [
                   // Every settings row on the profile screen is wrapped in a
                   // ContainerTransformAnchor, so these pages grow out of the
@@ -330,7 +359,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const BasicInfoScreen(isEditMode: true),
+                          accountPage(AccountPage.editBasic),
                         ),
                   ),
                   GoRoute(
@@ -339,7 +368,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const AddSubjectsScreen(isEditMode: true),
+                          accountPage(AccountPage.editSubjects),
                         ),
                   ),
                   GoRoute(
@@ -348,7 +377,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const TimetableSetupScreen(isEditMode: true),
+                          accountPage(AccountPage.editTimetable),
                         ),
                   ),
                   GoRoute(
@@ -357,7 +386,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const AttendanceCriteriaScreen(isEditMode: true),
+                          accountPage(AccountPage.editCriteria),
                         ),
                   ),
                   GoRoute(
@@ -366,7 +395,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const ReportScreen(),
+                          accountPage(AccountPage.report),
                         ),
                     routes: [
                       // The report's subject-breakdown cards open the same
@@ -390,13 +419,7 @@ class AppRouter {
                           final args = state.extra as SubjectReportArgs;
                           return AppPageTransition.containerPage(
                             state,
-                            SubjectDetailScreen(
-                              subject: args.subject,
-                              reportRange: args.range,
-                              reportLabel: args.label,
-                              collegeType: args.collegeType,
-                              juniorOverallSafe: args.juniorOverallSafe,
-                            ),
+                            accountPage(AccountPage.subject, args),
                           );
                         },
                       ),
@@ -408,7 +431,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const RefreshPdfScreen(),
+                          accountPage(AccountPage.refreshPdf),
                         ),
                   ),
                   GoRoute(
@@ -417,7 +440,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const AccountSettingsScreen(),
+                          accountPage(AccountPage.account),
                         ),
                   ),
                   GoRoute(
@@ -426,7 +449,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const BugReportScreen(),
+                          accountPage(AccountPage.bugReport),
                         ),
                   ),
                   GoRoute(
@@ -435,7 +458,7 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          const FaqScreen(),
+                          accountPage(AccountPage.faq),
                         ),
                   ),
                   GoRoute(
@@ -444,9 +467,9 @@ class AppRouter {
                     pageBuilder: (context, state) =>
                         AppPageTransition.containerPage(
                           state,
-                          AutoRefreshSettingsScreen(
-                            suggestNewTime: state.uri.queryParameters
-                                .containsKey('new-time'),
+                          accountPage(
+                            AccountPage.autoRefresh,
+                            state.uri.queryParameters.containsKey('new-time'),
                           ),
                         ),
                   ),
@@ -458,28 +481,28 @@ class AppRouter {
       ),
 
       // Auth
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/login', builder: (context, state) => accountPage(AccountPage.login)),
       GoRoute(
         path: '/signup',
         pageBuilder: (context, state) =>
-            AppPageTransition.containerPage(state, const SignupScreen()),
+            AppPageTransition.containerPage(state, accountPage(AccountPage.signup)),
       ),
       GoRoute(
         path: '/forgot-password',
         pageBuilder: (context, state) => AppPageTransition.containerPage(
           state,
-          const ForgotPasswordScreen(),
+          accountPage(AccountPage.forgotPassword),
         ),
       ),
 
       if (!kIsWeb)
         GoRoute(
           path: SapPendingScreen.routePath,
-          builder: (context, state) => const SapPendingScreen(),
+          builder: (context, state) => accountPage(AccountPage.sapPending),
           routes: [
             GoRoute(
               path: SapPendingScreen.settingsSegment,
-              builder: (context, state) => const AutoRefreshSettingsScreen(),
+              builder: (context, state) => accountPage(AccountPage.autoRefresh),
             ),
           ],
         ),
@@ -487,17 +510,17 @@ class AppRouter {
       // Setup Flow (Now as fully linkable routes)
       GoRoute(
         path: '/setup',
-        builder: (context, state) => const SetupChoiceScreen(),
+        builder: (context, state) => accountPage(AccountPage.setup),
         routes: [
           GoRoute(
             path: 'upload',
             pageBuilder: (context, state) =>
-                AppPageTransition.containerPage(state, const UploadPdfScreen()),
+                AppPageTransition.containerPage(state, accountPage(AccountPage.setupUpload)),
           ),
           GoRoute(
             path: 'fetch',
             pageBuilder: (context, state) =>
-                AppPageTransition.containerPage(state, const FetchSapScreen()),
+                AppPageTransition.containerPage(state, accountPage(AccountPage.setupFetch)),
           ),
           GoRoute(
             path: 'basic',
@@ -508,24 +531,24 @@ class AppRouter {
               // (no anchor → falls back to fade + slide).
               return AppPageTransition.containerPage(
                 state,
-                BasicInfoScreen(isEditMode: false, prefilledData: extra),
+                accountPage(AccountPage.setupBasic, extra),
               );
             },
             routes: [
               GoRoute(
                 path: 'criteria',
                 builder: (context, state) =>
-                    const AttendanceCriteriaScreen(isEditMode: false),
+                    accountPage(AccountPage.setupCriteria),
                 routes: [
                   GoRoute(
                     path: 'subjects',
                     builder: (context, state) =>
-                        const AddSubjectsScreen(isEditMode: false),
+                        accountPage(AccountPage.setupSubjects),
                     routes: [
                       GoRoute(
                         path: 'timetable',
                         builder: (context, state) =>
-                            const TimetableSetupScreen(isEditMode: false),
+                            accountPage(AccountPage.setupTimetable),
                       ),
                     ],
                   ),

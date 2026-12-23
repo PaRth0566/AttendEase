@@ -468,7 +468,8 @@ void main() {
       expect(due.toUtc().minute, 33);
       final nightly = await ScheduledFetchService.load();
       expect(nightly.enabled, isTrue);
-      expect(nightly.time.hour >= 19 || nightly.time.hour < 6, isTrue);
+      // Drawn at random from the evening hours; see randomTime.
+      expect(nightly.time.hour, inInclusiveRange(18, 21));
       await ScheduledFetchService.ensureScheduled();
       expect(alarms.last, due.millisecondsSinceEpoch);
       await portal.run(() => ScheduledFetchService.runScheduled(at: due));

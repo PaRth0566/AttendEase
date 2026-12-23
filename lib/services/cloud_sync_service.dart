@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -15,13 +17,38 @@ import 'scheduled_fetch_service.dart';
 import 'web_report_store.dart';
 import '../utils/db_utils.dart';
 
-/// Thrown inside the backup transaction to abort it when the cloud copy is
-/// newer than the snapshot this device just took. A dedicated type keeps it
+/// Thrown inside the backup transaction to abort it when the cloud copy is not
+/// the one this device last synced with. A dedicated type keeps it
 /// distinguishable from a genuine failure — the previous code threw a generic
 /// `Exception('SKIP_BACKUP')` that the outer catch reported as an error.
 class _SkipBackup implements Exception {
   const _SkipBackup();
 }
+
+/// What an attempt to load the account's cloud backup found.
+enum RestoreOutcome {
+  restored,
+
+  /// The account has no backed-up subjects.
+  noData,
+
+  /// This device holds changes that were never backed up, so it was left alone.
+  keptLocal,
+
+  /// The backup could not be checked. This says nothing about whether one
+  /// exists, so it must never be treated like [noData].
+  failed,
+}
+
+enum SyncAction { backUp, restore, conflict }
+
+/// Everything a backup uploads from SQLite, read at one moment.
+typedef _LocalRows = ({
+  List<Map<String, Object?>> subjects,
+  List<Map<String, Object?>> timetable,
+  List<Map<String, Object?>> attendance,
+  List<Map<String, Object?>> reportDates,
+});
 
 class CloudSyncService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -68,8 +95,12 @@ class CloudSyncService {
     Future<bool> Function() action, {
     bool waitForCurrent = false,
   }) async {
+    if (_isSyncing && !waitForCurrent) return false;
+    return _exclusive(action);
+  }
+
+  static Future<T> _exclusive<T>(Future<T> Function() action) async {
     while (_activeSync != null) {
-      if (!waitForCurrent) return false;
       await _activeSync!.future;
     }
     final sync = _activeSync = Completer<void>();
@@ -79,6 +110,112 @@ class CloudSyncService {
       _activeSync = null;
       sync.complete();
     }
+  }
+
+  // The cloud copy this device last matched is identified by its
+  // `last_backed_up` time, kept in `last_sync_time`. Times of uploads whose
+  // result never came back are kept too, so this device recognises its own
+  // backup if the app was closed before it could note the success.
+  static const _lastSyncKey = 'last_sync_time';
+  static const _pendingUploadsKey = 'pending_sync_times';
+  static const _fingerprintKey = 'last_sync_fingerprint';
+  static const _networkTimeout = Duration(seconds: 20);
+
+  static List<DateTime> _knownCloudTimes(SharedPreferences prefs) => [
+    ?DateTime.tryParse(prefs.getString(_lastSyncKey) ?? ''),
+    for (final time in prefs.getStringList(_pendingUploadsKey) ?? const <String>[])
+      ?DateTime.tryParse(time),
+  ];
+
+  static bool _isKnown(DateTime cloudTime, List<DateTime> known) => known.any(
+    (time) => time.difference(cloudTime).inMilliseconds.abs() <= 1,
+  );
+
+  /// Chooses a direction from what changed since the last sync. Clocks are
+  /// never compared: a different cloud time means another device wrote it.
+  @visibleForTesting
+  static SyncAction decide({
+    required bool cloudHasData,
+    required DateTime? cloudTime,
+    required List<DateTime> known,
+    required bool dirty,
+  }) {
+    if (!cloudHasData) return SyncAction.backUp;
+    final unchanged = cloudTime == null
+        ? known.isNotEmpty
+        : _isKnown(cloudTime, known);
+    if (unchanged) return SyncAction.backUp;
+    return dirty ? SyncAction.conflict : SyncAction.restore;
+  }
+
+  static SyncAction _decideFor(
+    Map<String, dynamic> cloud,
+    List<DateTime> known, {
+    required bool dirty,
+  }) {
+    final time = cloud['last_backed_up'];
+    return decide(
+      cloudHasData: (cloud['subjects'] as List?)?.isNotEmpty ?? false,
+      cloudTime: time is Timestamp ? time.toDate() : null,
+      known: known,
+      dirty: dirty,
+    );
+  }
+
+  static Future<_LocalRows> _readRows(Database db) => db.transaction(
+    (txn) async => (
+      subjects: await txn.query('subjects', orderBy: 'id'),
+      timetable: await txn.query('timetable', orderBy: 'id'),
+      attendance: await txn.query('attendance_records', orderBy: 'id'),
+      reportDates: await txn.query('imported_report_dates', orderBy: 'id'),
+    ),
+  );
+
+  /// Identifies the student's data, leaving out what the app writes by itself:
+  /// the empty day-0 slots screens create on opening, and which semester is
+  /// on show.
+  static String _fingerprint(_LocalRows rows, SharedPreferences prefs) {
+    const ignored = {_lastSyncKey, 'semester', 'manual_semester', 'is_setup_complete'};
+    final keys = prefs.getKeys().where((key) =>
+        isPrefKeyAllowed(key) &&
+        !ignored.contains(key) &&
+        !key.startsWith(forecastTermEndPrefix)).toList()..sort();
+    return sha1.convert(utf8.encode(jsonEncode([
+      rows.subjects,
+      [
+        for (final row in rows.timetable)
+          if (row['day_of_week'] != 0) row,
+      ],
+      rows.attendance,
+      rows.reportDates,
+      [for (final key in keys) [key, prefs.get(key)]],
+    ]))).toString();
+  }
+
+  static bool _isDirty(_LocalRows rows, SharedPreferences prefs) =>
+      rows.subjects.isNotEmpty &&
+      prefs.getString(_fingerprintKey) != _fingerprint(rows, prefs);
+
+  /// Whether this device holds changes the cloud backup has never had.
+  @visibleForTesting
+  static Future<bool> hasUnsyncedChanges() async => _isDirty(
+    await _readRows(await DBHelper.instance.database),
+    await SharedPreferences.getInstance(),
+  );
+
+  @visibleForTesting
+  static Future<void> markSynced(DateTime cloudTime) async {
+    final prefs = await SharedPreferences.getInstance();
+    final rows = await _readRows(await DBHelper.instance.database);
+    await _recordSync(prefs, cloudTime, _fingerprint(rows, prefs));
+  }
+
+  static Future<void> _recordSync(
+    SharedPreferences prefs, DateTime cloudTime, String fingerprint,
+  ) async {
+    await prefs.setString(_fingerprintKey, fingerprint);
+    await prefs.setString(_lastSyncKey, cloudTime.toUtc().toIso8601String());
+    await prefs.remove(_pendingUploadsKey);
   }
 
   static const _forecastDatesField = 'forecast_term_end_dates';
@@ -171,12 +308,16 @@ class CloudSyncService {
   }
 
   // 1. BACKUP EVERYTHING (SQLite + SharedPreferences)
+  //
+  /// True when the cloud holds everything on this device. Never replaces a
+  /// backup another device wrote: that takes [syncBidirectional], or the
+  /// student's choice through [resolveConflict].
   Future<bool> backupDataToCloud({bool waitForCurrent = false}) =>
       _runSync(_backupDataToCloud, waitForCurrent: waitForCurrent);
 
-  Future<bool> _backupDataToCloud({User? expectedUser}) async {
+  Future<bool> _backupDataToCloud({bool overwrite = false}) async {
     try {
-      final user = expectedUser ?? _auth.currentUser;
+      final user = _auth.currentUser;
       if (user == null || user.isAnonymous) {
         debugPrint(
           '☁️ [Sync] Backup skipped: No user logged in or user is anonymous.',
@@ -203,10 +344,13 @@ class CloudSyncService {
       if (user.emailVerified && !await _pushForecastDates(user, prefs)) return false;
 
       // Grab SQLite Data
-      final subjects = await db.query('subjects');
+      final rows = await _readRows(db);
+      final fingerprint = _fingerprint(rows, prefs);
+      final known = _knownCloudTimes(prefs);
+      final subjects = rows.subjects;
       if (subjects.isEmpty && ScheduledFetchService.firstPending(prefs)) return false;
-      final timetable = await db.query('timetable');
-      final attendanceRecords = (await db.query('attendance_records'))
+      final timetable = rows.timetable;
+      final attendanceRecords = rows.attendance
           .map(Map<String, Object?>.of)
           .toList();
       // Older app versions restore attendance rows directly into SQLite.
@@ -218,7 +362,7 @@ class CloudSyncService {
           lectureTimes[row['id'].toString()] = time;
         }
       }
-      final importedReportDates = await db.query('imported_report_dates');
+      final importedReportDates = rows.reportDates;
 
       debugPrint(
         '☁️ [Sync] Backing up: ${subjects.length} subjects, ${attendanceRecords.length} records.',
@@ -253,6 +397,12 @@ class CloudSyncService {
         'app_version': appVersion, // Track version for migration safety
       };
 
+      final pending = prefs.getStringList(_pendingUploadsKey) ?? const [];
+      await prefs.setStringList(_pendingUploadsKey, [
+        ...pending.skip(pending.length > 9 ? pending.length - 9 : 0),
+        syncTime.toIso8601String(),
+      ]);
+
       // Upload to Firestore with optimistic-locking transaction
       final userDoc = _firestore.collection('users').doc(user.uid);
       var skippedAsStale = false;
@@ -262,15 +412,18 @@ class CloudSyncService {
           Map<String, dynamic>? existing;
           if (snapshot.exists) {
             existing = snapshot.data();
-            if (existing != null && existing['last_backed_up'] is Timestamp) {
-              final cloudTime = (existing['last_backed_up'] as Timestamp)
-                  .toDate();
-              if (cloudTime.isAfter(syncTime)) {
-                debugPrint(
-                  '☁️ [Sync] Cloud data is newer — skipping overwrite.',
-                );
-                throw const _SkipBackup();
-              }
+          }
+          if (!overwrite && existing != null) {
+            // An empty device has nothing worth replacing a backup with.
+            final action = _decideFor(existing, known, dirty: true);
+            final cloudHasData =
+                (existing['subjects'] as List?)?.isNotEmpty ?? false;
+            if (action != SyncAction.backUp ||
+                (subjects.isEmpty && cloudHasData)) {
+              debugPrint(
+                '☁️ [Sync] Cloud holds data this device has not seen — skipping overwrite.',
+              );
+              throw const _SkipBackup();
             }
           }
           txn.set(userDoc, {
@@ -280,23 +433,25 @@ class CloudSyncService {
           });
         });
       } on _SkipBackup {
-        // Not an error: another device wrote a newer backup while this one was
-        // preparing. Declining to overwrite it is the correct outcome, but it
-        // is also not a successful upload, so report false without logging a
-        // failure the user would see as a broken sync.
+        // Not an error: another device wrote a backup this one has not seen.
+        // Declining to overwrite it is the correct outcome.
         skippedAsStale = true;
       }
-      if (skippedAsStale ||
-          _auth.currentUser?.uid != user.uid ||
+      // Nothing was uploaded, which only matters if there was something to
+      // upload.
+      if (skippedAsStale) {
+        await prefs.setStringList(_pendingUploadsKey, pending);
+        return !_isDirty(rows, prefs);
+      }
+      if (_auth.currentUser?.uid != user.uid ||
           !await AuthService.matchesLocalAccount(user.uid)) {
         return false;
       }
 
       // Update local last sync time ONLY after successful upload
-      final nowStr = syncTime.toIso8601String();
-      await prefs.setString('last_sync_time', nowStr);
+      await _recordSync(prefs, syncTime, fingerprint);
 
-      debugPrint('☁️ [Sync] Backup Successful! Timestamp: $nowStr');
+      debugPrint('☁️ [Sync] Backup Successful! Timestamp: $syncTime');
       return true;
     } catch (e) {
       debugPrint("☁️ [Sync] Backup Error: $e");
@@ -304,30 +459,34 @@ class CloudSyncService {
     }
   }
 
-  // 2. RESTORE EVERYTHING (Returns true if returning user, false if new user)
-  Future<bool> restoreDataFromCloud() => _runSync(_restoreDataFromCloud);
+  // 2. RESTORE EVERYTHING
+  Future<RestoreOutcome> restoreDataFromCloud() =>
+      _exclusive(_restoreDataFromCloud);
 
-  Future<bool> _restoreDataFromCloud() async {
+  Future<RestoreOutcome> _restoreDataFromCloud({bool overwrite = false}) async {
     try {
       final user = _auth.currentUser;
       if (user == null || user.isAnonymous) {
-        return false;
+        return RestoreOutcome.noData;
       }
 
+      // From the server only: a cached copy could be out of date, or say
+      // there is no backup when there is one.
       final docSnapshot = await _firestore
           .collection('users')
           .doc(user.uid)
-          .get();
+          .get(const GetOptions(source: Source.server))
+          .timeout(_networkTimeout);
 
       if (_auth.currentUser?.uid != user.uid ||
           !await AuthService.matchesLocalAccount(user.uid)) {
-        return false;
+        return RestoreOutcome.failed;
       }
 
       // If no document exists, they are a brand new user
       if (!docSnapshot.exists || docSnapshot.data() == null) {
         debugPrint('☁️ [Sync] Restore skipped: No cloud document found.');
-        return false;
+        return RestoreOutcome.noData;
       }
 
       final data = docSnapshot.data()!;
@@ -336,9 +495,14 @@ class CloudSyncService {
         await restoreForecastDates(settings, Map<String, dynamic>.from(data['preferences'] as Map? ?? {}),
             Map<String, dynamic>.from(data[_forecastDatesField] as Map? ?? {}));
       }
-      if (!data.containsKey('subjects')) return false;
+      final List<dynamic> subjects = data['subjects'] ?? [];
+      if (subjects.isEmpty) return RestoreOutcome.noData;
       final db = await DBHelper.instance.database;
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = settings;
+      if (!overwrite && _isDirty(await _readRows(db), prefs)) {
+        debugPrint('☁️ [Sync] Restore skipped: this device has unsynced changes.');
+        return RestoreOutcome.keptLocal;
+      }
 
       // Save the user's current local semester BEFORE restore so we can
       // protect it from being overwritten by an older cloud value.
@@ -349,60 +513,11 @@ class CloudSyncService {
 
       debugPrint('☁️ [Sync] Starting Cloud Restoration...');
 
-      // Keys that must always be stored as double (even when Firestore returns int)
-      const doubleKeys = {
-        'overall_required_attendance',
-        'subject_required_attendance',
-      };
-
-      // Keys that we intentionally skip during bulk restore and handle separately
-      // 'semester' is protected so a stale cloud value doesn't overwrite the
-      // locally-selected semester.
-      const skipKeys = {'semester'};
-
-      // 1. Restore SharedPreferences (Name, Course, Dates)
-      final Map<String, dynamic> prefsData = data['preferences'] ?? {};
-      if (prefsData.isNotEmpty) {
-        for (var entry in prefsData.entries) {
-          final key = entry.key;
-          final value = entry.value;
-          if (value == null) continue;
-
-          // Skip protected keys — handled separately below
-          if (!isPrefKeyAllowed(key) ||
-              key.startsWith(forecastTermEndPrefix) ||
-              skipKeys.contains(key) ||
-              (kIsWeb && WebReportStore.browserPreferenceKeys.contains(key))) {
-            continue;
-          }
-
-          if (value is String) {
-            await prefs.setString(key, value);
-          } else if (value is bool) {
-            await prefs.setBool(key, value);
-          } else if (doubleKeys.contains(key)) {
-            // Always store known-double keys as double regardless of Firestore type
-            await prefs.setDouble(key, (value as num).toDouble());
-          } else if (value is int) {
-            await prefs.setInt(key, value);
-          } else if (value is double) {
-            await prefs.setDouble(key, value);
-          } else if (value is num) {
-            if (value == value.toInt()) {
-              await prefs.setInt(key, value.toInt());
-            } else {
-              await prefs.setDouble(key, value.toDouble());
-            }
-          }
-        }
-        debugPrint('☁️ [Sync] Restored ${prefsData.length} preferences.');
-      }
-
-      // 2 + 3. Wipe and restore SQLite data atomically.
+      // 1. Wipe and restore SQLite data atomically, before the preferences, so
+      // a failure here leaves the device exactly as it was.
       // The delete and re-inserts run in a single transaction so a failure
       // mid-restore rolls back completely, rather than leaving the user with
       // partially-restored or empty local data.
-      final List<dynamic> subjects = data['subjects'] ?? [];
       final List<dynamic> timetable = data['timetable'] ?? [];
       final List<dynamic> attendanceRecords = data['attendance_records'] ?? [];
       final lectureTimes = data['lecture_times'] as Map? ?? const {};
@@ -475,6 +590,57 @@ class CloudSyncService {
         }
       });
 
+      // Keys that must always be stored as double (even when Firestore returns int)
+      const doubleKeys = {
+        'overall_required_attendance',
+        'subject_required_attendance',
+      };
+
+      // Keys that we intentionally skip during bulk restore and handle separately
+      // 'semester' is protected so a stale cloud value doesn't overwrite the
+      // locally-selected semester.
+      // 'last_sync_time' in a backup is from the sync before it; the right one
+      // is recorded at the end.
+      const skipKeys = {'semester', _lastSyncKey};
+
+      // 2. Restore SharedPreferences (Name, Course, Dates)
+      final Map<String, dynamic> prefsData = data['preferences'] ?? {};
+      if (prefsData.isNotEmpty) {
+        for (var entry in prefsData.entries) {
+          final key = entry.key;
+          final value = entry.value;
+          if (value == null) continue;
+
+          // Skip protected keys — handled separately below
+          if (!isPrefKeyAllowed(key) ||
+              key.startsWith(forecastTermEndPrefix) ||
+              skipKeys.contains(key) ||
+              (kIsWeb && WebReportStore.browserPreferenceKeys.contains(key))) {
+            continue;
+          }
+
+          if (value is String) {
+            await prefs.setString(key, value);
+          } else if (value is bool) {
+            await prefs.setBool(key, value);
+          } else if (doubleKeys.contains(key)) {
+            // Always store known-double keys as double regardless of Firestore type
+            await prefs.setDouble(key, (value as num).toDouble());
+          } else if (value is int) {
+            await prefs.setInt(key, value);
+          } else if (value is double) {
+            await prefs.setDouble(key, value);
+          } else if (value is num) {
+            if (value == value.toInt()) {
+              await prefs.setInt(key, value.toInt());
+            } else {
+              await prefs.setDouble(key, value.toDouble());
+            }
+          }
+        }
+        debugPrint('☁️ [Sync] Restored ${prefsData.length} preferences.');
+      }
+
       // The preference is the source of truth for every subject. Older backups
       // may contain per-subject targets from before the preference was changed.
       final restoredSubjectTarget =
@@ -482,7 +648,13 @@ class CloudSyncService {
           AttendancePreferencesService.defaultSubject;
       await db.update('subjects', {'required_percent': restoredSubjectTarget});
 
-      // 4. Robust Semester Resolution
+      // A report imported here before may be newer than the restored rows. Forget
+      // it, so the next fetch imports it again instead of calling it unchanged.
+      for (final key in prefs.getKeys().toList()) {
+        if (key.startsWith('report_fingerprint_')) await prefs.remove(key);
+      }
+
+      // 3. Robust Semester Resolution
       // Priority order:
       //   1. Local semester the user had selected before restore (highest priority)
       //   2. Semester from the cloud backup (if local had none)
@@ -545,31 +717,30 @@ class CloudSyncService {
         }
       }
 
-      // Update local sync time after successful restore
-      if (data.containsKey('last_backed_up') &&
-          data['last_backed_up'] is Timestamp) {
-        final cloudTs = data['last_backed_up'] as Timestamp;
-        await prefs.setString(
-          'last_sync_time',
-          cloudTs.toDate().toIso8601String(),
-        );
-      } else {
-        await prefs.setString(
-          'last_sync_time',
-          DateTime.now().toUtc().toIso8601String(),
-        );
-      }
+      // Remember which cloud copy this device now matches.
+      final cloudTime = data['last_backed_up'];
+      await _recordSync(
+        prefs,
+        cloudTime is Timestamp ? cloudTime.toDate() : DateTime.now(),
+        _fingerprint(await _readRows(db), prefs),
+      );
       debugPrint('☁️ [Sync] Restoration Complete!');
 
-      return true;
+      return RestoreOutcome.restored;
     } catch (e) {
       debugPrint("☁️ [Sync] Restore Error: $e");
-      return false;
+      return RestoreOutcome.failed;
     }
   }
 
   // 3. BIDIRECTIONAL SYNC
-  Future<String> syncBidirectional() async {
+  //
+  /// Uploads this device's changes or loads another device's. When both sides
+  /// changed it touches neither and returns 'conflict'; see [resolveConflict].
+  ///
+  /// [pullOnly] loads another device's backup but never uploads, for use just
+  /// before writing new data here.
+  Future<String> syncBidirectional({bool pullOnly = false}) async {
     try {
       final user = _auth.currentUser;
       if (user == null) return 'no_user';
@@ -580,55 +751,59 @@ class CloudSyncService {
 
       if (_isSyncing) return 'syncing';
 
-      final List<ConnectivityResult> connectivityResult = await Connectivity()
-          .checkConnectivity();
-      if (connectivityResult.contains(ConnectivityResult.none)) {
-        return 'no_network';
-      }
-
-      final userDoc = _firestore.collection('users').doc(user.uid);
-      final docSnapshot = await userDoc.get();
-
-      if (!docSnapshot.exists || docSnapshot.data() == null) {
-        bool success = await backupDataToCloud();
-        return success ? 'backed_up' : 'error';
-      }
-
-      final data = docSnapshot.data()!;
-      final prefs = await SharedPreferences.getInstance();
-
-      // Compare timestamps
-      DateTime? cloudTime;
-      final cloudTimestamp = data['last_backed_up'];
-      if (cloudTimestamp is Timestamp) {
-        cloudTime = cloudTimestamp.toDate();
-      }
-
-      DateTime? localTime;
-      final localTimeStr = prefs.getString('last_sync_time');
-      if (localTimeStr != null && localTimeStr != 'Never') {
-        try {
-          localTime = DateTime.parse(localTimeStr);
-        } catch (_) {}
-      }
-
-      debugPrint('☁️ [Sync] Comparing: Cloud($cloudTime) vs Local($localTime)');
-
-      // If cloud is newer than local (by at least 1 second to avoid clock jitter), restore
-      if (cloudTime != null &&
-          (localTime == null ||
-              cloudTime.difference(localTime).inSeconds > 1)) {
-        debugPrint('☁️ [Sync] Cloud is newer. Restoring...');
-        bool success = await restoreDataFromCloud();
-        return success ? 'restored' : 'error';
-      } else {
-        debugPrint('☁️ [Sync] Local is newer or same. Backing up...');
-        bool success = await backupDataToCloud();
-        return success ? 'backed_up' : 'error';
-      }
+      return await _exclusive(() => _syncBidirectional(user, pullOnly));
     } catch (e) {
       debugPrint("☁️ [Sync] Bidirectional Sync Error: $e");
       return 'error';
     }
   }
+
+  Future<String> _syncBidirectional(User user, bool pullOnly) async {
+    final List<ConnectivityResult> connectivityResult = await Connectivity()
+        .checkConnectivity();
+    if (connectivityResult.contains(ConnectivityResult.none)) {
+      return 'no_network';
+    }
+    // Also reloads preferences, which the nightly fetch writes from another
+    // isolate.
+    if (!await AuthService.matchesLocalAccount(user.uid)) return 'error';
+
+    final snapshot = await _firestore
+        .collection('users')
+        .doc(user.uid)
+        .get(const GetOptions(source: Source.server))
+        .timeout(_networkTimeout);
+    final prefs = await SharedPreferences.getInstance();
+    final action = _decideFor(
+      snapshot.data() ?? const {},
+      _knownCloudTimes(prefs),
+      dirty: _isDirty(
+        await _readRows(await DBHelper.instance.database),
+        prefs,
+      ),
+    );
+    debugPrint('☁️ [Sync] Decision: ${action.name}');
+
+    switch (action) {
+      case SyncAction.conflict:
+        return 'conflict';
+      case SyncAction.restore:
+        return await _restoreDataFromCloud() == RestoreOutcome.restored
+            ? 'restored'
+            : 'error';
+      case SyncAction.backUp:
+        if (pullOnly) return 'up_to_date';
+        return await _backupDataToCloud() ? 'backed_up' : 'error';
+    }
+  }
+
+  /// Settles a 'conflict' the way the student chose. The other copy is replaced.
+  Future<String> resolveConflict({required bool useCloud}) => _exclusive(
+    () async => useCloud
+        ? (await _restoreDataFromCloud(overwrite: true) ==
+                  RestoreOutcome.restored
+              ? 'restored'
+              : 'error')
+        : (await _backupDataToCloud(overwrite: true) ? 'backed_up' : 'error'),
+  );
 }

@@ -120,6 +120,47 @@ DayMarkPlan planDayMark(
 }
 
 class AttendanceDao {
+  // Repeat lectures on one day are stored as `yyyy-MM-dd_2`, so compare only
+  // the day. `pad_` rows carry a report's totals and belong to no day.
+  static const _outsideDates = '''
+    FROM attendance_records WHERE id IN (
+      SELECT a.id FROM attendance_records a
+      INNER JOIN timetable t ON a.timetable_entry_id = t.id
+      INNER JOIN subjects s ON t.subject_id = s.id
+      WHERE s.semester = ? AND substr(a.date, 1, 4) != 'pad_'
+        AND (substr(a.date, 1, 10) < ? OR substr(a.date, 1, 10) > ?)
+    )''';
+
+  /// How many of [semester]'s records fall outside [start]..[end] (yyyy-MM-dd).
+  Future<int> countOutsideDates(int semester, String start, String end) async {
+    final db = await DBHelper.instance.database;
+    final rows = await db.rawQuery('SELECT COUNT(*) AS n $_outsideDates', [
+      semester,
+      start,
+      end,
+    ]);
+    return rows.first['n'] as int;
+  }
+
+  Future<void> deleteOutsideDates(int semester, String start, String end) async {
+    final db = await DBHelper.instance.database;
+    await db.rawDelete('DELETE $_outsideDates', [semester, start, end]);
+  }
+
+  /// How many records deleting these subjects would take with them.
+  Future<int> countForSubjects(List<int> subjectIds) async {
+    if (subjectIds.isEmpty) return 0;
+    final db = await DBHelper.instance.database;
+    final marks = List.filled(subjectIds.length, '?').join(',');
+    final rows = await db.rawQuery(
+      '''SELECT COUNT(*) AS n FROM attendance_records a
+         INNER JOIN timetable t ON a.timetable_entry_id = t.id
+         WHERE t.subject_id IN ($marks)''',
+      subjectIds,
+    );
+    return rows.first['n'] as int;
+  }
+
   AttendanceDao({void Function()? onChanged})
     : _onChanged = onChanged ?? AppRefreshBus.instance.refreshAll;
 
