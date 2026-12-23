@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:attend_ease/screens/setup/basic_info_screen.dart';
+import 'package:attend_ease/theme/app_theme.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,6 +14,7 @@ void main() {
 
   Widget createWidget({Map<String, dynamic>? prefilledData, bool isEditMode = false}) {
     return MaterialApp(
+      theme: AppTheme.lightTheme,
       home: BasicInfoScreen(
         isEditMode: isEditMode,
         prefilledData: prefilledData,

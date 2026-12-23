@@ -12,11 +12,13 @@ import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../router/app_router.dart';
 import '../../router/web_routes.dart';
+import '../../services/attendance_preferences_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/review_service.dart';
+import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -28,7 +30,9 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/smooth_theme_switch.dart';
+import '../../widgets/sync_conflict_dialog.dart';
 import '../../widgets/terms_notice.dart';
+import '../dashboard/attendance_forecast_screen.dart';
 import '../root/tab_page_state.dart';
 import '../web/web_account_navigation.dart';
 
@@ -62,6 +66,11 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
   /// Target %, for the hero card's status pill and the bar's target tick. Same
   /// pref the dashboard reads, so the two screens cannot disagree.
   double _requiredTarget = 75.0;
+  double _subjectTarget = AttendancePreferencesService.defaultSubject;
+  int _subjectCount = 0;
+
+  /// When the nightly SAP fetch runs, or null while it is off.
+  String? _nightlyAt;
 
   bool _loading = true;
   String _appVersion = '';
@@ -109,7 +118,14 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     term =
         prefs.getString('term') ??
         (semester == 12 || semester == 2 ? 'SYJC' : 'FYJC');
-    _requiredTarget = prefs.getDouble('overall_required_attendance') ?? 75.0;
+    // Junior College is always held to 75% overall, as on the dashboard.
+    _requiredTarget = collegeType == 'junior'
+        ? 75.0
+        : prefs.getDouble(AttendancePreferencesService.overallKey) ??
+              AttendancePreferencesService.defaultOverall;
+    _subjectTarget =
+        prefs.getDouble(AttendancePreferencesService.subjectKey) ??
+        AttendancePreferencesService.defaultSubject;
 
     final subjectsForSem = await _subjectDao.getSubjectsBySemester(semester);
     final stats = await _attendanceDao.getAttendanceStats(semester);
@@ -125,7 +141,14 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       }
     }
 
+    final nightly = kIsWeb ? null : await ScheduledFetchService.load();
+    if (!mounted) return;
+
     setState(() {
+      _subjectCount = subjectsForSem.length;
+      _nightlyAt = nightly?.enabled ?? false
+          ? nightly!.time.format(context)
+          : null;
       name = prefs.getString('full_name') ?? 'AttendEase User';
       course = prefs.getString('course') ?? '';
       year = prefs.getString('year') ?? '';
@@ -249,7 +272,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     // Which semester SAP calls current, so the list can say so: the semester
     // numbering follows the portal, which isn't always what students expect.
-    final int? portalCurrent = await const AutoRefreshService().currentSemester();
+    final int? portalCurrent = await const AutoRefreshService()
+        .currentSemester();
     if (!mounted) return;
 
     final int? picked = await showAppModalSheet<int>(
@@ -324,7 +348,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
   /// Pull-to-refresh: bidirectional cloud sync then reload
   Future<void> _syncAndReload() async {
     Haptics.impact();
-    await CloudSyncService().syncBidirectional();
+    await syncAndResolve(context);
+    if (!mounted) return;
     await _loadProfileData();
   }
 
@@ -472,9 +497,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
       bool backedUp = false;
       try {
-        backedUp = await CloudSyncService().backupDataToCloud(waitForCurrent: true).timeout(
-          const Duration(seconds: 20),
-        );
+        backedUp = await CloudSyncService()
+            .backupDataToCloud(waitForCurrent: true)
+            .timeout(const Duration(seconds: 20));
       } catch (e) {
         debugPrint('Logout backup failed: $e');
       } finally {
@@ -504,7 +529,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     Object? logoutError;
     try {
-      final signOut = AuthService().signOut(allowUnsyncedForecast: allowUnsyncedForecast);
+      final signOut = AuthService().signOut(
+        allowUnsyncedForecast: allowUnsyncedForecast,
+      );
       await (kIsWeb ? signOut : signOut.timeout(const Duration(seconds: 20)));
     } catch (e) {
       logoutError = e;
@@ -537,25 +564,19 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
-    // Allows us to grab the current theme colors dynamically
     final theme = Theme.of(context);
-    const reportsTitle = 'Reports & Analytics';
-    const autoRefreshTitle = 'Auto-Refresh from SAP';
-    final reportsTile = _profileTile(
-      icon: Icons.bar_chart_rounded,
-      title: reportsTitle,
-      onTap: () => context.go('/app/profile/report'),
-    );
+    final isJunior = collegeType == 'junior';
+    final gutter = AppBreakpoints.isMobile(context) ? 16.0 : 32.0;
 
     return Scaffold(
-      // ✅ Removed hardcoded Colors.white
       appBar: AppBar(
         title: const Text('Profile'),
         actions: const [if (kIsWeb) WebsiteButton()],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : Center(
+          : Align(
+              alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 600),
                 child: RefreshIndicator(
@@ -563,195 +584,238 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
-                      AppBreakpoints.isMobile(context) ? 16 : 32,
+                      gutter,
                       AppDimens.headerContentGap,
-                      AppBreakpoints.isMobile(context) ? 16 : 32,
+                      gutter,
                       // Clears the floating glass nav bar (Scaffold reports its
                       // height as bottom padding under extendBody).
                       16 + MediaQuery.paddingOf(context).bottom,
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AppDimens.space24,
                       children: [
-                        // Hero card: identity + attendance breakdown, and the only
-                        // semester switcher (§5). Its own bottom margin replaces the
-                        // old SizedBox(32) + Active Semester row.
                         _heroCard(),
-
-                        _themeToggleTile(),
-
-                        // Browsers mostly cannot vibrate, so only the app asks.
-                        if (!kIsWeb) _hapticsToggleTile(),
-
-                        _profileTile(
-                          icon: Icons.person_rounded,
-                          title: 'Edit Profile & Dates',
-                          onTap: () => context.go('/app/profile/basic'),
-                        ),
-
-                        _profileTile(
-                          icon: Icons.book_rounded,
-                          title: collegeType == 'junior'
-                              ? 'Edit Subjects ($term)'
-                              : 'Edit Subjects (Sem $semester)',
-                          onTap: () => context.go('/app/profile/subjects'),
-                        ),
-
-                        _profileTile(
-                          icon: Icons.schedule_rounded,
-                          title: collegeType == 'junior'
-                              ? 'Edit Timetable ($term)'
-                              : 'Edit Timetable (Sem $semester)',
-                          onTap: () => context.go('/app/profile/timetable'),
-                        ),
-
-                        _profileTile(
-                          icon: Icons.rule_rounded,
-                          title: 'Attendance Preferences',
-                          onTap: () => context.go('/app/profile/criteria'),
-                        ),
-
-                        if (!kIsWeb) reportsTile,
-
-                        // SAP auto-refresh runs on-device. The browser tour
-                        // still highlights reports in this slot.
-                        AppTour.step(
-                          context,
-                          key: AppTour.profAttendance,
-                          targetRadius: AppDimens.radiusMd,
-                          targetInsets: _tileGap,
-                          title: kIsWeb ? reportsTitle : autoRefreshTitle,
-                          description: kIsWeb
-                              ? 'Generate an attendance report for any date range '
-                                    'and see per-subject breakdowns.'
-                              : 'Connect your SVKM account to refresh attendance '
-                                    'automatically. Turn on Nightly fetch to set '
-                                    'a time for updates.',
-                          autoScroll: true,
-                          child: kIsWeb
-                              ? reportsTile
-                              : _profileTile(
+                        _ProfileSection(
+                          title: 'Get your attendance',
+                          children: [
+                            if (!kIsWeb)
+                              AppTour.step(
+                                context,
+                                key: AppTour.profAttendance,
+                                targetRadius: AppDimens.radiusMd,
+                                title: 'Auto-Refresh from SAP',
+                                description:
+                                    'Connect your SVKM account to refresh '
+                                    'attendance automatically. Turn on Nightly '
+                                    'fetch to set a time for updates.',
+                                autoScroll: true,
+                                child: _ProfileRow(
                                   icon: Icons.update_rounded,
-                                  title: autoRefreshTitle,
+                                  title: 'Auto-Refresh from SAP',
+                                  subtitle: _nightlyAt == null
+                                      ? 'Get your attendance fetched for you'
+                                      : 'Every night at $_nightlyAt',
                                   onTap: () =>
                                       context.go('/app/profile/auto-refresh'),
                                 ),
-                        ),
-
-                        AppTour.step(
-                          context,
-                          key: AppTour.profSync,
-                          targetRadius: AppDimens.radiusMd,
-                          targetInsets: _tileGap,
-                          title: 'Sync a new report',
-                          description:
-                              'Import a fresh attendance PDF to update all your '
-                              'subjects at once.',
-                          autoScroll: true,
-                          child: _profileTile(
-                            icon: Icons.cloud_sync_rounded,
-                            title: 'Sync New Attendance Report',
-                            onTap: () => context.go('/app/profile/refresh-pdf'),
-                          ),
-                        ),
-
-                        // Carries its own 12px bottom margin, matching the tiles'
-                        // rhythm — no extra spacers, which made its gap wider before.
-                        BackupSyncCard(onSyncComplete: _loadProfileData),
-
-                        AppTour.step(
-                          context,
-                          key: AppTour.profAccount,
-                          targetRadius: AppDimens.radiusMd,
-                          targetInsets: _tileGap,
-                          title: 'Account Settings',
-                          description:
-                              'Link a Google account, change your password, and '
-                              'manage other account details here.',
-                          autoScroll: true,
-                          child: _profileTile(
-                            icon: Icons.manage_accounts_rounded,
-                            title: 'Account Settings',
-                            onTap: () => context.go('/app/profile/account'),
-                          ),
-                        ),
-
-                        _profileTile(
-                          icon: Icons.help_center_outlined,
-                          title: 'Questions / FAQ',
-                          onTap: () => context.go('/app/profile/faq'),
-                        ),
-
-                        _profileTile(
-                          icon: Icons.bug_report_rounded,
-                          title: 'Report a Bug',
-                          onTap: () => context.go('/app/profile/bug-report'),
-                        ),
-
-                        AppTour.step(
-                          context,
-                          key: AppTour.profTour,
-                          targetRadius: AppDimens.radiusMd,
-                          targetInsets: _tileGap,
-                          above: true,
-                          title: 'Replay this tour anytime',
-                          description:
-                              'Tap here whenever you want to walk through the '
-                              'app again.',
-                          autoScroll: true,
-                          child: _profileTile(
-                            icon: Icons.help_outline_rounded,
-                            title: 'Take a Quick Tour',
-                            onTap: () => AppTour.instance.requestStart(),
-                          ),
-                        ),
-
-                        // No manual "Check for Updates" tile: Google Play
-                        // auto-updates in the background, and the app already
-                        // runs a silent flexible-update check on launch (see
-                        // PlayUpdateService in main.dart). A manual button on
-                        // top of both was redundant.
-                        _profileTile(
-                          icon: Icons.star_rounded,
-                          title: 'Rate AttendEase',
-                          onTap: _rateApp,
-                        ),
-
-                        _profileTile(
-                          icon: Icons.logout_rounded,
-                          title: 'Log Out',
-                          isRedAlert: true,
-                          onTap: _handleLogout,
-                        ),
-
-                        // By using the app you accept the Terms; the words open
-                        // the web Terms page in the browser.
-                        const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: AppDimens.space16,
-                          ),
-                          child: TermsNotice(),
-                        ),
-
-                        // Centred under the cards. The Log Out tile already carries
-                        // 12px below it, so only a small extra gap here, and a modest
-                        // tail before the nav-bar clearance padding.
-                        if (_appVersion.isNotEmpty) ...[
-                          const SizedBox(height: AppDimens.space4),
-                          Center(
-                            child: Text(
-                              'Version $_appVersion',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: theme.textTheme.bodyMedium?.color
-                                    ?.withAlpha(150),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
+                              ),
+                            AppTour.step(
+                              context,
+                              key: AppTour.profSync,
+                              targetRadius: AppDimens.radiusMd,
+                              title: 'Import a report',
+                              description:
+                                  'Import a fresh attendance PDF to update all '
+                                  'your subjects at once.',
+                              autoScroll: true,
+                              child: _ProfileRow(
+                                icon: Icons.upload_file_rounded,
+                                title: 'Import a report',
+                                subtitle: 'Add the PDF you saved from SAP',
+                                onTap: () =>
+                                    context.go('/app/profile/refresh-pdf'),
                               ),
                             ),
-                          ),
-                        ],
-                        const SizedBox(height: AppDimens.space8),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: 'Plan and review',
+                          children: [
+                            if (!kIsWeb)
+                              _ProfileRow(
+                                icon: Icons.show_chart_rounded,
+                                title: attendanceForecastLabel,
+                                subtitle:
+                                    'How many lectures you can still miss',
+                                onTap: () => context.push(
+                                  AttendanceForecastScreen.location,
+                                ),
+                              ),
+                            // The browser tour highlights reports in the slot
+                            // the app uses for SAP.
+                            if (kIsWeb)
+                              AppTour.step(
+                                context,
+                                key: AppTour.profAttendance,
+                                targetRadius: AppDimens.radiusMd,
+                                title: 'Reports',
+                                description:
+                                    'Generate an attendance report for any date '
+                                    'range and see per-subject breakdowns.',
+                                autoScroll: true,
+                                child: _reportsRow(),
+                              )
+                            else
+                              _reportsRow(),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: isJunior
+                              ? 'Your $term setup'
+                              : 'Your semester',
+                          children: [
+                            // Junior College always uses 75% overall.
+                            if (!isJunior)
+                              _ProfileRow(
+                                icon: Icons.flag_rounded,
+                                title: 'Attendance targets',
+                                subtitle:
+                                    '${_requiredTarget.toStringAsFixed(0)}% overall, '
+                                    '${_subjectTarget.toStringAsFixed(0)}% in each subject',
+                                onTap: () =>
+                                    context.go('/app/profile/criteria'),
+                              ),
+                            _ProfileRow(
+                              icon: Icons.menu_book_rounded,
+                              title: 'Subjects',
+                              subtitle: switch (_subjectCount) {
+                                0 => 'Add the subjects you study',
+                                1 => '1 subject. Add, rename or remove',
+                                final count =>
+                                  '$count subjects. Add, rename or remove',
+                              },
+                              onTap: () => context.go('/app/profile/subjects'),
+                            ),
+                            _ProfileRow(
+                              icon: Icons.calendar_view_week_rounded,
+                              title: 'Weekly timetable',
+                              subtitle: 'Which lectures you have each day',
+                              onTap: () => context.go('/app/profile/timetable'),
+                            ),
+                            _ProfileRow(
+                              icon: Icons.badge_outlined,
+                              title: 'Your details and dates',
+                              subtitle: isJunior
+                                  ? 'Name, course and term dates'
+                                  : 'Name, course and semester dates',
+                              onTap: () => context.go('/app/profile/basic'),
+                            ),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: 'Account and backup',
+                          children: [
+                            BackupSyncCard(onSyncComplete: _loadProfileData),
+                            AppTour.step(
+                              context,
+                              key: AppTour.profAccount,
+                              targetRadius: AppDimens.radiusMd,
+                              title: 'Account Settings',
+                              description:
+                                  'Link a Google account, change your password, '
+                                  'and manage other account details here.',
+                              autoScroll: true,
+                              child: _ProfileRow(
+                                icon: Icons.manage_accounts_rounded,
+                                title: 'Account Settings',
+                                subtitle: 'Sign-in, password, delete account',
+                                onTap: () => context.go('/app/profile/account'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: 'App settings',
+                          children: [
+                            _themeToggleTile(),
+                            // Browsers mostly cannot vibrate, so only the app
+                            // asks.
+                            if (!kIsWeb) _hapticsToggleTile(),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: 'Help',
+                          children: [
+                            AppTour.step(
+                              context,
+                              key: AppTour.profTour,
+                              targetRadius: AppDimens.radiusMd,
+                              above: true,
+                              title: 'Replay this tour anytime',
+                              description:
+                                  'Tap here whenever you want to walk through '
+                                  'the app again.',
+                              autoScroll: true,
+                              child: _ProfileRow(
+                                icon: Icons.explore_outlined,
+                                title: 'Take a quick tour',
+                                subtitle: 'See what each part of the app does',
+                                opensPage: false,
+                                onTap: () => AppTour.instance.requestStart(),
+                              ),
+                            ),
+                            _ProfileRow(
+                              icon: Icons.help_outline_rounded,
+                              title: 'Questions and answers',
+                              onTap: () => context.go('/app/profile/faq'),
+                            ),
+                            _ProfileRow(
+                              icon: Icons.bug_report_outlined,
+                              title: 'Report a Bug',
+                              onTap: () =>
+                                  context.go('/app/profile/bug-report'),
+                            ),
+                            // No "Check for updates" row: Google Play updates in
+                            // the background and the app checks on launch (see
+                            // PlayUpdateService in main.dart).
+                            _ProfileRow(
+                              icon: Icons.star_outline_rounded,
+                              title: 'Rate AttendEase',
+                              opensPage: false,
+                              onTap: _rateApp,
+                            ),
+                          ],
+                        ),
+                        _ProfileSection(
+                          children: [
+                            _ProfileRow(
+                              icon: Icons.logout_rounded,
+                              title: 'Log out',
+                              opensPage: false,
+                              danger: true,
+                              onTap: _handleLogout,
+                            ),
+                          ],
+                        ),
+                        Column(
+                          spacing: AppDimens.space8,
+                          children: [
+                            // By using the app you accept the Terms; the words
+                            // open the web Terms page in the browser.
+                            const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: AppDimens.space16,
+                              ),
+                              child: TermsNotice(),
+                            ),
+                            if (_appVersion.isNotEmpty)
+                              Text(
+                                'Version $_appVersion',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -761,27 +825,30 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
-  /// The Profile hero card (§5): identity + semester switcher on top, the
-  /// attendance breakdown below, split by a full-width divider.
+  Widget _reportsRow() => _ProfileRow(
+    icon: Icons.bar_chart_rounded,
+    title: 'Reports',
+    subtitle: 'Your attendance for any dates, as a PDF',
+    onTap: () => context.go('/app/profile/report'),
+  );
+
+  /// Who you are and which semester is on show, then how it is going.
   Widget _heroCard() {
     final theme = Theme.of(context);
     final c = context.appColors;
-    final bool isAbove = overallAttendance >= _requiredTarget;
+    final bool isAbove = overallAttendance >= _requiredTarget - 1e-9;
     final Color statusColor = isAbove ? c.success : c.danger;
-    final String statusLabel = isAbove ? 'Above Target' : 'Below Target';
     final Color secondary =
         theme.textTheme.bodyMedium?.color ?? theme.colorScheme.onSurface;
-
-    Widget vRule() => Container(
-      width: 1,
-      height: 36,
-      margin: const EdgeInsets.symmetric(horizontal: AppDimens.space8),
-      color: theme.dividerColor,
+    final detail = theme.textTheme.bodySmall?.copyWith(
+      color: secondary,
+      fontSize: 13,
+      height: 1.35,
     );
+    // No room for the name and the semester side by side.
+    final narrow = MediaQuery.sizeOf(context).width < 360;
 
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: AppDimens.space24),
       decoration: BoxDecoration(
         color: theme.cardColor,
         borderRadius: BorderRadius.circular(AppDimens.radiusXl),
@@ -789,17 +856,17 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       ),
       child: Column(
         children: [
-          // ── Upper row: identity + semester chip ──────────────
+          // ── Identity and semester ────────────────────────────
           Padding(
             padding: const EdgeInsets.all(AppDimens.space16),
             child: Row(
-              // Top-aligned: the name and course now wrap, and centring pushed
-              // the avatar and the semester chip to the middle of a tall block.
+              // Top-aligned: a long name or course wraps, and centring would
+              // push the avatar and chip to the middle of a tall block.
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 48,
+                  height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: secondary.withAlpha(28),
@@ -808,8 +875,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                   ),
                   child: Text(
                     _initials,
-                    style: TextStyle(
-                      fontSize: 20,
+                    style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: secondary,
                     ),
@@ -819,229 +885,132 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                    spacing: AppDimens.space4,
                     children: [
-                      // Two lines: a full name is the one thing this card must
-                      // show, and one line clipped most of them to "VIVEK VY…"
-                      // at a larger system font.
-                      Text(
-                        name.toUpperCase(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.2,
-                          height: 1.2,
-                        ),
+                      Row(
+                        spacing: AppDimens.space8,
+                        children: [
+                          // Three lines: a full name is the one thing this
+                          // card must never cut off.
+                          Expanded(
+                            child: Text(
+                              name,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                          if (!narrow) _semesterChip(theme),
+                        ],
                       ),
-                      if (course.isNotEmpty) ...[
-                        const SizedBox(height: 2),
+                      if (course.isNotEmpty)
                         Text(
                           course,
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: secondary,
-                            height: 1.25,
-                          ),
+                          style: detail,
                         ),
-                      ],
-                      if (_yearLabel.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                      if (_yearLabel.isNotEmpty)
                         Row(
-                          mainAxisSize: MainAxisSize.min,
+                          spacing: AppDimens.space6,
                           children: [
                             Icon(
                               Icons.calendar_today_rounded,
-                              size: 14,
+                              size: 13,
                               color: secondary,
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                _yearLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: secondary,
-                                ),
-                              ),
-                            ),
+                            Flexible(child: Text(_yearLabel, style: detail)),
                           ],
                         ),
-                      ],
+                      if (narrow)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppDimens.space4),
+                          child: _semesterChip(theme),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(width: AppDimens.space12),
-                _semesterChip(theme),
               ],
             ),
           ),
 
           Divider(height: 1, thickness: 1, color: theme.dividerColor),
 
-          // ── Lower row: attendance breakdown, three columns ───
-          // No IntrinsicHeight: _targetBar uses a LayoutBuilder, which cannot
-          // answer intrinsic-dimension queries. The vertical rules carry their
-          // own fixed height instead.
+          // ── Attendance | target ──────────────────────────────
+          // Two halves around a fixed-height rule: _targetBar measures its
+          // width, so this can't use IntrinsicHeight.
           Padding(
             padding: const EdgeInsets.all(AppDimens.space16),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // col 1 — icon tile. Fixed width so its caption cannot widen
-                // the column past the icon and push the fixed-layout row into a
-                // horizontal overflow on devices at a larger text scale; the
-                // caption wraps/scales within this footprint instead.
-                SizedBox(
-                  width: 56,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withAlpha(28),
-                          borderRadius: BorderRadius.circular(
-                            AppDimens.radiusMd,
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.percent_rounded,
-                          color: theme.colorScheme.primary,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      // Scaled down rather than wrapped: "Attendance" on its own
-                      // is wider than this 56px column once the device's text
-                      // scale is up, and left to wrap it broke into a third line
-                      // ("Attendanc" / "e"). FittedBox hands the text unbounded
-                      // width so the explicit newline is the only break, then
-                      // shrinks the pair to fit — the same treatment the figure
-                      // in the next column already gets.
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'Overall\nAttendance',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          softWrap: false,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: secondary,
-                            height: 1.2,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                vRule(),
-                // col 2 — figure + status pill
                 Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Overall Attendance',
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: secondary,
-                        ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Overall Attendance', style: detail),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppDimens.space4),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           '${overallAttendance.toStringAsFixed(1)}%',
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
+                          style: theme.textTheme.displaySmall?.copyWith(
                             color: statusColor,
+                            height: 1.15,
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withAlpha(30),
-                          borderRadius: BorderRadius.circular(
-                            AppDimens.radiusPill,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isAbove
-                                  ? Icons.trending_up_rounded
-                                  : Icons.trending_down_rounded,
-                              size: 14,
-                              color: statusColor,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                statusLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: statusColor,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-                vRule(),
-                // col 3 — status + target bar
+                Container(
+                  width: 1,
+                  height: 52,
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.space16,
+                  ),
+                  color: theme.dividerColor,
+                ),
                 Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(
+                        'Target: ${_requiredTarget.toStringAsFixed(0)}%',
+                        style: detail,
+                      ),
+                      const SizedBox(height: AppDimens.space4),
                       Row(
+                        spacing: AppDimens.space4,
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              shape: BoxShape.circle,
-                            ),
+                          Icon(
+                            isAbove
+                                ? Icons.trending_up_rounded
+                                : Icons.trending_down_rounded,
+                            size: 16,
+                            color: statusColor,
                           ),
-                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              statusLabel,
+                              isAbove ? 'Above Target' : 'Below Target',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
+                              style: detail?.copyWith(
+                                color: statusColor,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Target: ${_requiredTarget.toStringAsFixed(1)}%',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: secondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AppDimens.space6),
                       _targetBar(theme, statusColor),
                     ],
                   ),
@@ -1100,63 +1069,44 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
-  /// Horizontal progress bar with a vertical tick at the target, labelled below.
+  /// Horizontal progress bar with a vertical tick at the target.
   Widget _targetBar(ThemeData theme, Color statusColor) {
     final double value = (overallAttendance / 100).clamp(0.0, 1.0);
     final double target = (_requiredTarget / 100).clamp(0.0, 1.0);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double w = constraints.maxWidth;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 8,
-              width: w,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      color: theme.dividerColor,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  FractionallySizedBox(
-                    widthFactor: value,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: (w * target).clamp(0.0, w - 2),
-                    top: -2,
-                    bottom: -2,
-                    child: Container(
-                      width: 2,
-                      color: theme.textTheme.bodyLarge?.color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment((target * 2 - 1).clamp(-1.0, 1.0), 0),
-              child: Text(
-                '${_requiredTarget.toStringAsFixed(0)}%',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.textTheme.bodyMedium?.color,
+    return ExcludeSemantics(
+      child: SizedBox(
+        height: 12,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final double w = constraints.maxWidth;
+            Widget bar(double width, Color color) => Positioned(
+              left: 0,
+              top: 2,
+              bottom: 2,
+              width: width,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
-            ),
-          ],
-        );
-      },
+            );
+            return Stack(
+              children: [
+                bar(w, theme.dividerColor),
+                bar(w * value, statusColor),
+                Positioned(
+                  left: (w * target).clamp(0.0, w - 2),
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  child: ColoredBox(color: theme.colorScheme.onSurface),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -1164,149 +1114,232 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      color: theme.cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: theme.dividerColor),
-      ),
-      child: ListTile(
-        leading: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 350),
-          switchInCurve: Curves.easeInOutCubic,
-          switchOutCurve: Curves.easeInOutCubic,
-          transitionBuilder: (child, animation) => RotationTransition(
-            turns: Tween<double>(begin: 0.5, end: 1.0).animate(animation),
-            child: FadeTransition(opacity: animation, child: child),
-          ),
-          child: Icon(
-            isDark ? Icons.dark_mode_rounded : Icons.wb_sunny_rounded,
-            key: ValueKey(isDark),
-            color: theme.colorScheme.primary,
-          ),
-        ),
-        title: const Text(
-          'Dark Mode',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        trailing: SmoothThemeSwitch(
-          value: isDark,
-          onChanged: (bool value) {
-            themeProvider.setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
-            SystemChrome.setSystemUIOverlayStyle(
-              value
-                  ? SystemUiOverlayStyle.light.copyWith(
-                      statusBarColor: Colors.transparent,
-                      systemNavigationBarColor: Colors.black,
-                    )
-                  : SystemUiOverlayStyle.dark.copyWith(
-                      statusBarColor: Colors.transparent,
-                      systemNavigationBarColor: Colors.white,
-                    ),
-            );
-            setState(() {});
-          },
-        ),
+    return _ProfileRow(
+      icon: isDark ? Icons.dark_mode_rounded : Icons.wb_sunny_rounded,
+      title: 'Dark mode',
+      trailing: SmoothThemeSwitch(
+        value: isDark,
+        onChanged: (bool value) {
+          themeProvider.setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
+          SystemChrome.setSystemUIOverlayStyle(
+            value
+                ? SystemUiOverlayStyle.light.copyWith(
+                    statusBarColor: Colors.transparent,
+                    systemNavigationBarColor: Colors.black,
+                  )
+                : SystemUiOverlayStyle.dark.copyWith(
+                    statusBarColor: Colors.transparent,
+                    systemNavigationBarColor: Colors.white,
+                  ),
+          );
+          setState(() {});
+        },
       ),
     );
   }
 
   /// Turns every vibration in the app on or off. See [Haptics].
   Widget _hapticsToggleTile() {
-    final theme = Theme.of(context);
     final on = Haptics.enabled;
-
-    return Card(
-      elevation: 0,
-      margin: _tileGap,
-      color: theme.cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: theme.dividerColor),
-      ),
-      child: MergeSemantics(
-        child: ListTile(
-          leading: Icon(
-            on ? Icons.vibration_rounded : Icons.mobile_off_rounded,
-            color: theme.colorScheme.primary,
-          ),
-          title: const Text(
-            'Haptic Feedback',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          trailing: SmoothThemeSwitch(
-            value: on,
-            crossfadeTheme: false,
-            onChanged: (value) {
-              unawaited(Haptics.setEnabled(value));
-              setState(() {});
-            },
-          ),
-        ),
+    final row = _ProfileRow(
+      icon: on ? Icons.vibration_rounded : Icons.mobile_off_rounded,
+      title: 'Vibration',
+      subtitle: 'A small buzz when you tap things',
+      trailing: SmoothThemeSwitch(
+        value: on,
+        crossfadeTheme: false,
+        onChanged: (value) {
+          unawaited(Haptics.setEnabled(value));
+          setState(() {});
+        },
       ),
     );
+    return Column(
+      children: [
+        row,
+        AnimatedSize(
+          duration: AppMotion.duration(context, AppMotion.standard),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: on
+              ? _StrengthPicker(
+                  value: Haptics.strength,
+                  onChanged: (value) {
+                    unawaited(Haptics.setStrength(value));
+                    setState(() {});
+                  },
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
   }
+}
 
-  /// The gap below each tile. Shared with the tour steps on tiles, which trim
-  /// it so their ring hugs the tile.
-  static const EdgeInsets _tileGap = EdgeInsets.only(bottom: AppDimens.space12);
+/// Rows that belong together, in one card under a plain heading.
+class _ProfileSection extends StatelessWidget {
+  const _ProfileSection({this.title, required this.children});
 
-  Widget _profileTile({
-    required IconData icon,
-    required String title,
-    required VoidCallback onTap,
-    bool isRedAlert = false,
-  }) {
+  final String? title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Padding(
-      padding: _tileGap,
-      child: ContainerTransformAnchor(
-        borderRadius: AppDimens.radiusMd,
-        child: Pressable(
-          onTap: onTap,
-          borderRadius: AppDimens.brMd,
-          child: Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: isRedAlert
-                ? (isDark ? Colors.red.withAlpha(38) : Colors.red.shade50)
-                : theme.cardColor,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppDimens.brMd,
-              side: BorderSide(
-                color: isRedAlert
-                    ? Colors.red.withAlpha(76)
-                    : theme.dividerColor,
-              ),
-            ),
-            child: ListTile(
-              leading: Icon(
-                icon,
-                color: isRedAlert ? Colors.red : theme.colorScheme.primary,
-              ),
-              title: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: isRedAlert
-                      ? Colors.red
-                      : theme.textTheme.bodyLarge?.color,
-                ),
-              ),
-              trailing: Icon(
-                Icons.arrow_forward_ios,
-                size: 16,
-                color: isRedAlert ? Colors.red : Colors.grey,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title case final title?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, AppDimens.space8),
+            child: Semantics(
+              header: true,
+              child: Text(title, style: theme.textTheme.titleMedium),
             ),
           ),
+        Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (index, child) in children.indexed) ...[
+                // Starts where the text does, so the icons read as one column.
+                if (index > 0) const Divider(height: 1, indent: 56),
+                child,
+              ],
+            ],
+          ),
         ),
+      ],
+    );
+  }
+}
+
+/// One thing you can do, and what it is for.
+class _ProfileRow extends StatelessWidget {
+  const _ProfileRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+    this.danger = false,
+    this.opensPage = true,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+
+  /// Replaces the arrow, for rows that switch something in place.
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool danger;
+
+  /// Whether the tap opens a page that should grow out of this row.
+  final bool opensPage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = danger ? context.appColors.onDangerContainer : null;
+    final row = ListTile(
+      minTileHeight: 60,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppDimens.space16,
+        vertical: AppDimens.space2,
+      ),
+      horizontalTitleGap: AppDimens.space16,
+      minLeadingWidth: 24,
+      leading: Icon(icon, color: ink ?? theme.colorScheme.primary),
+      title: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(color: ink, fontSize: 15),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle!, style: theme.textTheme.bodySmall),
+      trailing:
+          trailing ??
+          (danger
+              ? null
+              : Icon(
+                  Icons.chevron_right_rounded,
+                  color: theme.textTheme.bodySmall?.color,
+                )),
+    );
+    if (onTap == null) return MergeSemantics(child: row);
+    final tappable = Pressable(
+      onTap: onTap,
+      borderRadius: AppDimens.brMd,
+      child: row,
+    );
+    if (!opensPage) return tappable;
+    return ContainerTransformAnchor(
+      // Carries the card's colour with it: the row alone is see-through, and
+      // would close over the page background, then snap to the card's.
+      child: Material(color: theme.cardTheme.color, child: tappable),
+    );
+  }
+}
+
+/// How firm the app's vibrations are. Each choice plays itself when tapped.
+class _StrengthPicker extends StatelessWidget {
+  const _StrengthPicker({required this.value, required this.onChanged});
+
+  final HapticStrength value;
+  final ValueChanged<HapticStrength> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      // Lines up with the text of the row above.
+      padding: const EdgeInsets.fromLTRB(56, 0, 16, 14),
+      child: Row(
+        spacing: AppDimens.space6,
+        children: [
+          for (final (strength, label) in const [
+            (HapticStrength.light, 'Light'),
+            (HapticStrength.normal, 'Normal'),
+            (HapticStrength.strong, 'Strong'),
+          ])
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: strength == value,
+                child: Material(
+                  color: strength == value
+                      ? colors.primary
+                      : Colors.transparent,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppDimens.brSm,
+                    side: BorderSide(
+                      color: strength == value
+                          ? colors.primary
+                          : theme.dividerColor,
+                    ),
+                  ),
+                  child: InkWell(
+                    onTap: () => onChanged(strength),
+                    child: SizedBox(
+                      height: 44,
+                      child: Center(
+                        child: Text(
+                          label,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: strength == value ? Colors.white : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

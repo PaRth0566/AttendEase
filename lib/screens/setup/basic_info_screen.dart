@@ -3,20 +3,26 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../database/db_helper.dart';
+import '../../database/attendance_dao.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
 import '../../services/pdf_attendance_import_service.dart';
-import '../../theme/app_breakpoints.dart';
-import '../../widgets/app_buttons.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_dimens.dart';
+import '../../widgets/app_overlays.dart';
 import '../../widgets/college_section_selector.dart';
+import '../../widgets/setup_page.dart';
 
 class BasicInfoScreen extends StatefulWidget {
   final bool isEditMode;
   final Map<String, dynamic>? prefilledData;
 
-  const BasicInfoScreen({super.key, required this.isEditMode, this.prefilledData});
+  const BasicInfoScreen({
+    super.key,
+    required this.isEditMode,
+    this.prefilledData,
+  });
 
   @override
   State<BasicInfoScreen> createState() => _BasicInfoScreenState();
@@ -61,7 +67,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
 
   void _loadPrefilledData() {
     final data = widget.prefilledData!;
-    _nameController.text = data['name']?.toString() ?? data['studentName']?.toString() ?? '';
+    _nameController.text =
+        data['name']?.toString() ?? data['studentName']?.toString() ?? '';
     _courseController.text = data['course']?.toString() ?? '';
     _yearController.text = data['year']?.toString() ?? '';
     if (data['startDate'] != null && data['startDate'].toString().isNotEmpty) {
@@ -79,18 +86,23 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     final detectedJuniorTerm = (rawTerm == 'SYJC' || rawTerm == 'FYJC')
         ? rawTerm
         : (rawSem == 'SYJC' || rawSem == 'FYJC')
-            ? rawSem
-            : LocalPdfParser.extractJuniorCollegeTerm(rawTerm ?? '') ??
-                LocalPdfParser.extractJuniorCollegeTerm(rawSem ?? '') ??
-                LocalPdfParser.extractJuniorCollegeTerm(data['course']?.toString() ?? '');
+        ? rawSem
+        : LocalPdfParser.extractJuniorCollegeTerm(rawTerm ?? '') ??
+              LocalPdfParser.extractJuniorCollegeTerm(rawSem ?? '') ??
+              LocalPdfParser.extractJuniorCollegeTerm(
+                data['course']?.toString() ?? '',
+              );
 
     final isJunior = rawCollege == 'junior' || detectedJuniorTerm != null;
 
     if (isJunior) {
       _sectionFromReport = true;
       _collegeType = 'junior';
-      final term = detectedJuniorTerm ??
-          (rawTerm != null && (rawTerm == 'SYJC' || rawTerm == 'FYJC') ? rawTerm : null);
+      final term =
+          detectedJuniorTerm ??
+          (rawTerm != null && (rawTerm == 'SYJC' || rawTerm == 'FYJC')
+              ? rawTerm
+              : null);
       if (term != null) {
         _selectedTerm = term;
         _periodFromReport = true;
@@ -117,6 +129,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
 
   Future<void> _loadSavedData() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _nameController.text = prefs.getString('full_name') ?? '';
       _courseController.text = prefs.getString('course') ?? '';
@@ -139,17 +152,29 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
       start = prefs.getString('semester_start_$_selectedSemester');
       end = prefs.getString('semester_end_$_selectedSemester');
     }
+    if (!mounted) return;
     if (start != null && end != null) {
       setState(() {
         _startDate = DateTime.parse(start!);
         _endDate = DateTime.parse(end!);
       });
+    } else if (widget.isEditMode) {
+      // The dates on screen belong to the semester just left. Saved under this
+      // one, they would put all of its records out of range.
+      setState(() {
+        _startDate = null;
+        _endDate = null;
+      });
     }
   }
 
   Future<void> _pickDate(bool isStartDate) async {
-    DateTime minDate = isStartDate ? DateTime(2020) : (_startDate ?? DateTime(2020));
-    DateTime maxDate = isStartDate ? (_endDate ?? DateTime(2030)) : DateTime(2030);
+    DateTime minDate = isStartDate
+        ? DateTime(2020)
+        : (_startDate ?? DateTime(2020));
+    DateTime maxDate = isStartDate
+        ? (_endDate ?? DateTime(2030))
+        : DateTime(2030);
 
     DateTime initial = isStartDate
         ? (_startDate ?? DateTime.now())
@@ -188,7 +213,9 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
       Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please fill all required fields, including both dates'),
+          content: Text(
+            'Please fill all required fields, including both dates',
+          ),
         ),
       );
       return;
@@ -202,43 +229,79 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     }
   }
 
+  Future<bool> _confirmDeleteOutside(int count) async {
+    final records = count == 1
+        ? '1 attendance record falls'
+        : '$count attendance records fall';
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete attendance outside these dates?'),
+        content: Text(
+          '$records outside the dates you chose. Saving deletes '
+          '${count == 1 ? 'it' : 'them'} permanently.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save and delete'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _persistAndImport() async {
+    final startStr = DateFormat('yyyy-MM-dd').format(_startDate!);
+    final endStr = DateFormat('yyyy-MM-dd').format(_endDate!);
+    // Use distinct term integers (11 for FYJC, 12 for SYJC) to completely
+    // isolate Junior subjects, timetable, and attendance from Degree Semesters 1/2.
+    final effectiveSemester = _collegeType == 'junior'
+        ? (_selectedTerm == 'SYJC' ? 12 : 11)
+        : _selectedSemester;
+
+    // Ask before anything is saved, so Cancel leaves everything as it was.
+    if (widget.isEditMode) {
+      final outside = await AttendanceDao().countOutsideDates(
+        effectiveSemester,
+        startStr,
+        endStr,
+      );
+      if (!mounted) return;
+      if (outside > 0 && !await _confirmDeleteOutside(outside)) return;
+    }
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('full_name', _nameController.text.trim());
     await prefs.setString('course', _courseController.text.trim());
     await prefs.setString('year', _yearController.text.trim());
     await prefs.setString('college_type', _collegeType);
 
-    final startStr = DateFormat('yyyy-MM-dd').format(_startDate!);
-    final endStr = DateFormat('yyyy-MM-dd').format(_endDate!);
-
-    int effectiveSemester;
     if (_collegeType == 'junior') {
       await prefs.setString('term', _selectedTerm);
       await prefs.setString('junior_term_start_$_selectedTerm', startStr);
       await prefs.setString('junior_term_end_$_selectedTerm', endStr);
-      // Use distinct term integers (11 for FYJC, 12 for SYJC) to completely
-      // isolate Junior subjects, timetable, and attendance from Degree Semesters 1/2.
-      effectiveSemester = _selectedTerm == 'SYJC' ? 12 : 11;
       await prefs.setInt('semester', effectiveSemester);
     } else {
-      effectiveSemester = _selectedSemester;
       await prefs.setInt('semester', _selectedSemester);
       await prefs.setString('semester_start_$_selectedSemester', startStr);
       await prefs.setString('semester_end_$_selectedSemester', endStr);
     }
 
     if (widget.isEditMode) {
-      final db = await DBHelper.instance.database;
-      await db.rawDelete(
-        '''DELETE FROM attendance_records WHERE id IN (
-             SELECT a.id FROM attendance_records a
-             INNER JOIN timetable t ON a.timetable_entry_id = t.id
-             INNER JOIN subjects s ON t.subject_id = s.id
-             WHERE s.semester = ? AND length(a.date) = 10
-               AND (a.date < ? OR a.date > ?)
-           )''',
-        [effectiveSemester, startStr, endStr],
+      await AttendanceDao().deleteOutsideDates(
+        effectiveSemester,
+        startStr,
+        endStr,
       );
     } else if (widget.prefilledData != null &&
         widget.prefilledData!['subjects'] != null) {
@@ -267,305 +330,222 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isJunior = _collegeType == 'junior';
+    final colors = context.appColors;
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-      ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                  vertical: 16,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 32,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.isEditMode
-                                ? 'Edit your details'
-                                : "Let's get to know you",
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                              color: theme.textTheme.bodyLarge?.color,
-                            ),
-                          ),
-
-                          const SizedBox(height: 32),
-
-                          _inputField(_nameController, 'Full Name', theme),
-                          _inputField(_courseController, 'Course', theme),
-                          _inputField(_yearController, 'Year', theme),
-
-                          if (!_sectionFromReport) ...[
-                            const SizedBox(height: 16),
-                            CollegeSectionSelector(
-                              isJunior: _collegeType == 'junior',
-                              onChanged: (junior) async {
-                                setState(() {
-                                  _collegeType = junior ? 'junior' : 'degree';
-                                  _periodFromReport = false;
-                                });
-                                await _loadDates();
-                              },
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-
-                          if (_collegeType == 'junior')
-                            DropdownButtonFormField<String>(
-                              onTap: Haptics.tap,
-                              initialValue: _selectedTerm,
-                              decoration: _inputDecoration('Term', theme).copyWith(
-                                helperText: widget.prefilledData == null
-                                    ? null
-                                    : _periodFromReport
-                                        ? 'Detected from your report'
-                                        : "Couldn't read this from your report — "
-                                            'please check it',
-                                helperMaxLines: 2,
-                                helperStyle: _periodFromReport
-                                    ? null
-                                    : TextStyle(color: theme.colorScheme.error),
-                              ),
-                              dropdownColor:
-                                  theme.dialogTheme.backgroundColor ??
-                                  theme.cardColor,
-                              style: theme.textTheme.bodyLarge,
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'FYJC',
-                                  child: Text('FYJC'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'SYJC',
-                                  child: Text('SYJC'),
-                                ),
-                              ],
-                              onChanged: (value) async {
-                                if (value != null) {
-                                  setState(() {
-                                    _selectedTerm = value;
-                                    _periodFromReport = true;
-                                  });
-                                  await _loadDates();
-                                }
-                              },
-                            )
-                          else
-                            DropdownButtonFormField<int>(
-                              onTap: Haptics.tap,
-                              initialValue: _selectedSemester,
-                              decoration: _inputDecoration('Semester', theme)
-                                  .copyWith(
-                                helperText: widget.prefilledData == null
-                                    ? null
-                                    : _periodFromReport
-                                        ? 'Detected from your report'
-                                        : "Couldn't read this from your report — "
-                                            'please check it',
-                                helperMaxLines: 2,
-                                helperStyle: _periodFromReport
-                                    ? null
-                                    : TextStyle(color: theme.colorScheme.error),
-                              ),
-                              dropdownColor:
-                                  theme.dialogTheme.backgroundColor ??
-                                  theme.cardColor,
-                              // Derived from the theme, not constructed. A
-                              // `DropdownButton` *replaces* its text style with
-                              // whatever it is handed (dropdown.dart's
-                              // `_textStyle => widget.style ?? titleMedium`), so a
-                              // bare `TextStyle(color: ...)` left fontFamily null
-                              // and the menu items rendered blank on web — CanvasKit
-                              // fetches Roboto rather than shipping it. See
-                              // 
-                              style: theme.textTheme.bodyLarge,
-                              items: List.generate(
-                                _maxSemester,
-                                (i) => DropdownMenuItem(
-                                  value: i + 1,
-                                  child: Text('Semester ${i + 1}'),
-                                ),
-                              ),
-                              onChanged: (value) async {
-                                if (value != null) {
-                                  setState(() {
-                                    _selectedSemester = value;
-                                    // Once the student picks, the field is settled
-                                    // and the warning has served its purpose.
-                                    _periodFromReport = true;
-                                  });
-                                  await _loadDates();
-                                }
-                              },
-                            ),
-
-                          const SizedBox(height: 16),
-                          _dateTile(
-                            label: _collegeType == 'junior'
-                                ? 'Term Start Date *'
-                                : 'Semester Start Date *',
-                            date: _startDate,
-                            onTap: () => _pickDate(true),
-                            theme: theme,
-                          ),
-                          const SizedBox(height: 12),
-                          _dateTile(
-                            label: _collegeType == 'junior'
-                                ? 'Term End Date *'
-                                : 'Semester End Date *',
-                            date: _endDate,
-                            onTap: () => _pickDate(false),
-                            theme: theme,
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.15),
-                              border: Border.all(
-                                color: Colors.amber.shade700.withValues(
-                                  alpha: 0.5,
-                                ),
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.warning_amber_rounded,
-                                  size: 18,
-                                  color: Colors.amber.shade700,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    "Attendance history is STRICTLY bound by these dates. Classes occurring outside this timeframe are ignored! Ensure they match your report.",
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      height: 1.4,
-                                      color:
-                                          Theme.of(context).brightness ==
-                                                  Brightness.dark
-                                              ? Colors.amber.shade200
-                                              : Colors.amber.shade900,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-
-                      SetupNavButtons(
-                        onBack: () {
-                          if (widget.isEditMode) {
-                            Navigator.pop(context);
-                          } else {
-                            context.go('/setup');
-                          }
-                        },
-                        onNext: _saveAndNext,
-                        nextLabel: widget.isEditMode ? 'Save Changes' : 'Next',
-                        nextLoading: _isSaving,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _inputField(TextEditingController controller, String label, ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: TextField(
-        controller: controller,
-        style: theme.textTheme.bodyLarge,
-        decoration: _inputDecoration(label, theme),
-      ),
-    );
-  }
-
-  Widget _dateTile({
-    required String label,
-    required DateTime? date,
-    required VoidCallback onTap,
-    required ThemeData theme,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: theme.dividerColor),
-        ),
-        child: Row(
+    return SetupPage(
+      title: widget.isEditMode ? 'Edit Your Details' : "Let's get to know you",
+      subtitle: widget.isEditMode
+          ? 'Your name, course and ${isJunior ? 'term' : 'semester'} dates'
+          : null,
+      onBack: () {
+        if (widget.isEditMode) {
+          Navigator.pop(context);
+        } else {
+          context.go('/setup');
+        }
+      },
+      onNext: _saveAndNext,
+      nextLabel: widget.isEditMode ? 'Save' : 'Next',
+      nextLoading: _isSaving,
+      child: Padding(
+        // Room for the first field's label, which sits on its border.
+        padding: const EdgeInsets.only(top: AppDimens.space8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppDimens.space16,
           children: [
-            Expanded(
-              child: Text(
-                date == null ? label : DateFormat('dd MMM yyyy').format(date),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: date == null ? Colors.grey : theme.textTheme.bodyLarge?.color,
-                  fontWeight: FontWeight.w500,
+            _inputField(_nameController, 'Full Name', theme),
+            _inputField(_courseController, 'Course', theme),
+            _inputField(_yearController, 'Year', theme, last: true),
+            if (!_sectionFromReport)
+              CollegeSectionSelector(
+                isJunior: _collegeType == 'junior',
+                onChanged: (junior) async {
+                  setState(() {
+                    _collegeType = junior ? 'junior' : 'degree';
+                    // Junior terms are stored as 11 and 12, which
+                    // the degree dropdown doesn't offer.
+                    if (_selectedSemester > _maxSemester) {
+                      _selectedSemester = 1;
+                    }
+                    _periodFromReport = false;
+                  });
+                  await _loadDates();
+                },
+              ),
+            if (_collegeType == 'junior')
+              DropdownButtonFormField<String>(
+                onTap: Haptics.tap,
+                initialValue: _selectedTerm,
+                decoration: _inputDecoration('Term', theme).copyWith(
+                  helperText: widget.prefilledData == null
+                      ? null
+                      : _periodFromReport
+                      ? 'Detected from your report'
+                      : "Couldn't read this from your report — "
+                            'please check it',
+                  helperMaxLines: 2,
+                  helperStyle: _periodFromReport
+                      ? null
+                      : TextStyle(color: theme.colorScheme.error),
                 ),
+                dropdownColor:
+                    theme.dialogTheme.backgroundColor ?? theme.cardColor,
+                style: theme.textTheme.bodyLarge,
+                items: const [
+                  DropdownMenuItem(value: 'FYJC', child: Text('FYJC')),
+                  DropdownMenuItem(value: 'SYJC', child: Text('SYJC')),
+                ],
+                onChanged: (value) async {
+                  if (value != null) {
+                    setState(() {
+                      _selectedTerm = value;
+                      _periodFromReport = true;
+                    });
+                    await _loadDates();
+                  }
+                },
+              )
+            else
+              DropdownButtonFormField<int>(
+                onTap: Haptics.tap,
+                initialValue: _selectedSemester,
+                decoration: _inputDecoration('Semester', theme).copyWith(
+                  helperText: widget.prefilledData == null
+                      ? null
+                      : _periodFromReport
+                      ? 'Detected from your report'
+                      : "Couldn't read this from your report — "
+                            'please check it',
+                  helperMaxLines: 2,
+                  helperStyle: _periodFromReport
+                      ? null
+                      : TextStyle(color: theme.colorScheme.error),
+                ),
+                dropdownColor:
+                    theme.dialogTheme.backgroundColor ?? theme.cardColor,
+                // Derived from the theme, not constructed. A
+                // `DropdownButton` *replaces* its text style with
+                // whatever it is handed (dropdown.dart's
+                // `_textStyle => widget.style ?? titleMedium`), so a
+                // bare `TextStyle(color: ...)` left fontFamily null
+                // and the menu items rendered blank on web — CanvasKit
+                // fetches Roboto rather than shipping it. See
+                //
+                style: theme.textTheme.bodyLarge,
+                items: List.generate(
+                  _maxSemester,
+                  (i) => DropdownMenuItem(
+                    value: i + 1,
+                    child: Text('Semester ${i + 1}'),
+                  ),
+                ),
+                onChanged: (value) async {
+                  if (value != null) {
+                    setState(() {
+                      _selectedSemester = value;
+                      // Once the student picks, the field is settled
+                      // and the warning has served its purpose.
+                      _periodFromReport = true;
+                    });
+                    await _loadDates();
+                  }
+                },
+              ),
+            _dateTile(
+              label: isJunior ? 'Term Start Date *' : 'Semester Start Date *',
+              date: _startDate,
+              onTap: () => _pickDate(true),
+              theme: theme,
+            ),
+            _dateTile(
+              label: isJunior ? 'Term End Date *' : 'Semester End Date *',
+              date: _endDate,
+              onTap: () => _pickDate(false),
+              theme: theme,
+            ),
+            Container(
+              padding: const EdgeInsets.all(AppDimens.space12),
+              decoration: BoxDecoration(
+                color: colors.warningContainer,
+                borderRadius: AppDimens.brMd,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppDimens.space8,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: colors.onWarningContainer,
+                  ),
+                  Expanded(
+                    child: Text(
+                      'Only lectures between these two dates are counted. '
+                      'Make sure they match your report.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: colors.onWarningContainer,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            Icon(Icons.calendar_today, size: 18, color: theme.iconTheme.color),
           ],
         ),
       ),
     );
   }
 
-  InputDecoration _inputDecoration(String label, ThemeData theme) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(color: theme.textTheme.bodyMedium?.color),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.dividerColor),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.dividerColor),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
+  Widget _inputField(
+    TextEditingController controller,
+    String label,
+    ThemeData theme, {
+    bool last = false,
+  }) {
+    return TextField(
+      controller: controller,
+      textInputAction: last ? TextInputAction.done : TextInputAction.next,
+      style: theme.textTheme.bodyLarge,
+      decoration: _inputDecoration(label, theme),
+    );
+  }
+
+  /// Looks and labels itself like the fields above it, but opens a calendar.
+  Widget _dateTile({
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+    required ThemeData theme,
+  }) {
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppDimens.brMd,
+        child: InputDecorator(
+          isEmpty: date == null,
+          decoration: _inputDecoration(label, theme).copyWith(
+            suffixIcon: const Icon(Icons.calendar_today_rounded, size: 18),
+          ),
+          child: Text(
+            date == null ? '' : DateFormat('dd MMM yyyy').format(date),
+            style: theme.textTheme.bodyLarge,
+          ),
+        ),
       ),
     );
   }
+
+  InputDecoration _inputDecoration(String label, ThemeData theme) =>
+      InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: theme.cardColor,
+      );
 
   @override
   void dispose() {

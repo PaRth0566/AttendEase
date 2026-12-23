@@ -1,4 +1,4 @@
-// Regression test: the setup timetable's "Free Day?" message overflowed its
+// Regression test: the setup timetable's empty-day message overflowed its
 // space by a few pixels on a 360×780 dp phone (Samsung A35), painting Flutter's
 // yellow-and-black overflow strip above the Back / Finish Setup buttons.
 
@@ -8,6 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:attend_ease/database/db_helper.dart';
+import 'package:attend_ease/database/subject_dao.dart';
+import 'package:attend_ease/database/timetable_dao.dart';
+import 'package:attend_ease/models/subject.dart';
+import 'package:attend_ease/models/timetable_entry.dart';
 import 'package:attend_ease/screens/setup/timetable_setup_screen.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 
@@ -47,7 +51,56 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pump(const Duration(seconds: 1));
 
-    expect(find.text('Free Day? 🏖️'), findsOneWidget);
+    expect(find.text('No lectures on Monday'), findsOneWidget);
     expect(tester.takeException(), isNull); // no RenderFlex overflow
+  });
+
+  testWidgets('tapping through days quickly keeps lectures on their day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final dao = TimetableDao();
+    await tester.runAsync(() async {
+      final id = await SubjectDao().insertSubject(
+        Subject(name: 'Maths', requiredPercent: 70, semester: 4),
+      );
+      await dao.insertEntry(
+        TimetableEntry(dayOfWeek: 1, subjectId: id, lectureOrder: 1),
+      );
+    });
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const TimetableSetupScreen(isEditMode: true),
+      ),
+    );
+    await settle();
+    expect(find.text('Maths'), findsOneWidget);
+
+    // The second tap lands while the first day is still loading.
+    await tester.tap(find.text('Tue'));
+    await tester.tap(find.text('Wed'));
+    await settle();
+    await tester.tap(find.text('Thu'));
+    await settle();
+
+    final lectures = (await tester.runAsync(
+      () async => [
+        for (var day = 1; day <= 6; day++)
+          (await dao.getEntriesForDay(day, 4)).length,
+      ],
+    ))!;
+    expect(lectures, [1, 0, 0, 0, 0, 0]);
   });
 }

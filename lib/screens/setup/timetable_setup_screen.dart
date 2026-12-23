@@ -9,9 +9,8 @@ import '../../models/timetable_entry.dart';
 import '../../router/app_router.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
-import '../../theme/app_breakpoints.dart';
-import '../../widgets/app_buttons.dart';
-import '../../widgets/app_tooltip.dart';
+import '../../theme/app_dimens.dart';
+import '../../widgets/setup_page.dart';
 
 class TimetableSetupScreen extends StatefulWidget {
   final bool isEditMode;
@@ -42,6 +41,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   List<Subject> _allSubjects = [];
   List<Subject> _daySubjects = [];
   Subject? _selectedSubject;
+  bool _switchingDay = false;
 
   @override
   void initState() {
@@ -53,7 +53,8 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
     final prefs = await SharedPreferences.getInstance();
     _activeSemester = prefs.getInt('semester') ?? 1;
     _collegeType = prefs.getString('college_type') ?? 'degree';
-    _term = prefs.getString('term') ??
+    _term =
+        prefs.getString('term') ??
         (_activeSemester == 12 || _activeSemester == 2 ? 'SYJC' : 'FYJC');
 
     final data = await _subjectDao.getSubjectsBySemester(_activeSemester);
@@ -103,6 +104,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   }
 
   Future<void> _finishSetup() async {
+    if (_switchingDay) return;
     await _saveDay();
     if (!mounted) return;
 
@@ -138,398 +140,210 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
     context.go('/app/dashboard');
   }
 
+  Future<void> _selectDay(int day) async {
+    // Saving and loading use the same list, so one day has to finish before
+    // the next starts, or its lectures end up on the wrong day.
+    if (_switchingDay || day == _selectedDay) return;
+    _switchingDay = true;
+    try {
+      await _saveDay();
+      if (!mounted) return;
+      setState(() => _selectedDay = day);
+      await _loadDay();
+    } finally {
+      _switchingDay = false;
+    }
+  }
+
+  void _addLecture() {
+    final subject = _selectedSubject;
+    if (subject == null || _switchingDay) return;
+    setState(() {
+      _daySubjects.add(subject);
+      _selectedSubject = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: false,
+    return SetupPage(
+      title: !widget.isEditMode
+          ? 'Set Your Weekly Timetable'
+          : _collegeType == 'junior'
+          ? 'Edit $_term Timetable'
+          : 'Edit Sem $_activeSemester Timetable',
+      subtitle: 'Pick a day and add its lectures, 1 hour each.',
+      scrolls: false,
+      onBack: () => Navigator.pop(context),
+      onNext: _finishSetup,
+      nextLabel: widget.isEditMode ? 'Save' : 'Finish',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _dayPicker(theme),
+          const SizedBox(height: AppDimens.space16),
+          _addField(theme),
+          const SizedBox(height: AppDimens.space16),
+          Expanded(child: _lectureList(theme)),
+        ],
       ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                vertical: 16,
+    );
+  }
+
+  /// All six days at once, so none hides off the edge of the screen.
+  Widget _dayPicker(ThemeData theme) {
+    final colors = theme.colorScheme;
+    return Row(
+      spacing: AppDimens.space6,
+      children: [
+        for (final MapEntry(key: day, value: name) in _days.entries)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: day == _selectedDay,
+              label: name,
+              excludeSemantics: true,
+              onTap: () => _selectDay(day),
+              child: Material(
+                color: day == _selectedDay
+                    ? colors.primary
+                    : theme.cardTheme.color,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: AppDimens.brMd,
+                  side: BorderSide(
+                    color: day == _selectedDay
+                        ? colors.primary
+                        : theme.dividerColor,
+                  ),
+                ),
+                child: InkWell(
+                  onTap: () => _selectDay(day),
+                  child: SizedBox(
+                    height: 48,
+                    child: Center(
+                      child: Text(
+                        name.substring(0, 3),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: day == _selectedDay ? Colors.white : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.isEditMode
-                      ? (_collegeType == 'junior'
-                          ? 'Edit $_term Timetable'
-                          : 'Edit Sem $_activeSemester Timetable')
-                      : 'Set Your Weekly Timetable',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    color: theme.textTheme.bodyLarge?.color,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Add lectures for each day to generate your schedule.\nNote: Each lecture is assumed to be 1 hour long.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.4,
-                    color: theme.textTheme.bodyMedium?.color?.withValues(
-                      alpha: 0.7,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Days Selection
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    children: _days.entries.map((e) {
-                      final isSelected = _selectedDay == e.key;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          child: ChoiceChip(
-                            label: Text(e.value),
-                            selected: isSelected,
-                            selectedColor: theme.colorScheme.primary,
-                            backgroundColor: isDark
-                                ? theme.cardColor
-                                : theme.colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.5),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(
-                                color: isSelected
-                                    ? Colors.transparent
-                                    : theme.dividerColor.withValues(alpha: 0.5),
-                              ),
-                            ),
-                            labelStyle: TextStyle(
-                              color: isSelected
-                                  ? Colors.white
-                                  : theme.textTheme.bodyLarge?.color,
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.w600,
-                              fontSize: 15,
-                            ),
-                            onSelected: (_) async {
-                              await _saveDay();
-                              setState(() => _selectedDay = e.key);
-                              _loadDay();
-                            },
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Subject Picker Card
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? theme.cardColor
-                        : theme.colorScheme.primary.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isDark
-                          ? theme.dividerColor
-                          : theme.colorScheme.primary.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<Subject>(
-                          onTap: Haptics.tap,
-                          initialValue: _selectedSubject,
-                          isExpanded: true,
-                          dropdownColor:
-                              theme.dialogTheme.backgroundColor ??
-                              theme.cardColor,
-                          // Theme-derived: a DropdownButton replaces its text
-                          // style rather than merging, so a bare TextStyle here
-                          // left fontFamily null and the items painted blank on
-                          // web.
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          icon: Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: theme.colorScheme.primary,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Select subject',
-                            hintStyle: TextStyle(
-                              color: theme.textTheme.bodyMedium?.color
-                                  ?.withValues(alpha: 0.6),
-                              fontWeight: FontWeight.normal,
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
-                            ),
-                            filled: true,
-                            fillColor: isDark
-                                ? theme.scaffoldBackgroundColor
-                                : Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.5,
-                                ),
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          // The closed field wraps to two lines so the chosen
-                          // subject stays readable at a larger system font.
-                          // Menu rows keep to one line — a DropdownMenuItem is
-                          // height-constrained and would overflow otherwise.
-                          selectedItemBuilder: (context) => _allSubjects
-                              .map(
-                                (s) => Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    s.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(height: 1.2),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          items: _allSubjects
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s,
-                                  child: Text(
-                                    s.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) =>
-                              setState(() => _selectedSubject = v),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          boxShadow: [
-                            BoxShadow(
-                              color: theme.colorScheme.primary.withValues(
-                                alpha: 0.3,
-                              ),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: IconButton.filled(
-                          onPressed: () {
-                            if (_selectedSubject != null) {
-                              setState(() {
-                                _daySubjects.add(_selectedSubject!);
-                                _selectedSubject = null;
-                              });
-                            }
-                          },
-                          icon: const Icon(Icons.add_rounded, size: 28),
-                          style: IconButton.styleFrom(
-                            backgroundColor: theme.colorScheme.primary,
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(54, 54),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Timetable List
-                Expanded(
-                  child: _daySubjects.isEmpty
-                      // Scrollable so the message can't overflow when the
-                      // space is short (small phones, large text).
-                      ? Center(
-                          child: SingleChildScrollView(
-                            physics: const BouncingScrollPhysics(),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(24),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.1,
-                                    ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.calendar_today_rounded,
-                                    size: 48,
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.6,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                Text(
-                                  'Free Day? 🏖️',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: theme.textTheme.bodyLarge?.color,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'We couldn\'t find any consistent classes for this day in your PDF report (or you just don\'t have any!).\n\nIf you do have classes today, please add them manually above.',
-                                  textAlign: TextAlign.center,
-                                  maxLines: 6,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: theme.textTheme.bodyMedium?.color
-                                        ?.withValues(alpha: 0.7),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : ListView.separated(
-                          physics: const BouncingScrollPhysics(),
-                          itemCount: _daySubjects.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (_, i) {
-                            return Container(
-                              decoration: BoxDecoration(
-                                color: isDark ? theme.cardColor : Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: theme.dividerColor.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                                boxShadow: isDark
-                                    ? []
-                                    : [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.03,
-                                          ),
-                                          blurRadius: 10,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ],
-                              ),
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                leading: Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.15,
-                                    ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Center(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        '${i + 1}',
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          color: theme.colorScheme.primary,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  _daySubjects[i].name,
-                                  style: TextStyle(
-                                    color: theme.textTheme.bodyLarge?.color,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                    height: 1.3,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: AppTooltipIconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: Colors.red.shade400,
-                                    size: 24,
-                                  ),
-                                  onPressed: () =>
-                                      setState(() => _daySubjects.removeAt(i)),
-                                  tooltip: 'Remove Lecture',
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-                const SizedBox(height: 16),
-
-                // Bottom Actions
-                SetupNavButtons(
-                  onBack: () => Navigator.pop(context),
-                  onNext: _finishSetup,
-                  nextLabel: widget.isEditMode
-                      ? 'Save Timetable'
-                      : 'Finish Setup',
-                ),
-              ],
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _addField(ThemeData theme) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppDimens.space8,
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<Subject>(
+            onTap: Haptics.tap,
+            initialValue: _selectedSubject,
+            isExpanded: true,
+            borderRadius: AppDimens.brMd,
+            dropdownColor: theme.dialogTheme.backgroundColor ?? theme.cardColor,
+            icon: const Icon(Icons.expand_more_rounded),
+            // Theme-derived: a DropdownButton replaces its text style rather
+            // than merging, so a bare TextStyle here left fontFamily null and
+            // the items painted blank on web.
+            style: theme.textTheme.bodyLarge,
+            decoration: InputDecoration(
+              hintText: 'Select subject',
+              filled: true,
+              fillColor: theme.cardColor,
+            ),
+            items: [
+              for (final subject in _allSubjects)
+                DropdownMenuItem(
+                  value: subject,
+                  child: Text(
+                    subject.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (subject) => setState(() => _selectedSubject = subject),
+          ),
         ),
-      ),
+        SetupAddButton(
+          tooltip: 'Add lecture',
+          onPressed: _selectedSubject == null ? null : _addLecture,
+        ),
+      ],
+    );
+  }
+
+  Widget _lectureList(ThemeData theme) {
+    final day = _days[_selectedDay]!;
+    if (_daySubjects.isEmpty) {
+      // Scrollable so the message can't overflow when the space is short
+      // (small phones, large text).
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: AppDimens.space24),
+        child: Column(
+          spacing: AppDimens.space4,
+          children: [
+            Text('No lectures on $day', style: theme.textTheme.titleMedium),
+            Text(
+              'Choose a subject above and tap plus.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      );
+    }
+    final muted = theme.textTheme.bodyMedium?.color;
+    return SingleChildScrollView(
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (index, subject) in _daySubjects.indexed) ...[
+              if (index > 0) const Divider(height: 1, indent: 48),
+              ListTile(
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 16,
+                  end: 4,
+                ),
+                minTileHeight: 56,
+                minLeadingWidth: 20,
+                horizontalTitleGap: AppDimens.space12,
+                leading: Text(
+                  '${index + 1}',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                title: Text(
+                  subject.name,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    height: 1.3,
+                  ),
+                ),
+                trailing: IconButton(
+                  tooltip: 'Remove lecture ${index + 1}',
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 22,
+                    color: muted,
+                  ),
+                  onPressed: () => setState(() => _daySubjects.removeAt(index)),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

@@ -331,10 +331,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Overall Attendance Required (%)'), findsOneWidget);
-      expect(find.text('Minimum Attendance Per Subject (%)'), findsNothing);
+      expect(find.text('Overall'), findsOneWidget);
+      expect(find.text('Each subject'), findsNothing);
       expect(
-        find.text('Default requirement is 75% overall — edit it to match your college requirements.'),
+        find.text('75'),
         findsOneWidget,
       );
     });
@@ -355,10 +355,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Overall Attendance Required (%)'), findsOneWidget);
-      expect(find.text('Minimum Attendance Per Subject (%)'), findsOneWidget);
+      expect(find.text('Overall'), findsOneWidget);
+      expect(find.text('Each subject'), findsOneWidget);
       expect(
-        find.text('Default values are pre-filled — edit them to match your college requirements.'),
+        find.text('75'),
         findsOneWidget,
       );
     });

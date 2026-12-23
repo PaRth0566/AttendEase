@@ -4,6 +4,7 @@ import 'package:table_calendar/table_calendar.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/attendance_absence.dart';
+import 'app_overlays.dart';
 
 enum ForecastAbsenceMode {
   recurring,
@@ -126,7 +127,7 @@ class AttendanceAbsencePicker extends StatelessWidget {
   final ValueChanged<AbsencePlan?> onChanged;
 
   Future<void> _pick(BuildContext context, DateTime last) async {
-    final next = await showDialog<AbsencePlan>(
+    final next = await showAppDialog<AbsencePlan>(
       context: context,
       builder: (context) => AbsenceCalendarDialog(
         first: first,

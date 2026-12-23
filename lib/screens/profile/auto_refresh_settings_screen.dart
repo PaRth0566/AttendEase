@@ -11,6 +11,7 @@ import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_notices.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
+import '../../widgets/app_overlays.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
 ///
@@ -262,7 +263,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   }
 
   Future<void> _disconnect() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Disconnect SAP Portal?'),
@@ -320,7 +321,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   /// Re-enter the SVKM password after changing it on the portal. Verified
   /// against the portal; the SVKM ID is kept.
   Future<void> _updatePassword() async {
-    final newPass = await showDialog<String>(
+    final newPass = await showAppDialog<String>(
       context: context,
       builder: (_) => const _UpdatePasswordDialog(),
     );

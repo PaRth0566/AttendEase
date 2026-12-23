@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
-import '../../theme/app_breakpoints.dart';
-import '../../widgets/app_buttons.dart';
+import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
+import '../../widgets/setup_page.dart';
 
 class AddSubjectsScreen extends StatefulWidget {
   final bool isEditMode;
@@ -49,7 +50,8 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
     final prefs = await SharedPreferences.getInstance();
     _activeSemester = prefs.getInt('semester') ?? 1;
     _collegeType = prefs.getString('college_type') ?? 'degree';
-    _term = prefs.getString('term') ??
+    _term =
+        prefs.getString('term') ??
         (_activeSemester == 12 || _activeSemester == 2 ? 'SYJC' : 'FYJC');
     _defaultRequiredPercent =
         prefs.getDouble('subject_required_attendance') ?? 70.0;
@@ -86,79 +88,63 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
 
   Future<void> _editSubject(int index) async {
     final subject = _subjects[index];
-    final controller = TextEditingController(text: subject.name);
-
-    await showAppDialog(
+    final newName = await showAppDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        // No style on either: dialogTheme.titleTextStyle already paints the
-        // title in bodyLarge's colour at 18/bold, and the field's default is
-        // bodyLarge. Both raw TextStyles only restated the colour, and a
-        // hand-built TextStyle is what resets fontFamily to null. See
-        //
-        title: const Text('Edit Subject'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: Theme.of(context).textTheme.bodyLarge,
-          decoration: InputDecoration(
-            hintText: 'Enter subject name',
-            hintStyle: TextStyle(
-              color: Theme.of(context).textTheme.bodyMedium?.color,
-            ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(
-                color: Theme.of(context).colorScheme.primary,
-                width: 2,
-              ),
-            ),
-          ),
+      builder: (_) => _RenameDialog(name: subject.name),
+    );
+    if (newName == null || !mounted) return;
+    setState(() {
+      _subjects[index] = Subject(
+        id: subject.id,
+        name: newName,
+        requiredPercent: subject.requiredPercent,
+        semester: subject.semester,
+      );
+    });
+  }
+
+  Future<void> _deleteSubject(int index) async {
+    final subject = _subjects[index];
+    final id = subject.id;
+    if (id != null) {
+      final records = await AttendanceDao().countForSubjects([id]);
+      if (!mounted) return;
+      if (records > 0 && !await _confirmDelete(subject.name, records)) return;
+      if (!mounted) return;
+    }
+    Haptics.heavy();
+    setState(() {
+      if (_subjects.remove(subject) && id != null) _deletedSubjectIds.add(id);
+    });
+  }
+
+  Future<bool> _confirmDelete(String name, int records) async {
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete $name?'),
+        content: Text(
+          'Its $records attendance ${records == 1 ? 'record' : 'records'} and '
+          'timetable slots will be deleted too when you save. This can\'t be '
+          'undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Cancel',
-              // labelLarge is 14/w600 — the same metrics textButtonTheme gives
-              // this label — recoloured to read as neutral rather than as the
-              // primary action. Derived from the theme so it keeps the bundled
-              // font.
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-              ),
-            ),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
           ),
-          IconButton(
-            icon: const Icon(Icons.check, color: Colors.green),
-            onPressed: () {
-              final newName = controller.text.trim();
-              if (newName.isEmpty) return;
-
-              setState(() {
-                _subjects[index] = Subject(
-                  id: subject.id,
-                  name: newName,
-                  requiredPercent: subject.requiredPercent,
-                  semester: subject.semester,
-                );
-              });
-
-              Navigator.pop(context);
-            },
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
-  }
-
-  void _deleteSubject(int index) {
-    Haptics.heavy();
-    setState(() {
-      final removed = _subjects.removeAt(index);
-      if (removed.id != null) {
-        _deletedSubjectIds.add(removed.id!);
-      }
-    });
+    return confirmed ?? false;
   }
 
   Future<void> _saveAndProceed() async {
@@ -207,161 +193,155 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hasSubjects = _subjects.isNotEmpty;
     final theme = Theme.of(context);
+    final isJunior = _collegeType == 'junior';
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor, // ✅ Dynamic Background
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: false,
+    return SetupPage(
+      title: !widget.isEditMode
+          ? 'Add Your Subjects'
+          : isJunior
+          ? 'Edit $_term Subjects'
+          : 'Edit Sem $_activeSemester Subjects',
+      subtitle: widget.isEditMode
+          ? 'Tap a subject to rename it'
+          : isJunior
+          ? 'Add all subjects for this term'
+          : 'Add all subjects for this semester',
+      scrolls: false,
+      onBack: () => Navigator.pop(context),
+      onNext: _subjects.isEmpty ? null : _saveAndProceed,
+      nextLabel: widget.isEditMode ? 'Save' : 'Next',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _addField(theme),
+          const SizedBox(height: AppDimens.space16),
+          Expanded(child: _subjectList(theme)),
+        ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                vertical: 16,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.isEditMode
-                        ? (_collegeType == 'junior'
-                            ? 'Edit $_term Subjects'
-                            : 'Edit Sem $_activeSemester Subjects')
-                        : 'Add Your Subjects',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold,
-                      color:
-                          theme.textTheme.bodyLarge?.color, // ✅ Dynamic Title
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.isEditMode
-                        ? 'Tap a subject to edit its name'
-                        : (_collegeType == 'junior'
-                            ? 'Add all subjects for this term'
-                            : 'Add all subjects for this semester'),
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: theme.textTheme.bodyMedium?.color,
-                    ), // ✅ Dynamic Subtitle
-                  ),
-                  const SizedBox(height: 32),
+    );
+  }
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _subjectController,
-                          style: TextStyle(
-                            color: theme.textTheme.bodyLarge?.color,
-                          ), // ✅ Dynamic typing text
-                          decoration: InputDecoration(
-                            hintText: 'Enter subject name',
-                            hintStyle: TextStyle(
-                              color: theme.textTheme.bodyMedium?.color,
-                            ),
-                            filled: true,
-                            fillColor:
-                                theme.cardColor, // ✅ Dynamic input background
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 18,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(
-                                color: theme.colorScheme.primary,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton.filled(
-                        icon: const Icon(Icons.add, size: 28),
-                        onPressed: _addSubject,
-                        style: IconButton.styleFrom(
-                          backgroundColor: theme.colorScheme.primary,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(56, 56),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: _subjects.length,
-                      itemBuilder: (_, i) {
-                        final subject = _subjects[i];
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: theme
-                                .cardColor, // ✅ Dynamic background for the list item
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: theme.dividerColor,
-                            ), // ✅ Dynamic border
-                          ),
-                          child: ListTile(
-                            title: Text(
-                              subject.name,
-                              // Two lines: this list is how you identify which
-                              // subject you are editing, so the name has to be
-                              // readable in full at any system font size.
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                height: 1.25,
-                                color: theme
-                                    .textTheme
-                                    .bodyLarge
-                                    ?.color, // ✅ Dynamic Text
-                              ),
-                            ),
-                            onTap: () => _editSubject(i),
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: Color(0xFFEF4444),
-                              ),
-                              onPressed: () => _deleteSubject(i),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                  SetupNavButtons(
-                    onBack: () => Navigator.pop(context),
-                    onNext: hasSubjects ? _saveAndProceed : null,
-                    nextLabel: widget.isEditMode ? 'Save Changes' : 'Next',
-                  ),
-                ],
-              ),
+  Widget _addField(ThemeData theme) {
+    return Row(
+      spacing: AppDimens.space8,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _subjectController,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _addSubject(),
+            style: theme.textTheme.bodyLarge,
+            decoration: InputDecoration(
+              hintText: 'Enter subject name',
+              filled: true,
+              fillColor: theme.cardColor,
             ),
           ),
         ),
+        SetupAddButton(tooltip: 'Add subject', onPressed: _addSubject),
+      ],
+    );
+  }
+
+  Widget _subjectList(ThemeData theme) {
+    if (_subjects.isEmpty) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(top: AppDimens.space24),
+          child: Text(
+            'No subjects yet. Type a name above and tap plus.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+      );
+    }
+    final muted = theme.textTheme.bodyMedium?.color;
+    return SingleChildScrollView(
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (index, subject) in _subjects.indexed) ...[
+              if (index > 0) const Divider(height: 1, indent: 16),
+              ListTile(
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 16,
+                  end: 4,
+                ),
+                minTileHeight: 56,
+                title: Text(
+                  subject.name,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    height: 1.3,
+                  ),
+                ),
+                onTap: () => _editSubject(index),
+                trailing: IconButton(
+                  tooltip: 'Delete ${subject.name}',
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 22,
+                    color: muted,
+                  ),
+                  onPressed: () => _deleteSubject(index),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
+    );
+  }
+}
+
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _controller = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _controller.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Rename subject'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _save(),
+        decoration: const InputDecoration(hintText: 'Subject name'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }

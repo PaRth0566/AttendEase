@@ -17,7 +17,6 @@ class CollegeSectionSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -35,9 +34,7 @@ class CollegeSectionSelector extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: theme.dividerColor),
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.04)
-                : Colors.black.withValues(alpha: 0.02),
+            color: theme.cardColor,
           ),
           child: Row(
             children: [
@@ -90,7 +87,9 @@ class CollegeSectionSelector extends StatelessWidget {
                   size: 16,
                   color: isSelected
                       ? primary
-                      : theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.5),
+                      : theme.textTheme.bodyMedium?.color?.withValues(
+                          alpha: 0.5,
+                        ),
                 ),
                 const SizedBox(width: 8),
                 Text(

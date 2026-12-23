@@ -11,10 +11,10 @@ import '../../database/subject_dao.dart';
 import '../../models/subject.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
-import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/portal/portal_credentials_store.dart';
-import '../../services/portal/portal_scraper.dart' show fyjcSemester, periodName;
+import '../../services/portal/portal_scraper.dart'
+    show fyjcSemester, periodName;
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -29,6 +29,7 @@ import '../../widgets/callout_box.dart';
 import '../../widgets/dashboard_actions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/sync_conflict_dialog.dart';
 import '../web/web_account_navigation.dart';
 import 'attendance_forecast_screen.dart';
 
@@ -208,11 +209,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
       }
 
       _emptyKind = null;
-      if (_subjects.isEmpty &&
-          widget.overrideSubjects == null &&
-          !kIsWeb) {
+      if (_subjects.isEmpty && widget.overrideSubjects == null && !kIsWeb) {
         _emptyKind = await _classifyEmptySemester();
-        _portalConnected = _emptyKind == _EmptySemesterKind.past &&
+        _portalConnected =
+            _emptyKind == _EmptySemesterKind.past &&
             await const PortalCredentialsStore().has();
       }
 
@@ -287,7 +287,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
 
   Future<void> _syncAndReload() async {
     Haptics.impact();
-    await CloudSyncService().syncBidirectional();
+    await syncAndResolve(context);
+    if (!mounted) return;
     await _loadDashboardData();
   }
 
@@ -306,13 +307,16 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         _missingPast = [_activeSemester];
         return _EmptySemesterKind.past;
       }
-      return _activeSemester > fromPortal ? _EmptySemesterKind.notStarted : null;
+      return _activeSemester > fromPortal
+          ? _EmptySemesterKind.notStarted
+          : null;
     }
     final withData = {
       for (final s in await _subjectDao.getAllSubjects())
         if (s.semester <= 10) s.semester,
     };
-    final int? current = fromPortal ??
+    final int? current =
+        fromPortal ??
         (withData.isEmpty ? null : withData.reduce((a, b) => a > b ? a : b));
     if (current == null) return null;
     if (_activeSemester < current) {
@@ -383,7 +387,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                     child: CircularProgressIndicator(strokeWidth: 2.4),
                   ),
                   const SizedBox(height: AppDimens.space8),
-                  Text(_fetchProgress ?? 'Fetching…', textAlign: TextAlign.center),
+                  Text(
+                    _fetchProgress ?? 'Fetching…',
+                    textAlign: TextAlign.center,
+                  ),
                 ],
               )
             : Column(
@@ -393,7 +400,9 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                   FilledButton.icon(
                     onPressed: () => _fetchPastSemesters([_activeSemester]),
                     icon: const Icon(Icons.cloud_download_outlined),
-                    label: Text('Fetch ${periodName(_activeSemester)} from SAP'),
+                    label: Text(
+                      'Fetch ${periodName(_activeSemester)} from SAP',
+                    ),
                   ),
                   if (others) ...[
                     const SizedBox(height: AppDimens.space8),
@@ -576,7 +585,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                     AppTour.step(
                       context,
                       key: AppTour.dashOverall,
-                      targetRadius: AppDimens.radiusMd, // the Card theme's corners
+                      targetRadius:
+                          AppDimens.radiusMd, // the Card theme's corners
                       title: 'Your attendance at a glance',
                       description:
                           'Your overall percentage and how far you are from the '
@@ -756,36 +766,46 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                               if (showForecast) ...[
                                 const SizedBox(height: AppDimens.space12),
                                 Divider(height: 1, color: theme.dividerColor),
-                                TextButton(
-                                  onPressed: () => context.push(
-                                    AttendanceForecastScreen.location,
-                                  ),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor:
-                                        theme.colorScheme.onSurface,
-                                    minimumSize: const Size(0, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppDimens.space8,
-                                    ),
-                                    shape: const RoundedRectangleBorder(
-                                      borderRadius: AppDimens.brSm,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    spacing: AppDimens.space12,
-                                    children: [
-                                      Icon(
-                                        Icons.show_chart_rounded,
-                                        color: theme.colorScheme.primary,
+                                ContainerTransformAnchor(
+                                  borderRadius: AppDimens.radiusSm,
+                                  // The card's own colour, so the button looks
+                                  // the same while it flies.
+                                  child: Material(
+                                    color: theme.cardTheme.color,
+                                    child: TextButton(
+                                      onPressed: () => context.push(
+                                        AttendanceForecastScreen.location,
                                       ),
-                                      Expanded(
-                                        child: Text(
-                                          attendanceForecastLabel,
-                                          style: theme.textTheme.titleSmall,
+                                      style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            theme.colorScheme.onSurface,
+                                        minimumSize: const Size(0, 48),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AppDimens.space8,
+                                        ),
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: AppDimens.brSm,
                                         ),
                                       ),
-                                      const Icon(Icons.chevron_right_rounded),
-                                    ],
+                                      child: Row(
+                                        spacing: AppDimens.space12,
+                                        children: [
+                                          Icon(
+                                            Icons.show_chart_rounded,
+                                            color: theme.colorScheme.primary,
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              attendanceForecastLabel,
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.chevron_right_rounded,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],

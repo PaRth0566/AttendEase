@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/battery_settings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
+import 'app_overlays.dart';
 
 /// The one-time pop-up, on the first open of the app, asking the student to
 /// set AttendEase's battery use to "Unrestricted" — without it Android delays
@@ -31,7 +32,7 @@ class BatteryPrompt {
     // in Settings), it never pops up a second time.
     await prefs.setBool(_shownKey, true);
     if (!context.mounted) return;
-    final open = await showDialog<bool>(
+    final open = await showAppDialog<bool>(
       context: context,
       builder: (context) => const _BatteryPromptDialog(),
     );

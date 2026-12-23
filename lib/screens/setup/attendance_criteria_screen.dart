@@ -6,8 +6,8 @@ import '../../services/app_refresh_bus.dart';
 import '../../services/attendance_preferences_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
-import '../../theme/app_breakpoints.dart';
-import '../../widgets/app_buttons.dart';
+import '../../theme/app_dimens.dart';
+import '../../widgets/setup_page.dart';
 
 class AttendanceCriteriaScreen extends StatefulWidget {
   final bool isEditMode;
@@ -67,7 +67,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
   Future<void> _saveData() async {
     final overall = double.tryParse(overallController.text.trim());
 
-    if (overall == null || overall <= 0 || overall > 100) {
+    if (overall == null || !(overall > 0 && overall <= 100)) {
       _showError('Percentage must be between 1 and 100');
       return;
     }
@@ -81,7 +81,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
         _showError('Please enter valid percentages');
         return;
       }
-      if (subject <= 0 || subject > 100) {
+      if (!(subject > 0 && subject <= 100)) {
         _showError('Percentage must be between 1 and 100');
         return;
       }
@@ -104,9 +104,9 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
       CloudSyncService().backupDataToCloud();
 
       Haptics.success();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Attendance criteria saved')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Attendance targets saved')));
       Navigator.pop(context);
     } else {
       context.go('/setup/basic/criteria/subjects');
@@ -120,155 +120,106 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  InputDecoration _inputStyle(String hint, ThemeData theme) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(
-        color: theme.textTheme.bodyMedium?.color,
-        fontWeight: FontWeight.normal,
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.dividerColor),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.dividerColor), // ✅ Dynamic border
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: theme.colorScheme.primary, width: 2),
+  @override
+  Widget build(BuildContext context) {
+    final isJunior = _collegeType == 'junior';
+    return SetupPage(
+      title: 'Attendance Targets',
+      subtitle: 'Set these to match your college\'s rules.',
+      onBack: () => Navigator.pop(context),
+      onNext: _saveData,
+      nextLabel: widget.isEditMode ? 'Save' : 'Next',
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Column(
+          children: [
+            _TargetRow(
+              title: 'Overall',
+              detail: 'All your lectures together',
+              controller: overallController,
+              onSubmitted: isJunior ? _saveData : null,
+            ),
+            if (!isJunior) ...[
+              const Divider(height: 1, indent: 16),
+              _TargetRow(
+                title: 'Each subject',
+                detail: 'Minimum in every subject',
+                controller: subjectController,
+                onSubmitted: _saveData,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// What a target is for, with its percentage beside it.
+class _TargetRow extends StatelessWidget {
+  const _TargetRow({
+    required this.title,
+    required this.detail,
+    required this.controller,
+    this.onSubmitted,
+  });
+
+  final String title;
+  final String detail;
+  final TextEditingController controller;
+
+  /// Null moves on to the next field.
+  final VoidCallback? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor, // ✅ Dynamic Background
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-      ),
-      // Two text fields with no scroll view could not survive the soft
-      // keyboard. The LayoutBuilder keeps the nav buttons pinned to the bottom
-      // on a tall screen (minHeight + spaceBetween) while letting the whole
-      // column scroll once the keyboard shrinks the viewport — a Spacer cannot
-      // do that job inside a scroll view.
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                  vertical: 16,
+    return Padding(
+      padding: const EdgeInsets.all(AppDimens.space16),
+      child: Row(
+        spacing: AppDimens.space16,
+        children: [
+          Expanded(
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppDimens.space2,
+                children: [
+                  Text(title, style: theme.textTheme.titleMedium),
+                  Text(
+                    detail,
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 104,
+            child: Semantics(
+              label: '$title. $detail',
+              child: TextField(
+                controller: controller,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 32,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Attendance Requirements',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: theme.textTheme.bodyLarge?.color,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _collegeType == 'junior'
-                                ? 'Default requirement is 75% overall — edit it to match your college requirements.'
-                                : 'Default values are pre-filled — edit them to match your college requirements.',
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: theme.textTheme.bodyMedium?.color
-                                  ?.withValues(alpha: 0.7),
-                              height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          Text(
-                            'Overall Attendance Required (%)',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: theme.textTheme.bodyMedium?.color,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: overallController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            style: TextStyle(
-                              color: theme.textTheme.bodyLarge?.color,
-                            ),
-                            decoration: _inputStyle('e.g. 75 (default)', theme),
-                          ),
-
-                          if (_collegeType != 'junior') ...[
-                            const SizedBox(height: 24),
-                            Text(
-                              'Minimum Attendance Per Subject (%)',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: theme.textTheme.bodyMedium?.color,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: subjectController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              style: TextStyle(
-                                color: theme.textTheme.bodyLarge?.color,
-                              ),
-                              decoration: _inputStyle(
-                                'e.g. 70 (default)',
-                                theme,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-
-                      SetupNavButtons(
-                        onBack: () => Navigator.pop(context),
-                        onNext: _saveData,
-                        nextLabel: widget.isEditMode ? 'Save Changes' : 'Next',
-                      ),
-                    ],
-                  ),
+                textInputAction: onSubmitted == null
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: theme.scaffoldBackgroundColor,
+                  suffixText: '%',
+                  suffixStyle: theme.textTheme.bodyLarge,
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

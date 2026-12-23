@@ -12,8 +12,10 @@ import 'package:attend_ease/services/attendance_forecast_service.dart';
 import 'package:attend_ease/services/cloud_sync_service.dart';
 import 'package:attend_ease/services/pdf_attendance_import_service.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/theme/container_transform.dart';
 import 'package:attend_ease/theme/attendance_chart_palette.dart';
 import 'package:attend_ease/utils/attendance_projection.dart';
+import 'package:attend_ease/utils/forecast_plan.dart';
 import 'package:attend_ease/widgets/attendance_history_chart.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/widgets/attendance_line_chart.dart';
@@ -274,16 +276,21 @@ void main() {
     );
     tester.view.physicalSize = const Size(320, 740);
     await tester.pumpAndSettle();
-    final forecastTheme = Theme.of(tester.element(chart));
-    expect(forecastTheme.cardTheme.color, forecastTheme.colorScheme.surface);
+    // Same colours as every other screen.
     expect(
-      forecastTheme.scaffoldBackgroundColor,
-      isNot(forecastTheme.cardTheme.color),
+      Theme.of(tester.element(chart)).cardTheme.color,
+      AppTheme.lightTheme.cardTheme.color,
     );
 
+    final weekly = find.text('Every week');
+    await tester.ensureVisible(weekly);
+    await tester.tap(weekly);
+    await tester.pumpAndSettle();
     final choose = find.text('Choose times');
     expect(find.widgetWithText(FilterChip, 'Mon'), findsOneWidget);
-    expect(find.text('7:00 AM'), findsOneWidget);
+    // Nothing is planned until the student picks something.
+    expect(find.text('No times selected'), findsOneWidget);
+    expect(tester.widget<AttendanceLineChart>(chart).projected, hasLength(2));
     expect(find.text('6:00 PM'), findsNothing);
     await tester.ensureVisible(choose);
     await tester.tap(choose);
@@ -291,7 +298,6 @@ void main() {
     expect(find.text('Morning'), findsOneWidget);
     expect(find.text('Afternoon'), findsOneWidget);
     expect(find.text('Evening'), findsOneWidget);
-    await tester.tap(find.text('Clear'));
     final evening = find.text('6:00 PM');
     await tester.ensureVisible(evening);
     await tester.tap(evening);
@@ -304,6 +310,9 @@ void main() {
       'Skip 6:00 PM',
     );
 
+    // The verdict that appeared may have moved it.
+    await tester.ensureVisible(choose);
+    await tester.pumpAndSettle();
     await tester.tap(choose);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear'));
@@ -332,25 +341,11 @@ void main() {
       ),
       chart,
     );
-    final mode = find.text('Date range');
+    final mode = find.text('A trip');
     tester.view.physicalSize = const Size(320, 740);
     await tester.pumpAndSettle();
-    final modes = [
-      'Days & times',
-      'Lecture count',
-      'Specific dates',
-      'Date range',
-    ];
-    final top = tester
-        .getTopLeft(
-          find.ancestor(of: mode, matching: find.byType(InkWell)).first,
-        )
-        .dy;
-    for (final option in modes) {
-      final button = find
-          .ancestor(of: find.text(option), matching: find.byType(InkWell))
-          .first;
-      expect(tester.getTopLeft(button).dy, top);
+    for (final option in ['Some days', 'A trip', 'Every week', 'A number']) {
+      expect(find.text(option), findsOneWidget);
     }
     await tester.ensureVisible(mode);
     await tester.pumpAndSettle();
@@ -411,17 +406,26 @@ void main() {
       tester.widget<AttendanceLineChart>(chart).projected.last.label,
       'Skip date range (1 lecture)',
     );
-    final impact = find.text('Impact of your planned absence');
-    final whatIf = find.text('What if I miss lectures?');
+    // The answer, right under the choice that led to it, below the graph.
+    final verdict = find.text('Careful with $subjectName');
+    final question = find.text('Can I take time off?');
+    expect(verdict, findsNothing);
+    final result = find.textContaining('This assumes you attend everything');
+    expect(
+      tester.getBottomLeft(question).dy,
+      lessThan(tester.getTopLeft(result).dy),
+    );
     expect(
       tester.getBottomLeft(chart).dy,
-      lessThan(tester.getTopLeft(whatIf).dy),
+      lessThan(tester.getTopLeft(question).dy),
     );
-    expect(
-      tester.getBottomLeft(whatIf).dy,
-      lessThan(tester.getTopLeft(impact).dy),
-    );
+    final details = find.text('See every subject');
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
     expect(find.text('End of term with this plan'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     final scope = find.byType(DropdownButton<int>);
     await tester.ensureVisible(scope);
     await tester.pumpAndSettle();
@@ -551,25 +555,18 @@ void main() {
     });
     expect(tester.widget<AttendanceHistoryChart>(chart).history.last.pct, 50);
 
-    expect(find.text('Timetable'), findsNothing);
-    expect(
-      find.text('Based on the weekly timetable in Profile.'),
-      findsOneWidget,
-    );
-    final count = find.text('Lecture count');
+    final count = find.text('A number');
     await tester.ensureVisible(count);
     await tester.tap(count);
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
 
-    final termEnd = find.text('Tentative term end');
+    final termEnd = find.text('Term ends 5 Oct 2026');
     await tester.ensureVisible(termEnd);
-    final termRow = find.ancestor(of: termEnd, matching: find.byType(ListTile));
-    final reset = find.byTooltip('Use estimated date');
-    final edit = find.byTooltip('Edit term end');
-    expect(find.descendant(of: termRow, matching: reset), findsOneWidget);
-    expect(find.descendant(of: termRow, matching: edit), findsOneWidget);
-    expect(find.text('5 Oct 2026'), findsOneWidget);
+    await tester.pumpAndSettle();
+    final reset = find.byTooltip('Use an estimated date');
+    expect(reset, findsOneWidget);
+    expect(find.text('Change'), findsOneWidget);
     await tester.runAsync(() async {
       await tester.tap(reset);
       for (var i = 0; i < 50 && reset.evaluate().isNotEmpty; i++) {
@@ -579,13 +576,13 @@ void main() {
       expect((await service.load()).termEndDay, isNull);
     });
     expect(reset, findsNothing);
-    expect(find.textContaining('Estimated'), findsOneWidget);
+    expect(find.textContaining('We\'re guessing 26 Oct 2026'), findsOneWidget);
     expect(
       tester.widget<AttendanceHistoryChart>(chart).geometry.end,
       DateTime(2026, 10, 26),
     );
 
-    final pickEnd = find.text('Set your tentative term end date first');
+    final pickEnd = find.text('Set date');
     await tester.ensureVisible(pickEnd);
     await tester.tap(pickEnd);
     await tester.pumpAndSettle();
@@ -597,10 +594,18 @@ void main() {
     expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final slide = tester.widget<SlideTransition>(
-      find.ancestor(of: page, matching: find.byType(SlideTransition)).first,
+    // Closing shrinks the page back into the button that opened it.
+    final morph = find.ancestor(
+      of: page,
+      matching: find.byType(ContainerTransformTransition),
     );
-    expect(slide.position.value.dx, inExclusiveRange(0, 0.08));
+    expect(morph, findsOneWidget);
+    final button = tester.widget<ContainerTransformTransition>(morph).origin;
+    expect(button.rect.width, lessThan(390));
+    final closing = tester.getSize(
+      find.descendant(of: morph, matching: find.byType(Material)).first,
+    );
+    expect(closing.height, inExclusiveRange(button.rect.height, 780));
     await tester.pumpAndSettle();
     expect(page, findsNothing);
     expect(forecast, findsOneWidget);
@@ -823,5 +828,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(position.pixels, lessThan(before));
     expect(find.text('100% → 100%'), findsNothing);
+  });
+
+  group('plan verdicts', () {
+    // Mondays: one lecture attended, one missed, three still to come.
+    Future<PlanOutcome> plan(Set<int> weekdays, {double target = 50}) async {
+      final report = await service.load();
+      return PlanOutcome.fromScenario(
+        report: report,
+        end: DateTime(2026, 10, 5),
+        target: target,
+        subjects: report.subjects,
+        scenario: CustomScenario(skipWeekdays: weekdays),
+      )!;
+    }
+
+    test('budgets match what a subject can still miss', () async {
+      final report = await service.load();
+      final budget = SubjectBudget.build(
+        report: report,
+        subjects: report.subjects,
+        end: DateTime(2026, 10, 5),
+      ).single;
+      // 4 of 5 is 80%, so a 70% target leaves room for none: 3 of 5 is 60%.
+      expect((budget.left, budget.target, budget.maxMiss), (3, 70, 0));
+    });
+
+    test('says no, and how many to keep, when overall falls short', () async {
+      final outcome = await plan({DateTime.monday});
+      expect(outcome.missed, 3);
+      expect(outcome.finalPercent, 20);
+      expect(outcome.verdict, PlanVerdict.overallShort);
+      expect(outcome.shortfall, 2);
+    });
+
+    test('flags a subject even when overall is fine', () async {
+      final outcome = await plan({DateTime.monday}, target: 20);
+      expect(outcome.verdict, PlanVerdict.subjectsShort);
+      expect(outcome.subjects.single.name, subjectName);
+    });
+
+    test('separates no classes from a target that was already lost', () async {
+      expect((await plan({DateTime.friday})).verdict, PlanVerdict.noClasses);
+      expect(
+        (await plan({DateTime.friday}, target: 90)).verdict,
+        PlanVerdict.outOfReach,
+      );
+    });
   });
 }
