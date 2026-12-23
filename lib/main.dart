@@ -15,6 +15,7 @@ import 'screens/web/web_platform.dart';
 import 'screens/web/web_pull_to_refresh.dart';
 import 'screens/web/web_rendering.dart';
 import 'screens/web/website_theme.dart';
+import 'services/auth_service.dart';
 import 'services/haptics.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
@@ -37,7 +38,10 @@ void main() async {
   // here and move the rest off the critical path.
   if (kIsWeb) {
     final path = Uri.base.path;
-    final opensPublicWebsite = path == '/web' || path.startsWith('/web/');
+    final opensPublicWebsite =
+        path == '/web' ||
+        path.startsWith('/web/') ||
+        (path == '/' && !await AuthService.hasLocalAccount());
     if (!opensPublicWebsite) unawaited(AppRouter.watchWebSession());
 
     // The shader warm-up is deliberately NOT awaited on web. It exists to stop
@@ -69,7 +73,13 @@ void main() async {
     // Keep the HTML loader visible until the initial route has painted.
     AppRouter.deferWebFirstFrame();
     runApp(const AttendEaseApp());
-    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    // The web engine reports a frame only along with one drawn at least 100 ms
+    // later. A page where nothing moves never draws another, which left the
+    // loading screen up until the visitor touched something. Keep frames coming
+    // until the first is reported.
+    while (!WidgetsBinding.instance.firstFrameRasterized) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
     notifyWebViewReady();
     if (opensPublicWebsite) {
       unawaited(

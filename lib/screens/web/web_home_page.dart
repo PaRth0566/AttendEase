@@ -133,7 +133,7 @@ class _Intro extends StatelessWidget {
         Semantics(
           header: true,
           child: Text(
-            'Plan your attendance',
+            'Know which lectures you can miss',
             style: display(
               wide ? 48 : 36,
               p.ink,
@@ -145,9 +145,11 @@ class _Intro extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 408),
+          constraints: const BoxConstraints(maxWidth: 480),
           child: Text(
-            'Upload your SVKM SAP report to check your attendance and see which lectures you can afford to miss.',
+            'Import your SVKM SAP attendance report. AttendEase works out how '
+            'many lectures you can skip in each subject and what a day off '
+            'will cost you.',
             style: sans(16, p.muted, height: 1.5),
           ),
         ),

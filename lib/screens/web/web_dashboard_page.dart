@@ -144,6 +144,11 @@ class _DashboardBody extends StatelessWidget {
         if (r.hasDailyRecords) ...[
           _WeekSection(plan: week, report: r),
           sectionGap,
+        ],
+        // Subjects before the graphs: "which one is tight?" comes first.
+        _SubjectLedger(report: r, stats: stats, toneOf: subjectTone),
+        sectionGap,
+        if (r.hasDailyRecords) ...[
           WebSection(
             title: "Where you'll finish",
             note:
@@ -152,10 +157,6 @@ class _DashboardBody extends StatelessWidget {
             child: WebProjection(report: r, overallTarget: target),
           ),
           sectionGap,
-        ],
-        _SubjectLedger(report: r, stats: stats, toneOf: subjectTone),
-        sectionGap,
-        if (r.hasDailyRecords) ...[
           WebSection(
             title: 'Term at a glance',
             note: 'Share of each day’s lectures you attended.',
@@ -309,9 +310,11 @@ class _Headline extends StatelessWidget {
     final m = marginLectures(attended, total, target);
     final t = formatPercent(target);
     if (m == null) return 'A 100% target can\'t be recovered after an absence.';
-    if (m > 0) return 'Room for $m more ${m == 1 ? 'absence' : 'absences'} overall.';
-    if (m == 0) return 'One more absence would take you below $t.';
-    return 'Attend the next ${-m} lecture${m == -1 ? '' : 's'} to reach $t.';
+    if (m > 0) {
+      return 'You can miss the next ${m == 1 ? 'lecture' : '$m lectures'}';
+    }
+    if (m == 0) return 'Don\'t miss the next lecture';
+    return 'Attend the next ${m == -1 ? 'lecture' : '${-m} lectures'} to reach $t';
   }
 
   @override
@@ -364,7 +367,17 @@ class _Headline extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Text(_sentence(), style: sans(16, p.ink, weight: FontWeight.w600, height: 1.4)),
+        // The answer people came for, so it reads before the small print.
+        Text(
+          _sentence(),
+          style: display(
+            narrow ? 22 : 26,
+            tone == WebTone.neutral ? p.ink : p.tone(tone),
+            weight: FontWeight.w700,
+            height: 1.25,
+            spacing: -.5,
+          ),
+        ),
         const SizedBox(height: 12),
         if (total > 0) ...[
           WebMeter(value: percent / 100, color: p.accent, target: target / 100),

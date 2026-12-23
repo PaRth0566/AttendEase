@@ -101,18 +101,17 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
     super.dispose();
   }
 
-  void _openTerms() {
-    if (widget.embedded && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
-    context.go('/web/terms');
-  }
+  void _openTerms() => _openPage('/web/terms');
+  void _openFaq() => _openPage('/web/faq');
 
-  void _openFaq() {
-    if (widget.embedded && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
+  /// From the dialog, a new tab: closing the dialog steps the browser's history
+  /// back, which would undo a navigation made at the same moment.
+  void _openPage(String path) {
+    if (widget.embedded) {
+      openExternal(Uri.base.resolve(path).toString());
+    } else {
+      context.go(path);
     }
-    context.go('/web/faq');
   }
 
   double get _overall {

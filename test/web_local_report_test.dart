@@ -1311,7 +1311,7 @@ void main() {
         if (widget is! Image) return false;
         final image = widget.image;
         return image is AssetImage &&
-            image.assetName == 'assets/icon/app_icon2.png';
+            image.assetName == 'assets/icon/app_icon_small.png';
       }),
     );
     final shareButton = find.byType(WebWhatsAppShareButton);
@@ -1355,8 +1355,12 @@ void main() {
         testWidgets('home $tag', (tester) async {
           await pumpAt(tester, '/web/home', size: size, mode: mode);
           expect(find.byType(WebHomePage), findsOneWidget);
-          expect(find.text('Plan your attendance'), findsOneWidget);
-          expect(find.text('Sample timetable'), findsOneWidget);
+          expect(find.text('Know which lectures you can miss'), findsOneWidget);
+          // Sections build as they near the screen; on the smallest phone this
+          // one is still below it.
+          if (size.width > 320) {
+            expect(find.text('Sample timetable'), findsOneWidget);
+          }
           expect(shareButton, findsOneWidget);
           expect(find.text('Share on WhatsApp'), findsOneWidget);
           expect(headerLogo, findsOneWidget);

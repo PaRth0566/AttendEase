@@ -931,7 +931,7 @@ class WebWordmark extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Image.asset(
-          'assets/icon/app_icon2.png',
+          'assets/icon/app_icon_small.png',
           width: 28,
           height: 28,
           excludeFromSemantics: true,
