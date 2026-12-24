@@ -23,6 +23,7 @@ import '../../widgets/attendance_line_chart.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/timetable_questions.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 const attendanceForecastLabel = 'Attendance Forecast';
 
@@ -1350,19 +1351,14 @@ class _ForecastModeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final lightSelection = selected && theme.brightness == Brightness.light;
-    final shape = GlassBorder(
-      borderRadius: AppDimens.brMd,
-      brightness: theme.brightness,
-      tint: selected ? theme.colorScheme.primary : null,
-    );
+    final accent = GlassButtons.accent(theme.brightness);
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        shape: shape,
+        shape: GlassButtons.choiceShape(theme.brightness),
         clipBehavior: Clip.antiAlias,
-        color: selected ? theme.chipTheme.selectedColor : Colors.transparent,
+        color: GlassButtons.choiceFill(theme.brightness, selected: selected),
         child: InkWell(
           onTap: onPressed,
           child: Container(
@@ -1376,19 +1372,15 @@ class _ForecastModeButton extends StatelessWidget {
                 Icon(
                   icon,
                   size: 18,
-                  color: selected
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant,
+                  color: selected ? accent : theme.colorScheme.onSurfaceVariant,
                 ),
                 Flexible(
                   child: Text(
                     label,
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: lightSelection
-                          ? theme.colorScheme.primary
-                          : selected
-                          ? theme.colorScheme.onSurface
+                      color: selected
+                          ? accent
                           : theme.colorScheme.onSurfaceVariant,
                       letterSpacing: 0,
                     ),

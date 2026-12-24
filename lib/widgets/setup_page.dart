@@ -4,6 +4,7 @@ import '../theme/app_breakpoints.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_theme.dart';
 import 'app_buttons.dart';
+import '../theme/glass_button.dart';
 
 /// The layout shared by the pages that set up a semester, in the wizard and
 /// when opened again from Profile: a title, one line on what to do, the content
@@ -121,16 +122,24 @@ class SetupAddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Brightness brightness = Theme.of(context).brightness;
     return IconButton.filled(
       tooltip: tooltip,
       icon: const Icon(Icons.add_rounded),
       onPressed: onPressed,
-      style: IconButton.styleFrom(
-        backgroundColor: AppTheme.primaryBlue,
-        foregroundColor: Colors.white,
-        fixedSize: const Size.square(52),
-        shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
-      ),
+      style: GlassButtons.enabled
+          ? GlassButtons.style(
+              brightness,
+              ink: GlassButtons.accent(brightness),
+              radius: AppDimens.radiusMd,
+              fixedSize: const Size.square(52),
+            )
+          : IconButton.styleFrom(
+              backgroundColor: AppTheme.primaryBlue,
+              foregroundColor: Colors.white,
+              fixedSize: const Size.square(52),
+              shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
+            ),
     );
   }
 }

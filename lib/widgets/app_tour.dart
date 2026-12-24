@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 import '../services/haptics.dart';
+import '../theme/glass_button.dart';
 
 /// App-wide guided tour: one walkthrough across Dashboard → Calendar → Profile.
 ///
@@ -494,8 +495,21 @@ class _TourBubbleState extends State<TourBubble> {
                               ),
                             _FooterButton(
                               label: widget.primaryLabel,
-                              color: widget.primaryFilled ? Colors.white : p.accent,
-                              background: widget.primaryFilled ? p.accent : null,
+                              color: GlassButtons.enabled
+                                  ? GlassButtons.accent(
+                                      Theme.of(context).brightness,
+                                    )
+                                  : widget.primaryFilled
+                                  ? Colors.white
+                                  : p.accent,
+                              background: !widget.primaryFilled
+                                  ? null
+                                  : GlassButtons.enabled
+                                  ? GlassButtons.choiceFill(
+                                      Theme.of(context).brightness,
+                                      selected: true,
+                                    )
+                                  : p.accent,
                               bold: true,
                               onTap: widget.onNext,
                             ),

@@ -35,8 +35,8 @@ import '../../widgets/terms_notice.dart';
 import '../dashboard/attendance_forecast_screen.dart';
 import '../root/tab_page_state.dart';
 import '../web/web_account_navigation.dart';
-import '../../theme/app_theme.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -396,15 +396,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             child: const Text('Stay Logged In'),
           ),
           ElevatedButton(
-            // The label's colour rides on the button's own foregroundColor
-            // rather than a raw TextStyle on the Text, so no call site here
-            // constructs a TextStyle from scratch — the pattern that resets
-            // fontFamily to null wherever the receiving widget replaces its
-            // style instead of merging.
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(dialogCtx),
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Log Out Anyway'),
           ),
@@ -434,10 +426,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(dialogCtx),
             onPressed: () {
               Haptics.heavy();
               Navigator.pop(dialogCtx, true);
@@ -465,10 +454,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(dialogCtx),
             onPressed: () {
               Haptics.heavy();
               Navigator.pop(dialogCtx, true);
@@ -1308,17 +1294,12 @@ class _StrengthPicker extends StatelessWidget {
                 button: true,
                 selected: strength == value,
                 child: Material(
-                  color: strength == value
-                      ? AppTheme.primaryBlue
-                      : Glass.sunken(theme.brightness),
-                  clipBehavior: Clip.antiAlias,
-                  shape: GlassBorder(
-                    borderRadius: AppDimens.brMd,
-                    brightness: theme.brightness,
-                    rim: strength == value
-                        ? GlassRim.accent
-                        : GlassRim.surface,
+                  color: GlassButtons.choiceFill(
+                    theme.brightness,
+                    selected: strength == value,
                   ),
+                  clipBehavior: Clip.antiAlias,
+                  shape: GlassButtons.choiceShape(theme.brightness),
                   child: InkWell(
                     onTap: () => onChanged(strength),
                     child: SizedBox(
@@ -1327,7 +1308,9 @@ class _StrengthPicker extends StatelessWidget {
                         child: Text(
                           label,
                           style: theme.textTheme.labelLarge?.copyWith(
-                            color: strength == value ? Colors.white : null,
+                            color: strength == value
+                                ? GlassButtons.accent(theme.brightness)
+                                : null,
                           ),
                         ),
                       ),

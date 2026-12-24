@@ -14,8 +14,7 @@ import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/setup_page.dart';
 import '../../widgets/timetable_questions.dart';
-import '../../theme/app_theme.dart';
-import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class TimetableSetupScreen extends StatefulWidget {
   final bool isEditMode;
@@ -225,17 +224,12 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
               excludeSemantics: true,
               onTap: () => _selectDay(day),
               child: Material(
-                color: day == _selectedDay
-                    ? AppTheme.primaryBlue
-                    : theme.cardTheme.color,
-                clipBehavior: Clip.antiAlias,
-                shape: GlassBorder(
-                  borderRadius: AppDimens.brMd,
-                  brightness: theme.brightness,
-                  rim: day == _selectedDay
-                      ? GlassRim.accent
-                      : GlassRim.surface,
+                color: GlassButtons.choiceFill(
+                  theme.brightness,
+                  selected: day == _selectedDay,
                 ),
+                clipBehavior: Clip.antiAlias,
+                shape: GlassButtons.choiceShape(theme.brightness),
                 child: InkWell(
                   onTap: () => _selectDay(day),
                   child: SizedBox(
@@ -244,7 +238,9 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
                       child: Text(
                         name.substring(0, 3),
                         style: theme.textTheme.labelLarge?.copyWith(
-                          color: day == _selectedDay ? Colors.white : null,
+                          color: day == _selectedDay
+                              ? GlassButtons.accent(theme.brightness)
+                              : null,
                         ),
                       ),
                     ),

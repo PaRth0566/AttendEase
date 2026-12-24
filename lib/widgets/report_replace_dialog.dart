@@ -4,6 +4,7 @@ import '../services/report_owner_check.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
+import '../theme/glass_button.dart';
 
 /// Asks whether to throw away everything the app holds and rebuild it from a
 /// report belonging to a different student or course.
@@ -148,9 +149,8 @@ class _ReportReplaceDialog extends StatelessWidget {
         const SizedBox(width: AppDimens.space4),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
-          style: FilledButton.styleFrom(
-            backgroundColor: c.danger,
-            foregroundColor: Colors.white,
+          style: GlassButtons.destructive(
+            context,
             padding: const EdgeInsets.symmetric(
               horizontal: AppDimens.space20,
               vertical: AppDimens.space12,

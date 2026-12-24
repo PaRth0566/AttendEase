@@ -13,6 +13,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/college_section_selector.dart';
 import '../../widgets/setup_page.dart';
+import '../../theme/glass_button.dart';
 
 class BasicInfoScreen extends StatefulWidget {
   final bool isEditMode;
@@ -247,10 +248,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(context),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Save and delete'),
           ),

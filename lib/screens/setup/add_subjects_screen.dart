@@ -12,6 +12,7 @@ import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/setup_page.dart';
+import '../../theme/glass_button.dart';
 
 class AddSubjectsScreen extends StatefulWidget {
   final bool isEditMode;
@@ -135,10 +136,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(context),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),

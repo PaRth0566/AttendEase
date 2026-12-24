@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import '../../widgets/app_tooltip.dart';
 import '../setup/restore_failed_screen.dart';
 import '../web/web_account_navigation.dart';
+import '../../theme/glass_button.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
 /// spinner to the button the user actually pressed, and to disable the other
@@ -586,11 +587,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : _loginWithEmail,
                           child: _loadingAction == _LoadingAction.email
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
                                   child: CircularProgressIndicator(
-                                    color: Colors.white,
+                                    color: GlassButtons.spinner(context),
                                     strokeWidth: 2,
                                   ),
                                 )
@@ -666,19 +667,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                   color: theme.colorScheme.primary,
                                 ),
                               )
-                            : Icon(
-                                Icons.person_outline_rounded,
-                                color: theme.colorScheme.primary,
-                                size: 24,
-                              ),
-                        label: Text(
-                          'Continue as Guest',
-                          style: TextStyle(
-                            color: theme.colorScheme.primary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                            : const Icon(Icons.person_outline_rounded, size: 24),
+                        label: const Text('Continue as Guest'),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                         ),

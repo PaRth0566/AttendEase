@@ -15,6 +15,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({super.key});
@@ -430,12 +431,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            // Label colour via foregroundColor rather than a raw TextStyle on
-            // the Text.
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(ctx),
             onPressed: () async {
               if (deleteController.text == 'DELETE') {
                 Haptics.heavy();

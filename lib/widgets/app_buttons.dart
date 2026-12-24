@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/glass_button.dart';
+
 /// Full-width primary action button with an inline loading state.
 ///
 /// Kills the repeated `SizedBox(width: double.infinity, child: ElevatedButton(...))`
@@ -23,10 +25,13 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = loading
-        ? const SizedBox(
+        ? SizedBox(
             height: 20,
             width: 20,
-            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+            child: CircularProgressIndicator(
+              color: GlassButtons.spinner(context),
+              strokeWidth: 2,
+            ),
           )
         : (icon != null
             ? Row(

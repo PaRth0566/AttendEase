@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_dimens.dart';
 import 'app_page_transition.dart';
+import 'glass_button.dart';
 import 'glass_surface.dart';
 import 'haptic_splash.dart';
 
@@ -86,7 +87,8 @@ class AppTheme {
     Radius.circular(30),
   );
 
-  /// Light through a coloured button. A disabled one is not lit.
+  /// Light through one of the website's coloured buttons. A disabled one is not
+  /// lit.
   static Widget _litButton(
     BuildContext context,
     Set<WidgetState> states,
@@ -103,6 +105,19 @@ class AppTheme {
       child: child,
     );
   }
+
+  /// The full-size button: blue words on the [main] one, plain on the rest.
+  static ButtonStyle _glassButton(Brightness brightness, {bool main = false}) =>
+      GlassButtons.style(
+        brightness,
+        ink: main
+            ? GlassButtons.accent(brightness)
+            : GlassButtons.plain(brightness),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+        textStyle: _f(
+          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      );
 
   static final ThemeData lightTheme = HapticSplashFactory.applyTo(_light);
   static final ThemeData darkTheme = HapticSplashFactory.applyTo(_dark);
@@ -211,49 +226,58 @@ class AppTheme {
       margin: EdgeInsets.zero,
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: primaryBlue,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.light,
-          rim: GlassRim.accent,
-        ),
-        backgroundBuilder: _litButton,
-        textStyle: _f(
-          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-      ),
+      style: GlassButtons.enabled
+          ? _glassButton(Brightness.light, main: true)
+          : ElevatedButton.styleFrom(
+            backgroundColor: primaryBlue,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.light,
+              rim: GlassRim.accent,
+            ),
+            backgroundBuilder: _litButton,
+            textStyle: _f(
+              const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: primaryBlue,
-        foregroundColor: Colors.white,
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.light,
-          rim: GlassRim.accent,
-        ),
-        backgroundBuilder: _litButton,
-      ),
+      style: GlassButtons.enabled
+          ? GlassButtons.style(
+              Brightness.light,
+              ink: GlassButtons.accent(Brightness.light),
+            )
+          : FilledButton.styleFrom(
+            backgroundColor: primaryBlue,
+            foregroundColor: Colors.white,
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.light,
+              rim: GlassRim.accent,
+            ),
+            backgroundBuilder: _litButton,
+          ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: primaryBlue,
-        backgroundColor: Glass.raised(Brightness.light),
-        side: BorderSide.none,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.light,
-          rim: GlassRim.floating,
-        ),
-        textStyle: _f(
-          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-      ),
+      style: GlassButtons.enabled
+          ? _glassButton(Brightness.light)
+          : OutlinedButton.styleFrom(
+            foregroundColor: primaryBlue,
+            backgroundColor: Glass.raised(Brightness.light),
+            side: BorderSide.none,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.light,
+              rim: GlassRim.floating,
+            ),
+            textStyle: _f(
+              const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -558,49 +582,58 @@ class AppTheme {
       margin: EdgeInsets.zero,
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: primaryBlue,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.dark,
-          rim: GlassRim.accent,
-        ),
-        backgroundBuilder: _litButton,
-        textStyle: _f(
-          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-      ),
+      style: GlassButtons.enabled
+          ? _glassButton(Brightness.dark, main: true)
+          : ElevatedButton.styleFrom(
+            backgroundColor: primaryBlue,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.dark,
+              rim: GlassRim.accent,
+            ),
+            backgroundBuilder: _litButton,
+            textStyle: _f(
+              const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: primaryBlue,
-        foregroundColor: Colors.white,
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.dark,
-          rim: GlassRim.accent,
-        ),
-        backgroundBuilder: _litButton,
-      ),
+      style: GlassButtons.enabled
+          ? GlassButtons.style(
+              Brightness.dark,
+              ink: GlassButtons.accent(Brightness.dark),
+            )
+          : FilledButton.styleFrom(
+            backgroundColor: primaryBlue,
+            foregroundColor: Colors.white,
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.dark,
+              rim: GlassRim.accent,
+            ),
+            backgroundBuilder: _litButton,
+          ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Glass.accentDark,
-        backgroundColor: Glass.raised(Brightness.dark),
-        side: BorderSide.none,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const GlassBorder(
-          borderRadius: _capsule,
-          brightness: Brightness.dark,
-          rim: GlassRim.floating,
-        ),
-        textStyle: _f(
-          const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-      ),
+      style: GlassButtons.enabled
+          ? _glassButton(Brightness.dark)
+          : OutlinedButton.styleFrom(
+            foregroundColor: Glass.accentDark,
+            backgroundColor: Glass.raised(Brightness.dark),
+            side: BorderSide.none,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+            shape: const GlassBorder(
+              borderRadius: _capsule,
+              brightness: Brightness.dark,
+              rim: GlassRim.floating,
+            ),
+            textStyle: _f(
+              const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(

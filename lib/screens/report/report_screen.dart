@@ -23,6 +23,7 @@ import '../../widgets/callout_box.dart';
 import '../../widgets/pressable.dart';
 import 'subject_detail_screen.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class ReportScreen extends StatefulWidget {
   final List<Subject>? overrideSubjects;
@@ -1026,7 +1027,6 @@ class _ReportScreenState extends State<ReportScreen> {
                                     size: 16,
                                   ),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: theme.colorScheme.primary,
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 12,
                                       horizontal: 8,
@@ -1056,7 +1056,6 @@ class _ReportScreenState extends State<ReportScreen> {
                                     size: 16,
                                   ),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: theme.colorScheme.primary,
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 12,
                                       horizontal: 8,
@@ -1113,11 +1112,11 @@ class _ReportScreenState extends State<ReportScreen> {
                               padding: const EdgeInsets.symmetric(vertical: 14),
                             ),
                             child: _isGenerating
-                                ? const SizedBox(
+                                ? SizedBox(
                                     height: 20,
                                     width: 20,
                                     child: CircularProgressIndicator(
-                                      color: Colors.white,
+                                      color: GlassButtons.spinner(context),
                                       strokeWidth: 2,
                                     ),
                                   )
@@ -1276,7 +1275,6 @@ class _ReportScreenState extends State<ReportScreen> {
         icon: const Icon(Icons.ios_share_rounded, size: 18),
         label: const Text('Export & Share PDF'),
         style: OutlinedButton.styleFrom(
-          foregroundColor: theme.colorScheme.primary,
           padding: const EdgeInsets.symmetric(vertical: 12),
         ),
       ),

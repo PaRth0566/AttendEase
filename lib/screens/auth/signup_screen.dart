@@ -91,12 +91,6 @@ class _SignupScreenState extends State<SignupScreen> {
             ),
             actions: [
               ElevatedButton(
-                // Label colour via foregroundColor rather than a raw TextStyle
-                // on the Text.
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  foregroundColor: Colors.white,
-                ),
                 onPressed: () {
                   context.pop(); // Close dialog
                   if (kIsWeb) {

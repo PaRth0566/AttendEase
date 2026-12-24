@@ -30,6 +30,7 @@ import '../root/tab_page_state.dart';
 import '../../widgets/app_tooltip.dart';
 import '../web/web_account_navigation.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -689,11 +690,13 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
           ),
           const SizedBox(width: AppDimens.space4),
           FilledButton(
-            // The app's own green/red, the same pair the day's cards and the
-            // pill that opened this dialog are painted with.
-            style: FilledButton.styleFrom(
-              backgroundColor: tint,
-              foregroundColor: Colors.white,
+            // Green or red words, as on the pill that opened this dialog.
+            style: GlassButtons.words(
+              dialogCtx,
+              present
+                  ? c.onSuccessContainer
+                  : GlassButtons.danger(theme.brightness),
+              fill: tint,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppDimens.space20,
                 vertical: AppDimens.space12,
@@ -870,12 +873,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             child: const Text('Cancel'),
           ),
           ElevatedButton.icon(
-            // c.danger, not Colors.red — the app has one red, and it is the
-            // same one the "Absent" dot on this very card is painted with.
-            style: ElevatedButton.styleFrom(
-              backgroundColor: c.danger,
-              foregroundColor: Colors.white,
-            ),
+            style: GlassButtons.destructive(dialogCtx),
             onPressed: () {
               Haptics.heavy();
               Navigator.pop(dialogCtx, true);
@@ -1231,7 +1229,6 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                           },
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      disabledBackgroundColor: theme.dividerColor,
                     ),
                     child: const Text(
                       'Save Record',

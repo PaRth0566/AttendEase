@@ -13,6 +13,7 @@ import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/app_overlays.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
 ///
@@ -664,7 +665,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                 onPressed: _busy ? null : _disconnect,
                 style: _actionButtonStyle.copyWith(
                   foregroundColor: WidgetStatePropertyAll(
-                    theme.extension<AppColors>()!.danger,
+                    GlassButtons.danger(theme.brightness),
                   ),
                 ),
                 icon: const Icon(Icons.link_off),
