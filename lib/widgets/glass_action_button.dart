@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../services/haptics.dart';
 import '../theme/glass_nav_theme.dart';
 import 'clear_glass.dart';
+import 'glass_drops.dart';
 import 'glass_rim.dart';
 
 /// A floating action pill cut from the same glass as the bottom nav bar.
@@ -31,7 +35,15 @@ class GlassActionButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onPressed,
+    this.bud,
+    this.shown = 1,
   });
+
+  /// What it grows out of. Only [ClearGlass] can.
+  final GlassBud? bud;
+
+  /// How far it has grown, 0 to 1. The label and the shadow come last.
+  final double shown;
 
   final IconData icon;
 
@@ -39,6 +51,8 @@ class GlassActionButton extends StatelessWidget {
   final String label;
 
   final VoidCallback onPressed;
+
+  double get _late => ((shown - 0.55) / 0.35).clamp(0, 1);
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +94,7 @@ class GlassActionButton extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 280),
       child: IntrinsicWidth(
         child: CustomPaint(
-          painter: brightness == Brightness.dark
+          painter: clear || brightness == Brightness.dark
               ? null
               : const CapsuleShadowPainter(color: GlassNavTheme.shadow),
           foregroundPainter:
@@ -91,6 +105,8 @@ class GlassActionButton extends StatelessWidget {
               ? _ClearGlassButton(
                   label: label,
                   onPressed: onPressed,
+                  bud: bud,
+                  opacity: _late,
                   child: content,
                 )
               : GlassButton.custom(
@@ -125,8 +141,15 @@ class _ClearGlassButton extends StatefulWidget {
   const _ClearGlassButton({
     required this.label,
     required this.onPressed,
+    required this.bud,
+    required this.opacity,
     required this.child,
   });
+
+  final GlassBud? bud;
+
+  /// Of everything on the glass, not of the glass.
+  final double opacity;
 
   final String label;
   final VoidCallback onPressed;
@@ -136,10 +159,58 @@ class _ClearGlassButton extends StatefulWidget {
   State<_ClearGlassButton> createState() => _ClearGlassButtonState();
 }
 
-class _ClearGlassButtonState extends State<_ClearGlassButton> {
-  bool _pressed = false;
+class _ClearGlassButtonState extends State<_ClearGlassButton>
+    with SingleTickerProviderStateMixin {
+  static const double _swell = 0.06;
 
-  void _press(bool pressed) => setState(() => _pressed = pressed);
+  /// How far it can be pulled. The finger never quite gets it there.
+  static const double _maxLean = 12;
+
+  /// At full stretch: longer by this much sideways, or taller.
+  static const double _longer = 0.05;
+  static const double _taller = 0.1;
+
+  /// How far it reaches for the bar below when pulled all the way down.
+  static const double _reach = 24;
+
+  /// 0 at rest, 1 held. It passes both on the way.
+  late final AnimationController _held = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
+  final ValueNotifier<Offset> _lean = ValueNotifier(Offset.zero);
+  late final Listenable _motion = Listenable.merge([_held, _lean]);
+  Offset _start = Offset.zero;
+
+  @override
+  void dispose() {
+    widget.bud?.pull = 0;
+    _held.dispose();
+    _lean.dispose();
+    super.dispose();
+  }
+
+  void _springTo(double target) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _held.animateWith(
+      SpringSimulation(GlassJelly.spring, _held.value, target, _held.velocity),
+    );
+  }
+
+  void _hold(PointerDownEvent event) {
+    _start = event.position;
+    _lean.value = Offset.zero;
+    _springTo(1);
+  }
+
+  void _follow(PointerMoveEvent event) {
+    // From where it landed, so that a tap off centre pulls nothing.
+    final Offset pull = event.position - _start;
+    _lean.value = Offset(
+      GlassJelly.resist(pull.dx, _maxLean),
+      GlassJelly.resist(pull.dy, _maxLean),
+    );
+  }
 
   void _tap() {
     Haptics.tap();
@@ -153,33 +224,81 @@ class _ClearGlassButtonState extends State<_ClearGlassButton> {
     label: widget.label,
     onTap: _tap,
     excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _tap,
-      onTapDown: (_) => _press(true),
-      onTapUp: (_) => _press(false),
-      onTapCancel: () => _press(false),
-      child: AnimatedScale(
-        scale: _pressed ? 1.03 : 1,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
+    child: Listener(
+      onPointerDown: _hold,
+      onPointerMove: _follow,
+      onPointerUp: (_) => _springTo(0),
+      onPointerCancel: (_) => _springTo(0),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _tap,
         child: SizedBox(
           height: GlassNavTheme.actionHeight,
-          child: ClearGlass(
-            child: Padding(
-              // Leaves the bright edge of the glass untouched.
-              padding: const EdgeInsets.all(1),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: const StadiumBorder(),
-                  color: GlassNavTheme.actionTint(Theme.of(context).brightness),
+          child: AnimatedBuilder(
+            animation: _motion,
+            child: widget.child,
+            builder: (context, child) {
+              final double held = _held.value;
+              final double swell = 1 + _swell * held;
+              final Offset stretch =
+                  _lean.value * (held.clamp(0, 1) / _maxLean);
+              widget.bud?.pull = _reach * math.max(0, stretch.dy);
+              return Transform.translate(
+                offset: _lean.value * held,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // The glass stretches. What is on it only swells.
+                    Positioned.fill(
+                      child: Transform.scale(
+                        scaleX: swell + _longer * stretch.dx.abs(),
+                        scaleY: swell + _taller * stretch.dy.abs(),
+                        // The tint would show where the button ends and the
+                        // neck begins.
+                        child: _glass(
+                          context,
+                          tinted: 1 - math.max(0, stretch.dy),
+                        ),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: swell,
+                      child: Opacity(opacity: widget.opacity, child: child),
+                    ),
+                  ],
                 ),
-                child: Center(child: widget.child),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
     ),
   );
+
+  Widget _glass(BuildContext context, {required double tinted}) {
+    final Brightness brightness = Theme.of(context).brightness;
+    final Color tint = GlassNavTheme.actionTint(brightness);
+    const Color shadow = GlassNavTheme.shadow;
+    return CustomPaint(
+      painter: brightness == Brightness.dark
+          ? null
+          : CapsuleShadowPainter(
+              color: shadow.withValues(alpha: shadow.a * widget.opacity),
+            ),
+      child: ClearGlass(
+        bud: widget.bud,
+        isBud: true,
+        child: Padding(
+          // Leaves the bright edge of the glass untouched.
+          padding: const EdgeInsets.all(1),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              color: tint.withValues(alpha: tint.a * widget.opacity * tinted),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

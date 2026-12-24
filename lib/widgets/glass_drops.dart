@@ -53,6 +53,20 @@ class _Drops extends InheritedWidget {
   bool updateShouldNotify(_Drops oldWidget) => boxes != oldWidget.boxes;
 }
 
+/// How glass gives under a finger.
+abstract final class GlassJelly {
+  /// Loose enough to overshoot a few times before it rests.
+  static const SpringDescription spring = SpringDescription(
+    mass: 1,
+    stiffness: 420,
+    damping: 15,
+  );
+
+  /// Gives easily at first and less and less toward [limit].
+  static double resist(double pull, double limit) =>
+      pull.sign * limit * (1 - 1 / (pull.abs() * 0.8 / limit + 1));
+}
+
 /// One button of a [GlassDrops]. It swells under the finger, stretches after it
 /// into the next button, and wobbles as it is let go.
 class GlassDrop extends StatefulWidget {
@@ -67,12 +81,6 @@ class GlassDrop extends StatefulWidget {
 
 class _GlassDropState extends State<GlassDrop>
     with SingleTickerProviderStateMixin {
-  /// Loose enough to overshoot a few times before it rests.
-  static const SpringDescription _jelly = SpringDescription(
-    mass: 1,
-    stiffness: 420,
-    damping: 15,
-  );
   static const double _swell = 0.12;
 
   /// How far it can be pulled. The finger never quite gets it there.
@@ -126,7 +134,7 @@ class _GlassDropState extends State<GlassDrop>
   void _springTo(double target) {
     if (MediaQuery.disableAnimationsOf(context)) return;
     _held.animateWith(
-      SpringSimulation(_jelly, _held.value, target, _held.velocity),
+      SpringSimulation(GlassJelly.spring, _held.value, target, _held.velocity),
     );
   }
 
@@ -141,14 +149,10 @@ class _GlassDropState extends State<GlassDrop>
     // From where it landed, so that a tap off centre pulls nothing.
     final Offset pull = event.position - _start;
     _lean.value = Offset(
-      _resist(pull.dx, _maxLean),
-      _resist(pull.dy, _maxLeanY),
+      GlassJelly.resist(pull.dx, _maxLean),
+      GlassJelly.resist(pull.dy, _maxLeanY),
     );
   }
-
-  /// Gives easily at first and less and less toward [limit].
-  static double _resist(double pull, double limit) =>
-      pull.sign * limit * (1 - 1 / (pull.abs() * 0.8 / limit + 1));
 
   void _findNeighbours() {
     _left = _right = null;

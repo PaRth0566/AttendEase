@@ -21,6 +21,7 @@ uniform vec4 uDropA;       // drops to draw instead of the capsule: x, y, radius
 uniform vec4 uDropB;       // and how far each end is drawn out sideways
 uniform vec4 uDropC;
 uniform vec2 uJoin;        // reach of the necks between them (0: the capsule), shadow
+uniform float uPair;       // 1: the capsule and a second one, in uDropA as x, y and half size
 uniform sampler2D uPage;
 
 out vec4 fragColor;
@@ -69,7 +70,10 @@ vec3 join(vec3 a, vec3 b) {
 }
 vec3 shape(vec2 p) {
     if (uJoin.x <= 0.0) return roundedField(p - uCenter, uHalf, uRadius);
-    vec3 field = join(join(drop(p, uDropA), drop(p, uDropB)), drop(p, uDropC));
+    vec3 field = uPair > 0.0
+        ? join(roundedField(p - uCenter, uHalf, uRadius),
+               roundedField(p - uDropA.xy, uDropA.zw, min(uDropA.z, uDropA.w)))
+        : join(join(drop(p, uDropA), drop(p, uDropB)), drop(p, uDropC));
     // Down the middle of a neck its two sides pull opposite ways. Easing to
     // nothing there keeps a crease out of it.
     field.yz /= max(length(field.yz), 0.35);
