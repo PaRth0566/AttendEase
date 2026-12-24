@@ -66,6 +66,11 @@ dependencies:
   showcaseview: ^5.1.0
   flutter_local_notifications: ^22.3.3
 
+  # The nav bar's moving pill, on phones that can bend light. A patched copy of
+  # 5.2.0; see third_party/liquid_glass_easy/README.attendease.md.
+  liquid_glass_easy:
+    path: third_party/liquid_glass_easy
+
 # A vendored copy of liquid_glass_widgets 0.18.4, patched in one place.
 #
 # The nav bar's selection pill deformed the wrong way as it travelled: the
@@ -92,6 +97,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  # The nav bar's glass. See lib/widgets/clear_glass.dart.
+  shaders:
+    - shaders/clear_glass.frag
 
   assets:
     - assets/icon/app_icon2.png

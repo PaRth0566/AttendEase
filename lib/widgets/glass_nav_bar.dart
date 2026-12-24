@@ -4,13 +4,18 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../theme/glass_nav_theme.dart';
+import 'clear_glass.dart';
 import 'glass_rim.dart';
+import 'jelly_nav_bar.dart';
 
 /// The Android app's bottom bar: a floating capsule of [GlassNavTheme] glass.
 ///
 /// The selected tab rests on a quiet tint. Touch the bar, or change page, and
 /// the tint lifts into a clear bubble that magnifies the tab under it, slides,
 /// and settles again.
+///
+/// Phones that can bend light get [JellyNavBar]. The bar built here is for the
+/// rest: same size, same colours, simpler glass.
 class GlassNavBar extends StatelessWidget {
   const GlassNavBar({
     super.key,
@@ -37,6 +42,15 @@ class GlassNavBar extends StatelessWidget {
     final Brightness brightness = Theme.of(context).brightness;
     final GlassQuality quality = GlassNavTheme.qualityOf(context);
     final bool bends = quality == GlassQuality.premium;
+    if (bends && ClearGlass.isReady) {
+      return JellyNavBar(
+        labels: labels,
+        selectedIndex: selectedIndex,
+        position: position,
+        onTabSelected: onTabSelected,
+        iconBuilder: iconBuilder,
+      );
+    }
     final bool isDark = brightness == Brightness.dark;
     final Color unselected = GlassNavTheme.unselectedContent(brightness);
 

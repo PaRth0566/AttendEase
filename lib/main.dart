@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart'
+    show LiquidGlassShaders;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +26,7 @@ import 'services/scheduled_fetch_service.dart';
 import 'services/notification_service.dart';
 import 'services/web_account_session.dart';
 import 'services/web_report_store.dart';
+import 'widgets/clear_glass.dart';
 import 'widgets/device_glass_scope.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/theme_crossfade.dart';
@@ -113,6 +116,8 @@ void main() async {
   // failure here must not stop the app from starting.
   try {
     await LiquidGlassWidgets.initialize();
+    await ClearGlass.load();
+    await LiquidGlassShaders.ensureLoaded();
   } catch (error) {
     debugPrint('Liquid glass shader warm-up skipped: $error');
   }

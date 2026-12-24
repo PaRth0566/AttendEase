@@ -26,6 +26,11 @@ class DeviceGlassScope extends StatefulWidget {
   final SharedPreferences prefs;
   final Widget child;
 
+  /// Holds the app at one tier, to look at it on a machine too slow to keep it:
+  /// `--dart-define=GLASS_QUALITY=premium` on an emulator. Off in normal builds.
+  static final GlassQuality? pinned = GlassQuality.values
+      .asNameMap()[const String.fromEnvironment('GLASS_QUALITY')];
+
   static const String qualityKey = 'glass_quality';
   static const String measuredAtKey = 'glass_quality_measured_at';
 
@@ -91,6 +96,7 @@ class _DeviceGlassScopeState extends State<DeviceGlassScope>
   }
 
   void _remember(GlassAdaptiveDiagnostic change) {
+    if (DeviceGlassScope.pinned != null) return;
     if (change.reason != GlassQualityChangeReason.warmupComplete &&
         change.reason != GlassQualityChangeReason.thermalDegradation) {
       return;
@@ -108,7 +114,8 @@ class _DeviceGlassScopeState extends State<DeviceGlassScope>
   Widget build(BuildContext context) {
     final int budget = DeviceGlassScope.frameBudget(_refreshRate);
     return GlassAdaptiveScope(
-      initialQuality: _quality,
+      minQuality: DeviceGlassScope.pinned ?? GlassQuality.minimal,
+      initialQuality: DeviceGlassScope.pinned ?? _quality,
       targetFrameMs: budget,
       // 20 ms at 60 Hz, 10 ms at 120 Hz.
       warmupPremiumThresholdMs: budget * 1.25,

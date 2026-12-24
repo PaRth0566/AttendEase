@@ -1,0 +1,35 @@
+name: liquid_glass_easy
+description: "Apple iOS Liquid Glass for Flutter: a shader lens that refracts what is behind it, with blending, morph, adaptive chrome, controls, batching and lite glass."
+version: 5.2.0
+
+homepage: https://github.com/AhmeedGamil/liquid_glass_easy
+repository: https://github.com/AhmeedGamil/liquid_glass_easy
+screenshots:
+  - description: "A thumbnail showcasing the liquid glass effect."
+    path: showcases/liquid_glass_thumbnail.jpg
+issue_tracker: https://github.com/AhmeedGamil/liquid_glass_easy/issues
+documentation: https://github.com/AhmeedGamil/liquid_glass_easy#readme
+
+topics:
+  - liquid-glass
+  - glass
+  - shaders
+  - effects
+  - flutter
+
+environment:
+  sdk: ">=3.6.2 <4.0.0"
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  meta: ^1.9.0
+
+flutter:
+  shaders:
+    # AttendEase patch: only what a tab bar draws with. The rest (blending,
+    # desktop) would add about half a megabyte to the app for nothing. The web
+    # has a bar of its own, and phones without Impeller keep the other bar.
+    - lib/assets/shaders/liquid_glass.frag
+    - lib/assets/shaders/liquid_glass_geometry.frag
