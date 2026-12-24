@@ -57,6 +57,13 @@ uniform float uWhitenGated;
 // creating the iOS 26 "pinched through a lens" look. The centre is left flat.
 uniform float uPinchStrength;
 
+// AttendEase patch. Slots 21-27: LensOptics.
+//   uOptics: bend (physical px), dispersion, rim brightness, rim width (dp)
+//   uSheen:  iridescence, shade, bounce
+// bend == 0 leaves the upstream model in charge.
+uniform vec4 uOptics;
+uniform vec3 uSheen;
+
 uniform sampler2D uBackgroundTexture;
 uniform sampler2D uGeometryTexture;
 
@@ -103,6 +110,56 @@ vec4 textureBilinear(vec2 uv, vec2 size, vec2 invSize) {
     vec4 cTop = mix(c0, c1, f.x);
     vec4 cBot = mix(c2, c3, f.x);
     return mix(cTop, cBot, f.y);
+}
+
+// AttendEase patch: refraction and edge light of a LensOptics lens.
+//
+// `tilt` is how far the surface leans: 0 where the glass is flat, 1 at its rim.
+// The page is pulled in by bend * tilt^2, which moves every pixel by less than
+// its neighbour outside it, so shapes stretch toward the rim without repeating.
+vec4 bentPage(vec2 uv, vec2 outward, float tilt, vec2 size, vec2 invSize) {
+    vec2 pull = -outward * uOptics.x * tilt * tilt;
+    #ifdef IMPELLER_TARGET_OPENGLES
+        pull.y = -pull.y;
+    #endif
+    pull *= invSize;
+    if (tilt < 0.12) {
+        return textureBilinear(clamp(uv + pull, vec2(0.0), vec2(1.0)), size, invSize);
+    }
+    // Colours part more the harder the glass bends them, and mostly at the
+    // rounded ends. Along the flat top and bottom they would streak the labels.
+    float split = uOptics.y * tilt * mix(0.15, 1.0, abs(outward.x));
+    vec4 mid = textureBilinear(clamp(uv + pull, vec2(0.0), vec2(1.0)), size, invSize);
+    float r = textureBilinear(clamp(uv + pull * (1.0 + split), vec2(0.0), vec2(1.0)), size, invSize).r;
+    float b = textureBilinear(clamp(uv + pull * (1.0 - split), vec2(0.0), vec2(1.0)), size, invSize).b;
+    return vec4(r, mid.g, b, mid.a);
+}
+
+vec3 edgeLight(vec3 color, vec2 outward, float tilt, float bandWidth, vec2 light) {
+    float depth = (1.0 - tilt) * bandWidth;   // dp in from the rim
+    float width = max(uOptics.w, 0.1);
+    float facing = dot(outward, light);
+
+    // Clear glass is darkest just inside its edge, where it is thickest.
+    float shade = smoothstep(width * 0.6, width * 1.8, depth)
+                * (1.0 - smoothstep(width * 1.8, width * 1.8 + 5.0, depth));
+    color *= 1.0 - uSheen.y * shade;
+
+    // Light that crossed the glass pools against the far side.
+    float pool = max(-facing, 0.0);
+    color += vec3(uSheen.z * pool * tilt * tilt * tilt);
+
+    // Thin-film colour, turning with the edge.
+    float turn = facing * 0.55 + dot(outward, vec2(-light.y, light.x)) * 0.3;
+    vec3 film = 0.5 + 0.5 * cos(6.2831853 * (turn + vec3(0.02, 0.35, 0.68)));
+    float halo = (1.0 - smoothstep(width, width + 3.5, depth)) * uSheen.x;
+    color = mix(color, color + film * 0.55, halo);
+
+    // The line itself: lit all round, brightest toward and away from the light.
+    float lit = facing > 0.0 ? facing : -facing * 0.8;
+    float line = 1.0 - smoothstep(width * 0.55, width * 1.25, depth);
+    vec3 white = mix(vec3(1.0), 0.72 + film * 0.5, uSheen.x);
+    return mix(color, white, clamp(line * uOptics.z * (0.5 + 0.5 * lit * sqrt(lit)), 0.0, 1.0));
 }
 
 void main() {
@@ -268,7 +325,13 @@ void main() {
     // a normal tilted < 0.6° from vertical — visually indistinguishable from a
     // zero-displacement sample at any display resolution.
     vec4 refractColor;
-    if (dot(normalXY, normalXY) < 1e-4) {
+    // AttendEase patch
+    bool optical = uOptics.x > 0.0 || uOptics.z > 0.0;
+    float tilt = clamp(length(normalXY), 0.0, 1.0);
+    vec2 outward = normalXY / max(tilt, 1e-4);
+    if (optical) {
+        refractColor = bentPage(screenUV, outward, tilt, physTexSize, invTexSize);
+    } else if (dot(normalXY, normalXY) < 1e-4) {
         // Flat interior — surface is pointing straight at the camera.
         // Displacement is mathematically zero; sample the background directly.
         refractColor = textureBilinear(screenUV, physTexSize, invTexSize);
@@ -370,7 +433,12 @@ void main() {
     float edgeFactor       = uThickness < 0.01 ? 0.0 : 1.0 - smoothstep(0.0, edgeThreshold, normalizedHeight);
 
 
-    if (edgeFactor > 0.01) {
+    // AttendEase patch
+    if (optical) {
+        finalColor.rgb = clamp(
+            edgeLight(finalColor.rgb, outward, tilt, uThickness, uLightDirection),
+            0.0, 1.0);
+    } else if (edgeFactor > 0.01) {
         // VQ1: Anisotropic specular — stretch the highlight lobe 20% along the
         // surface tangent, producing an oval iOS 26 highlight instead of a dot.
         //
@@ -424,7 +492,7 @@ void main() {
     // The extra 0.02 restores the subtle rim luminosity that the geometry AA band
     // experiment temporarily reduced — keeping the glass edge visually present
     // against dark bar backgrounds without making it glowing or harsh.
-    float fresnel = (1.0 - normalZ) * edgeFactor * 0.12;
+    float fresnel = optical ? 0.0 : (1.0 - normalZ) * edgeFactor * 0.12;
     finalColor.rgb = clamp(finalColor.rgb + vec3(fresnel), 0.0, 1.0);
 
     float alpha  = geometryData.a;

@@ -7,6 +7,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart'; // AttendEase patch
 import '../../../src/renderer/liquid_glass_renderer.dart';
 import '../../../types/glass_quality.dart';
 import '../../../utils/draggable_indicator_physics.dart';
@@ -16,6 +17,7 @@ import '../../interactive/glass_button.dart';
 import '../../shared/adaptive_glass.dart';
 import '../../shared/animated_glass_indicator.dart';
 import '../../shared/inherited_liquid_glass.dart';
+import '../../shared/touch_light.dart'; // AttendEase patch
 import '../glass_bottom_bar.dart'
     show
         GlassBottomBarExtraButton,
@@ -393,6 +395,8 @@ class TabIndicator extends StatefulWidget {
     this.platformViewBackdrop = false,
     this.staticIndicator = false, // AttendEase patch
     this.retainIndicatorTint = false,
+    this.liquidMotion = false, // AttendEase patch
+    this.positionSource, // AttendEase patch
     super.key,
   });
 
@@ -458,6 +462,12 @@ class TabIndicator extends StatefulWidget {
   final bool staticIndicator;
   final bool retainIndicatorTint;
 
+  /// AttendEase patch: see [GlassTabBar.liquidMotion].
+  final bool liquidMotion;
+
+  /// AttendEase patch: see [GlassTabBar.positionSource].
+  final ValueListenable<double>? positionSource;
+
   @override
   State<TabIndicator> createState() => TabIndicatorState();
 }
@@ -472,7 +482,34 @@ class TabIndicatorState extends State<TabIndicator>
   @override
   int get tabIndex => widget.tabIndex;
   @override
-  double? get alignmentOverride => widget.alignmentOverride;
+  double? get alignmentOverride {
+    final position = widget.positionSource?.value;
+    if (position == null || widget.tabCount < 2) {
+      return widget.alignmentOverride;
+    }
+    return (position / (widget.tabCount - 1)).clamp(0.0, 1.0) * 2 - 1;
+  }
+
+  /// AttendEase patch: where the finger is on the bar. See [TouchLight].
+  final ValueNotifier<Offset?> _touch = ValueNotifier<Offset?>(null);
+
+  void _onPositionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.positionSource?.addListener(_onPositionChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.positionSource?.removeListener(_onPositionChanged);
+    _touch.dispose();
+    super.dispose();
+  }
+
   @override
   void notifyTabChanged(int index) => widget.onTabChanged(index);
 
@@ -493,7 +530,7 @@ class TabIndicatorState extends State<TabIndicator>
   @override
   void onBarDragStart(DragStartDetails d) {
     super.onBarDragStart(d);
-    if (mounted && widget.alignmentOverride != null) {
+    if (mounted && alignmentOverride != null) {
       setState(() => _dragOwnsPill = true);
     }
   }
@@ -511,6 +548,10 @@ class TabIndicatorState extends State<TabIndicator>
   @override
   void didUpdateWidget(covariant TabIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionSource != widget.positionSource) {
+      oldWidget.positionSource?.removeListener(_onPositionChanged);
+      widget.positionSource?.addListener(_onPositionChanged);
+    }
     updateTabAlignIfNeeded(oldWidget.tabIndex, oldWidget.tabCount);
 
     // Update cached shape if border radius changes
@@ -532,18 +573,18 @@ class TabIndicatorState extends State<TabIndicator>
     final double selectedAlignment = computeTabAlignment(widget.tabIndex);
     final targetAlignment = driveByDrag
         ? tabXAlign
-        : (widget.alignmentOverride ?? selectedAlignment);
+        : (alignmentOverride ?? selectedAlignment);
     final bool pageDrivenTravel = !driveByDrag &&
-        widget.alignmentOverride != null &&
-        (widget.alignmentOverride! - selectedAlignment).abs() > 0.001;
+        alignmentOverride != null &&
+        (alignmentOverride! - selectedAlignment).abs() > 0.001;
 
     // Hand control back to the override once the page position has caught up to
     // the tab the drag released on, so the pill does not snap back to the old
     // tab for the frames before RootScreen's page animation gets moving.
     if (_dragOwnsPill &&
         !tabIsDragging &&
-        widget.alignmentOverride != null &&
-        (widget.alignmentOverride! - tabXAlign).abs() < 0.02) {
+        alignmentOverride != null &&
+        (alignmentOverride! - tabXAlign).abs() < 0.02) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !tabIsDragging) {
           setState(() => _dragOwnsPill = false);
@@ -578,17 +619,22 @@ class TabIndicatorState extends State<TabIndicator>
             child: Listener(
               // Raw pointer events fire BEFORE gesture recognizers and never compete
               // in the gesture arena, so tabIsDown is always set on the very first event.
-              onPointerDown: (_) {
+              onPointerDown: (event) {
+                _touch.value = event.localPosition; // AttendEase patch
                 if (mounted) setState(() => tabIsDown = true);
               },
+              onPointerMove: (event) =>
+                  _touch.value = event.localPosition, // AttendEase patch
               // On finger/button lift, clear tabIsDown if not mid-drag.
               // Listener fires regardless of which gesture recognizer won the arena.
               onPointerUp: (_) {
+                _touch.value = null; // AttendEase patch
                 if (!tabIsDragging && mounted) {
                   setState(() => tabIsDown = false);
                 }
               },
               onPointerCancel: (_) {
+                _touch.value = null; // AttendEase patch
                 if (!tabIsDragging && mounted) {
                   setState(() => tabIsDown = false);
                 }
@@ -611,7 +657,7 @@ class TabIndicatorState extends State<TabIndicator>
                   // `velocity` from this builder — while tracking with no lag.
                   value: driveByDrag
                       ? tabXAlign
-                      : (widget.alignmentOverride ?? tabXAlign),
+                      : (alignmentOverride ?? tabXAlign),
                   springWhenActive: GlassSpring.interactive(),
                   springWhenReleased: GlassSpring.snappy(
                     duration: const Duration(milliseconds: 350),
@@ -619,20 +665,33 @@ class TabIndicatorState extends State<TabIndicator>
                   // An override is a live gesture by definition, so treat it as
                   // active; this also stops the release spring from fighting the
                   // controller's own settle animation.
-                  active: tabIsDragging || widget.alignmentOverride != null,
+                  active: tabIsDragging || alignmentOverride != null,
                   builder: (context, value, velocity, child) {
                     final alignment = Alignment(value, 0);
 
                     return SpringBuilder(
-                      spring: GlassSpring.snappy(
-                        duration: const Duration(milliseconds: 300),
-                      ),
+                      // AttendEase patch: a drop overshoots as it lifts and
+                      // dips as it lands.
+                      spring: widget.liquidMotion
+                          ? GlassSpring.bouncy(
+                              duration: const Duration(milliseconds: 380),
+                            )
+                          : GlassSpring.snappy(
+                              duration: const Duration(milliseconds: 300),
+                            ),
                       // Keep thickness active while:
                       //  - tabIsDown (tap pressed, 420 ms window for spring travel), OR
                       //  - the spring still has meaningful separation from target.
                       // Threshold 0.05 (was 0.10) catches the full deceleration tail.
+                      //  - AttendEase patch: under [liquidMotion], a page is
+                      //    carrying the pill to another tab, so it lifts for
+                      //    the trip as it does under a finger.
                       value: widget.visible &&
                               (tabIsDown ||
+                                  (widget.liquidMotion &&
+                                      (targetAlignment - selectedAlignment)
+                                              .abs() >
+                                          0.04) ||
                                   (alignment.x - targetAlignment).abs() > 0.05)
                           ? 1.0
                           : 0.0,
@@ -659,43 +718,60 @@ class TabIndicatorState extends State<TabIndicator>
                           );
                         }
 
-                        // Calculate jelly transform for the clipper (only when needed)
-                        final jellyTransform =
-                            DraggableIndicatorPhysics.buildJellyTransform(
-                          velocity: Offset(velocity, 0),
-                          maxDistortion: 0.8,
-                          velocityScale: 10,
-                          // AttendEase patch: must match the flag passed to
-                          // every AnimatedGlassIndicator below, or the icon
-                          // clip would deform differently from the pill it is
-                          // supposed to be cut out of.
-                          stretchAlongMotion: true,
-                        );
-
                         // Switch rendering mode based on masking quality
-                        switch (widget.maskingQuality) {
-                          case MaskingQuality.off:
-                            return _buildSimpleMode(
-                              alignment: alignment,
-                              thickness: thickness,
-                              velocity: velocity,
-                              pageDrivenTravel: pageDrivenTravel,
-                              backgroundRadius: backgroundRadius,
-                              glassRadius: glassRadius,
-                              indicatorColor: indicatorColor,
-                            );
+                        Widget bar(double? dropStretch) {
+                          switch (widget.maskingQuality) {
+                            case MaskingQuality.off:
+                              return _buildSimpleMode(
+                                alignment: alignment,
+                                thickness: thickness,
+                                velocity: velocity,
+                                dropStretch: dropStretch,
+                                pageDrivenTravel: pageDrivenTravel,
+                                backgroundRadius: backgroundRadius,
+                                glassRadius: glassRadius,
+                                indicatorColor: indicatorColor,
+                              );
 
-                          case MaskingQuality.high:
-                            return _buildHighQualityMode(
-                              alignment: alignment,
-                              thickness: thickness,
-                              velocity: velocity,
-                              jellyTransform: jellyTransform,
-                              backgroundRadius: backgroundRadius,
-                              glassRadius: glassRadius,
-                              indicatorColor: indicatorColor,
-                            );
+                            case MaskingQuality.high:
+                              return _buildHighQualityMode(
+                                alignment: alignment,
+                                thickness: thickness,
+                                velocity: velocity,
+                                dropStretch: dropStretch,
+                                // Must match the transform every
+                                // AnimatedGlassIndicator below applies, or the
+                                // icon clip would deform differently from the
+                                // pill it is cut out of.
+                                jellyTransform: dropStretch != null
+                                    ? DraggableIndicatorPhysics
+                                        .buildDropTransform(dropStretch)
+                                    : DraggableIndicatorPhysics
+                                        .buildJellyTransform(
+                                        velocity: Offset(velocity, 0),
+                                        maxDistortion: 0.8,
+                                        velocityScale: 10,
+                                        stretchAlongMotion: true,
+                                      ),
+                                backgroundRadius: backgroundRadius,
+                                glassRadius: glassRadius,
+                                indicatorColor: indicatorColor,
+                              );
+                          }
                         }
+
+                        if (!widget.liquidMotion) return bar(null);
+                        // AttendEase patch: the stretch chases the pill's speed
+                        // on a loose spring. It lags the start, and swings past
+                        // zero once the pill stops: the wobble.
+                        return SpringBuilder(
+                          spring: GlassSpring.bouncy(
+                            duration: const Duration(milliseconds: 440),
+                            extraBounce: 0.4,
+                          ),
+                          value: velocity.abs(),
+                          builder: (context, stretch, _) => bar(stretch),
+                        );
                       },
                     ); // SpringBuilder (thickness)
                   }, // VelocitySpringBuilder builder
@@ -744,7 +820,8 @@ class TabIndicatorState extends State<TabIndicator>
   Widget _wrapWithGlow({required Widget child}) {
     final effectiveColor =
         widget.interactionGlowColor ?? const Color(0x1FFFFFFF);
-    if (effectiveColor.a == 0) return child;
+    // AttendEase patch: [liquidMotion] lights the glass with a [TouchLight].
+    if (effectiveColor.a == 0 || widget.liquidMotion) return child;
     return GlassGlow(
       clipper: ShapeBorderClipper(shape: _barShape),
       glowColor: effectiveColor,
@@ -763,6 +840,7 @@ class TabIndicatorState extends State<TabIndicator>
     required Alignment alignment,
     required double thickness,
     required double velocity,
+    required double? dropStretch,
     required bool pageDrivenTravel,
     required double backgroundRadius,
     required double glassRadius,
@@ -863,6 +941,7 @@ class TabIndicatorState extends State<TabIndicator>
               expansion: widget.indicatorExpansion,
               settings: widget.indicatorSettings,
               stretchAlongMotion: true, // AttendEase patch
+              dropStretch: dropStretch, // AttendEase patch
               staticPill: widget.staticIndicator, // AttendEase patch
               retainTint: widget.retainIndicatorTint,
               backgroundKey: widget.platformViewBackdrop
@@ -898,6 +977,7 @@ class TabIndicatorState extends State<TabIndicator>
               glassVisibilityOverride: forceRim ? glassVisibility : null,
               pinchStrength: widget.indicatorPinchStrength,
               stretchAlongMotion: true, // AttendEase patch
+              dropStretch: dropStretch, // AttendEase patch
               backgroundKey: widget.platformViewBackdrop
                   ? _iconLayerKey
                   : widget.backgroundKey,
@@ -968,11 +1048,16 @@ class TabIndicatorState extends State<TabIndicator>
     required Alignment alignment,
     required double thickness,
     required double velocity,
+    required double? dropStretch,
     required Matrix4 jellyTransform,
     required double backgroundRadius,
     required double glassRadius,
     required Color indicatorColor,
   }) {
+    // AttendEase patch: a drop keeps one shape, so its lens is not re-rasterised
+    // each time the lift crosses 1.
+    final double pillRadius =
+        dropStretch != null || thickness < 1 ? backgroundRadius : glassRadius;
     return SizedBox(
       height: widget.barHeight,
       child: Stack(
@@ -995,6 +1080,18 @@ class TabIndicatorState extends State<TabIndicator>
                     ),
                   ),
 
+                  // AttendEase patch: the light under the finger, over the glass
+                  // and under everything else.
+                  if (widget.liquidMotion &&
+                      (widget.interactionGlowColor?.a ?? 0) > 0)
+                    Positioned.fill(
+                      child: TouchLight(
+                        touch: _touch,
+                        color: widget.interactionGlowColor!,
+                        radius: widget.barHeight * widget.interactionGlowRadius,
+                      ),
+                    ),
+
                   // 1.5. Solid Indicator Background (drawn below icons so selected icons are vibrant)
                   //
                   // AttendEase patch: keyed to match the `.off` branch's resting
@@ -1014,11 +1111,12 @@ class TabIndicatorState extends State<TabIndicator>
                     paintGlass: false,
                     innerBlur: widget.innerBlur,
                     borderRadius:
-                        thickness < 1 ? backgroundRadius : glassRadius,
+                        pillRadius,
                     padding: const EdgeInsets.all(4),
                     expansion: widget.indicatorExpansion,
                     settings: widget.indicatorSettings,
                     stretchAlongMotion: true, // AttendEase patch
+                    dropStretch: dropStretch, // AttendEase patch
                     staticPill: widget.staticIndicator, // AttendEase patch
                     retainTint: widget.retainIndicatorTint,
                     backgroundKey: widget.platformViewBackdrop
@@ -1034,7 +1132,7 @@ class TabIndicatorState extends State<TabIndicator>
                         children: [
                           // Unselected (inverse clipped — visible OUTSIDE pill)
                           ClipPath(
-                            clipBehavior: Clip.antiAliasWithSaveLayer,
+                            clipBehavior: Clip.antiAlias, // AttendEase patch
                             clipper: JellyClipper(
                               itemCount: widget.tabCount,
                               alignment: alignment,
@@ -1042,9 +1140,7 @@ class TabIndicatorState extends State<TabIndicator>
                               expansion: widget.indicatorExpansion
                                   .resolve(Directionality.of(context)),
                               transform: jellyTransform,
-                              borderRadius: thickness < 1
-                                  ? backgroundRadius
-                                  : glassRadius,
+                              borderRadius: pillRadius,
                               inverse: true,
                             ),
                             child: Container(
@@ -1055,7 +1151,7 @@ class TabIndicatorState extends State<TabIndicator>
                           ),
                           // Selected (forward clipped — visible INSIDE pill)
                           ClipPath(
-                            clipBehavior: Clip.antiAliasWithSaveLayer,
+                            clipBehavior: Clip.antiAlias, // AttendEase patch
                             clipper: JellyClipper(
                               itemCount: widget.tabCount,
                               alignment: alignment,
@@ -1063,9 +1159,7 @@ class TabIndicatorState extends State<TabIndicator>
                               expansion: widget.indicatorExpansion
                                   .resolve(Directionality.of(context)),
                               transform: jellyTransform,
-                              borderRadius: thickness < 1
-                                  ? backgroundRadius
-                                  : glassRadius,
+                              borderRadius: pillRadius,
                             ),
                             child: Container(
                               padding: widget.tabPadding,
@@ -1101,13 +1195,18 @@ class TabIndicatorState extends State<TabIndicator>
               isBackgroundIndicator: false,
               paintBackground: false,
               paintGlass: true,
-              borderRadius: thickness < 1 ? backgroundRadius : glassRadius,
+              borderRadius: pillRadius,
               padding: const EdgeInsets.all(4),
               expansion:
                   widget.indicatorExpansion.resolve(Directionality.of(context)),
               settings: widget.indicatorSettings,
               pinchStrength: widget.indicatorPinchStrength,
+              // AttendEase patch
+              shadows: dropStretch == null
+                  ? null
+                  : widget.indicatorSettings?.shadow,
               stretchAlongMotion: true, // AttendEase patch
+              dropStretch: dropStretch, // AttendEase patch
               backgroundKey: widget.platformViewBackdrop
                   ? _iconLayerKey
                   : widget.backgroundKey,

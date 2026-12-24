@@ -41,6 +41,7 @@ export 'widgets/shared/adaptive_liquid_glass_layer.dart';
 export 'widgets/shared/animated_glass_indicator.dart'
     show AnimatedGlassIndicator; // baseIndicatorSettings for partial overrides
 export 'widgets/shared/glass_accessibility_scope.dart'; // GlassAccessibilityScope + GlassAccessibilityData
+export 'src/renderer/lens_optics.dart'; // AttendEase patch
 export 'widgets/shared/glass_adaptive_scope.dart'; // GlassAdaptiveScope + GlassAdaptiveScopeData + GlassAdaptiveDiagnostic
 export 'widgets/shared/glass_backdrop_scope.dart'; // GlassBackdropScope — per-screen backdrop isolation
 export 'widgets/shared/glass_content_aware_scope.dart'; // GlassContentAwareScope + GlassContentAwareContent + GlassContentAwareBrightness

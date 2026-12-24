@@ -186,6 +186,8 @@ class GlassTabBar extends StatefulWidget {
     bool platformViewBackdrop = false,
     bool staticIndicator = false, // AttendEase patch
     bool retainIndicatorTint = false,
+    bool liquidMotion = false, // AttendEase patch
+    ValueListenable<double>? positionSource, // AttendEase patch
     bool adaptiveBrightness = false,
     ValueChanged<Brightness>? onBrightnessChanged,
     ValueListenable<Brightness>? brightnessOverride,
@@ -239,6 +241,8 @@ class GlassTabBar extends StatefulWidget {
           platformViewBackdrop: platformViewBackdrop,
           staticIndicator: staticIndicator, // AttendEase patch
           retainIndicatorTint: retainIndicatorTint,
+          liquidMotion: liquidMotion, // AttendEase patch
+          positionSource: positionSource, // AttendEase patch
           adaptiveBrightness: adaptiveBrightness,
           onBrightnessChanged: onBrightnessChanged,
           brightnessOverride: brightnessOverride,
@@ -431,6 +435,8 @@ class GlassTabBar extends StatefulWidget {
       this.platformViewBackdrop = false,
       this.staticIndicator = false, // AttendEase patch
       this.retainIndicatorTint = false,
+      this.liquidMotion = false, // AttendEase patch
+      this.positionSource, // AttendEase patch
       this.adaptiveBrightness = false,
       this.onBrightnessChanged,
       this.brightnessOverride,
@@ -640,6 +646,16 @@ class GlassTabBar extends StatefulWidget {
   /// Keeps the translucent selection tint under the glass during travel.
   final bool retainIndicatorTint;
 
+  /// AttendEase patch: move the pill like a drop of water. It lifts off the bar
+  /// for the whole of a trip, draws out along its path, and wobbles as it
+  /// settles.
+  final bool liquidMotion;
+
+  /// AttendEase patch: the continuous tab position, 0 for the first tab. Does
+  /// what [alignmentOverride] does, but only the pill listens to it, so a page
+  /// swipe never rebuilds the bar.
+  final ValueListenable<double>? positionSource;
+
   /// Adapts brightness to content scrolling underneath. Defaults to false.
   final bool adaptiveBrightness;
 
@@ -766,6 +782,8 @@ class _GlassTabBarState extends State<GlassTabBar> {
       platformViewBackdrop: widget.platformViewBackdrop,
       staticIndicator: widget.staticIndicator, // AttendEase patch
       retainIndicatorTint: widget.retainIndicatorTint,
+      liquidMotion: widget.liquidMotion,
+      positionSource: widget.positionSource,
       adaptiveBrightness: widget.adaptiveBrightness,
       onBrightnessChanged: widget.onBrightnessChanged,
       brightnessOverride: widget.brightnessOverride,

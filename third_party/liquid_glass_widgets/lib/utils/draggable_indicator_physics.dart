@@ -167,6 +167,19 @@ class DraggableIndicatorPhysics {
     return matrix;
   }
 
+  /// AttendEase patch: the pill as a drop of water.
+  ///
+  /// [stretch] is signed, on the same scale as the pill's velocity. Positive
+  /// draws the drop out along its path; negative, which is the backswing of the
+  /// spring feeding it, piles it up tall and narrow. Its area never changes.
+  static Matrix4 buildDropTransform(double stretch) {
+    final double amount =
+        stretch.isFinite ? (stretch / 10).clamp(-0.8, 0.8) : 0.0;
+    final double along = 1.0 + amount * 0.33;
+    return Matrix4.diagonal3Values(along, 1.0 / along, 1)
+      ..setEntry(0, 3, 0.0001); // Keeps the TransformLayer mounted at rest.
+  }
+
   // ===========================================================================
   // Alignment Calculations
   // ===========================================================================

@@ -8,6 +8,9 @@ import '../../types/glass_quality.dart';
 import '../../utils/draggable_indicator_physics.dart';
 import 'glass_effect.dart';
 import 'inherited_liquid_glass.dart';
+import 'capsule_shadow.dart'; // AttendEase patch
+import 'drop_placement.dart'; // AttendEase patch
+import 'lens_rim_painter.dart'; // AttendEase patch
 
 /// A shared component that renders the interactive "Jelly" indicator
 /// used in [GlassTabBar], [GlassSegmentedControl], and [GlassBottomBar].
@@ -127,6 +130,12 @@ class AnimatedGlassIndicator extends StatelessWidget {
   /// to `false`, so callers that do not set it keep upstream behaviour.
   final bool stretchAlongMotion;
 
+  /// AttendEase patch: when set, the pill moves as a drop of water. It is
+  /// placed by [DropPlacement] and stretched by this amount, in place of the
+  /// velocity jelly. [innerBlur] does not apply, and [shadows] falls around the
+  /// lifted lens rather than the resting pill.
+  final double? dropStretch;
+
   /// AttendEase patch: pin the pill to its resting chip and never cross-fade to
   /// the travelling glass lens.
   ///
@@ -170,6 +179,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
     this.pinchStrength = 1.0,
     this.innerBlur = 0.0,
     this.stretchAlongMotion = false, // AttendEase patch
+    this.dropStretch, // AttendEase patch
     this.staticPill = false, // AttendEase patch
     this.retainTint = false,
   });
@@ -269,6 +279,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
       whitenGated: override.whitenGated != _settingsDefaults.whitenGated
           ? override.whitenGated
           : null,
+      optics: override.optics, // AttendEase patch
     );
   }
 
@@ -328,7 +339,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
               decoration: BoxDecoration(
                 color: indicatorColor,
                 borderRadius: BorderRadius.circular(borderRadius),
-                boxShadow: shadows,
+                boxShadow: dropStretch == null ? shadows : null,
               ),
               child: const SizedBox.expand(),
             ),
@@ -344,7 +355,12 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // AttendEase patch: [staticPill] suppresses the glass pass entirely.
     final glassFade = staticPill
         ? 0.0
-        : (glassVisibilityOverride ?? interactionFade).clamp(0.0, 1.0);
+        : (glassVisibilityOverride ??
+                // AttendEase patch: a drop is glass as soon as it leaves the
+                // bar. The lens's depth follows this fade and each step of it
+                // re-rasterises the lens, so it is kept short.
+                (dropStretch != null ? thickness / 0.3 : interactionFade))
+            .clamp(0.0, 1.0);
     final base =
         settings != null ? _mergeWithBase(settings!) : baseIndicatorSettings;
 
@@ -362,7 +378,11 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // for a rim-only pass.
     final stablePinchFade =
         1.0 - (1.0 - interactionFade) * (1.0 - interactionFade);
+    // AttendEase patch: the light slides around a drop's edge as it travels.
+    final double lightTurn =
+        dropStretch == null ? 0 : alignment.x * 0.55 + dropStretch! * 0.04;
     final effectiveSettings = base
+        .copyWith(lightAngle: base.lightAngle + lightTurn)
         .copyWith(visibility: glassFade)
         .copyWithPinch(stablePinchFade * pinchStrength);
 
@@ -393,6 +413,66 @@ class AnimatedGlassIndicator extends StatelessWidget {
         child: SizedBox.expand(),
       ),
     );
+
+    // AttendEase patch: under `liquidMotion` the pill is placed by transform.
+    if (dropStretch case final stretch?) {
+      return Positioned.fill(
+        child: RepaintBoundary(
+          child: DropPlacement(
+            alignmentX: alignment.x,
+            lift: thickness,
+            stretch: stretch,
+            itemCount: itemCount,
+            padding: padding.resolve(Directionality.of(context)),
+            expansion: resolvedExpansion,
+            child: LensMotion(
+              token: (alignment.x, thickness, stretch),
+              child: Stack(
+                fit: StackFit.expand,
+                clipBehavior: Clip.none,
+                children: [
+                  // Without a lens to hand over to, the pill itself turns from
+                  // its resting colour to the lens's, and grows a lit edge.
+                  if (paintBackground && staticPill)
+                    CustomPaint(
+                      foregroundPainter: LensRimPainter(
+                        lift: thickness,
+                        turn: lightTurn,
+                        dark: Theme.of(context).brightness == Brightness.dark,
+                      ),
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          shape: const StadiumBorder(),
+                          color: Color.lerp(
+                            indicatorColor,
+                            settings?.glassColor ?? const Color(0x00FFFFFF),
+                            thickness.clamp(0.0, 1.0),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (paintBackground && backgroundOpacity > 0)
+                    backgroundIndicator,
+                  if (paintGlass && glassFade > 0.05) ...[
+                    if (shadows case [final shadow, ...])
+                      CustomPaint(
+                        painter: CapsuleShadowPainter(
+                          color: shadow.color.withValues(
+                            alpha: shadow.color.a * glassFade,
+                          ),
+                          blurRadius: shadow.blurRadius,
+                          offset: shadow.offset,
+                        ),
+                      ),
+                    glassWidget,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     // Mount early (0.01) so geometry is built before the indicator is visible.
     // We MUST NOT wrap this in a RepaintBoundary because the jelly Transform

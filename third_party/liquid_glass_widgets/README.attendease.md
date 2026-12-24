@@ -124,6 +124,82 @@ presence directly rather than inferring it from a decoration.
 asserts mid-gesture, which is the only place this reproduces —
 `pumpAndSettle` with the finger down hides it.
 
+## The fourth patch — `liquidMotion` (the pill as a drop of water)
+
+`GlassTabBar.bottom(liquidMotion: true)` changes how the pill moves. It defaults
+to `false`, which leaves every other caller as it was.
+
+- The pill lifts into its lens for the whole of a page-driven trip, not only
+  under a finger. A page-driven position tracks with no lag, so without this the
+  lift never fires on a page swipe (see the third patch).
+- `DraggableIndicatorPhysics.buildDropTransform` replaces the velocity jelly.
+  Its input is the pill's speed put through a loose spring, so the stretch lags
+  the start and swings past zero at the end. That swing is the wobble. Area is
+  conserved, as in the first patch.
+- The lift itself runs on a bouncier spring.
+
+### What keeps it cheap
+
+These are not style choices. Each one removes work that ran on every frame.
+
+- **`DropPlacement`** (new file) moves the pill by transform. Upstream moves it
+  through layout, and any `layout()` call has a lens re-rasterise its shape. It
+  must stay a compositing layer: on Impeller the package's `standard` lens draws
+  itself in the wrong place if the transform is on its own canvas.
+- **`LensMotion`** (same file) has the lens repaint in the frame that moved it.
+  Left alone it finds out while compositing, and draws one frame behind.
+- **`positionSource`** takes the page position as a `ValueListenable`. Only the
+  pill listens, so a swipe does not rebuild the bar. `alignmentOverride` still
+  works and still rebuilds it.
+- The selected tab items are built once per bar, not once per spring tick.
+- `MaskingQuality.high` clips its two icon rows with `Clip.antiAlias`, not
+  `Clip.antiAliasWithSaveLayer`. That was two offscreen layers for every frame
+  the page scrolled. This one applies to every caller.
+
+### The shadow
+
+`CapsuleShadowPainter` (new file) draws the shadow of the bar, the lifted pill
+and the app's "Add record" button as one blurred rounded rectangle. The
+renderer's own shadow blurs the glass's shape through offscreen layers whenever
+the page under it scrolls, so `GlassNavTheme` passes `shadow: const []` to turn
+it off.
+
+## The fifth patch — `LensOptics` (the lens)
+
+`LiquidGlassSettings.optics` swaps the renderer's refraction and edge lighting
+for our own. It is null by default, which leaves upstream's in charge.
+
+Upstream pulls the page by up to a hundred pixels at the rim, so the edge shows
+a second copy of something else. `LensOptics` pulls it by a few, by the square of
+the slope, so every pixel moves less than its neighbour outside it: shapes
+stretch toward the rim and stay whole. Keep `bend` under about half of
+`thickness`, or the edge starts to mirror. Then come the lit line around the
+edge, the dark band inside it that shows clear glass on white, thin-film colour,
+and light pooled on the far side. Colour splitting is held to the rounded ends,
+because along the flat top and bottom it streaks the labels.
+
+- The shader is `liquid_glass_final_render.frag`, slots 21-27.
+- With optics the curved edge is measured in logical pixels. Upstream's is in
+  physical ones, so its glass is thinner on a denser screen.
+- With optics the edge keeps its width while the lens fades. Its shape is
+  therefore rasterised once, not on every frame of the lift.
+- Under `liquidMotion` the light turns around the edge as the pill travels.
+
+### The touch light
+
+`TouchLight` (new file) lights the glass under the finger, below the icons. The
+package's `GlassGlow` paints over them and washes their colour out, so
+`liquidMotion` uses this instead.
+
+### Phones without the lens
+
+`staticIndicator` with `liquidMotion` has the pill change from its resting colour
+to the lens's and grow a drawn edge, `LensRimPainter` (new file). It is two
+strokes and no shader.
+
+`test/glass_nav_bar_test.dart` pins the stretch, the wobble, the settle, and that
+a swipe rebuilds no tab and never resizes the lens.
+
 ## Upgrading
 
 1. Copy the new upstream version over this directory, keeping this file.

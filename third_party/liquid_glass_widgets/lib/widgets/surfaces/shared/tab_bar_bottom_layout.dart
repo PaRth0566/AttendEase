@@ -83,6 +83,8 @@ class TabBarBottomLayout extends StatefulWidget {
     this.platformViewBackdrop = false,
     this.staticIndicator = false, // AttendEase patch
     this.retainIndicatorTint = false,
+    this.liquidMotion = false, // AttendEase patch
+    this.positionSource, // AttendEase patch
     this.adaptiveBrightness = false,
     this.onBrightnessChanged,
     this.brightnessOverride,
@@ -143,6 +145,12 @@ class TabBarBottomLayout extends StatefulWidget {
   /// AttendEase patch: forwarded to [TabIndicator.staticIndicator].
   final bool staticIndicator;
   final bool retainIndicatorTint;
+
+  /// AttendEase patch: forwarded to [TabIndicator.liquidMotion].
+  final bool liquidMotion;
+
+  /// AttendEase patch: forwarded to [TabIndicator.positionSource].
+  final ValueListenable<double>? positionSource;
   final bool adaptiveBrightness;
   final ValueChanged<Brightness>? onBrightnessChanged;
   final ValueListenable<Brightness>? brightnessOverride;
@@ -199,6 +207,31 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
     final effectiveGlowOpacity = resolvedGlowColors.glowOpacity;
 
     final effectiveSettings = widget.settings ?? _defaultGlassSettings;
+
+    // AttendEase patch: built once per bar, not once per frame of the pill's
+    // springs, which only ever scale them.
+    final selectedItems = [
+      for (final tab in widget.tabs)
+        BottomBarTabItem(
+          tab: tab,
+          selected: true,
+          selectedIconColor: resolvedSelectedIconColor,
+          unselectedIconColor: resolvedUnselectedIconColor,
+          selectedLabelColor: widget.selectedLabelColor,
+          unselectedLabelColor: widget.unselectedLabelColor,
+          selectedLabelStyle: widget.selectedLabelStyle,
+          unselectedLabelStyle: widget.unselectedLabelStyle,
+          iconSize: widget.iconSize,
+          labelFontSize: widget.labelFontSize,
+          textStyle: widget.textStyle,
+          iconLabelSpacing: widget.iconLabelSpacing,
+          glowDuration: widget.glowDuration,
+          glowBlurRadius: widget.glowBlurRadius,
+          glowSpreadRadius: widget.glowSpreadRadius,
+          glowOpacity: widget.glowOpacity,
+          onTap: null,
+        ),
+    ];
 
     return AdaptiveLiquidGlassLayer(
       clipExpansion:
@@ -283,6 +316,8 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
                           platformViewBackdrop: widget.platformViewBackdrop,
                           staticIndicator: widget.staticIndicator,
                           retainIndicatorTint: widget.retainIndicatorTint,
+                          liquidMotion: widget.liquidMotion,
+                          positionSource: widget.positionSource,
                           interactionGlowColor:
                               widget.interactionBehavior.hasGlow
                                   ? effectiveInteractionGlowColor
@@ -329,10 +364,7 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
                           ),
                           selectedTabBuilder: (context, intensity, alignment) =>
                               _buildSelectedTabs(
-                                  intensity,
-                                  alignment,
-                                  resolvedSelectedIconColor,
-                                  resolvedUnselectedIconColor),
+                                  intensity, alignment, selectedItems),
                           magnification: widget.magnification,
                           innerBlur: widget.innerBlur,
                         ),
@@ -348,8 +380,8 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
     );
   }
 
-  Widget _buildSelectedTabs(double intensity, Alignment alignment,
-      Color resolvedSelectedIconColor, Color resolvedUnselectedIconColor) {
+  Widget _buildSelectedTabs(
+      double intensity, Alignment alignment, List<Widget> selectedItems) {
     final scale = ui.lerpDouble(1.0, widget.magnification, intensity) ?? 1.0;
 
     final currentTabFloat = ((alignment.x + 1) / 2) * widget.tabs.length;
@@ -365,25 +397,7 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
             child: (i >= affectedStart && i <= affectedEnd)
                 ? Transform.scale(
                     scale: scale,
-                    child: BottomBarTabItem(
-                      tab: widget.tabs[i],
-                      selected: true,
-                      selectedIconColor: resolvedSelectedIconColor,
-                      unselectedIconColor: resolvedUnselectedIconColor,
-                      selectedLabelColor: widget.selectedLabelColor,
-                      unselectedLabelColor: widget.unselectedLabelColor,
-                      selectedLabelStyle: widget.selectedLabelStyle,
-                      unselectedLabelStyle: widget.unselectedLabelStyle,
-                      iconSize: widget.iconSize,
-                      labelFontSize: widget.labelFontSize,
-                      textStyle: widget.textStyle,
-                      iconLabelSpacing: widget.iconLabelSpacing,
-                      glowDuration: widget.glowDuration,
-                      glowBlurRadius: widget.glowBlurRadius,
-                      glowSpreadRadius: widget.glowSpreadRadius,
-                      glowOpacity: widget.glowOpacity,
-                      onTap: null,
-                    ),
+                    child: selectedItems[i],
                   )
                 : const SizedBox.shrink(),
           ),

@@ -269,7 +269,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
               ..setFloats([
                 settings.effectiveRefractiveIndex,
                 settings.effectiveChromaticAberration,
-                settings.effectiveThickness,
+                settings.edgeThickness, // AttendEase patch
                 settings.effectiveLightIntensity,
                 settings.effectiveAmbientStrength,
                 settings.effectiveSaturation,
@@ -284,6 +284,21 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
               ..setFloat(settings.whitenStrength)
               ..setFloat(settings.whitenGated ? 1.0 : 0.0)
               ..setFloat(settings.pinchStrength);
+          })
+          // AttendEase patch: slots 21-27, [LensOptics]. All zero without it,
+          // which leaves the shader on its own model.
+          ..setFloatUniforms(initialIndex: 21, (value) {
+            final optics = settings.optics;
+            final fade = settings.visibility;
+            value.setFloats([
+              (optics?.bend ?? 0) * devicePixelRatio * fade,
+              optics?.dispersion ?? 0,
+              (optics?.rim ?? 0) * fade,
+              optics?.rimWidth ?? 0,
+              optics?.iridescence ?? 0,
+              (optics?.shade ?? 0) * fade,
+              (optics?.bounce ?? 0) * fade,
+            ]);
           })
           ..setImageSampler(
             1,

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../constants/glass_defaults.dart';
 import '../../constants/glass_shadow.dart';
 import '../../types/glass_specular_sharpness.dart';
+import 'lens_optics.dart'; // AttendEase patch
 import 'liquid_glass_renderer.dart';
 import 'liquid_glass_render_scope.dart';
 
@@ -36,6 +37,7 @@ class LiquidGlassSettings with Equatable {
     this.whitenStrength = 0.0,
     this.whitenGated = true,
     this.backerColor,
+    this.optics, // AttendEase patch
   }) : pinchStrength = 0.0;
 
   /// Private constructor used exclusively by [copyWithPinch].
@@ -62,8 +64,17 @@ class LiquidGlassSettings with Equatable {
     required this.whitenStrength,
     required this.whitenGated,
     this.backerColor,
+    this.optics, // AttendEase patch
     required this.pinchStrength,
   });
+
+  /// AttendEase patch: replaces the renderer's refraction and edge lighting.
+  /// See [LensOptics].
+  final LensOptics? optics;
+
+  /// AttendEase patch: the width of the curved edge. With [optics] it does not
+  /// follow [visibility], so fading a lens never re-rasterises its shape.
+  double get edgeThickness => optics != null ? thickness : effectiveThickness;
 
   /// Creates [LiquidGlassSettings] using Figma-inspired parameter names.
   ///
@@ -320,6 +331,7 @@ class LiquidGlassSettings with Equatable {
         whitenStrength: whitenStrength,
         whitenGated: whitenGated,
         backerColor: backerColor,
+        optics: optics, // AttendEase patch
         pinchStrength: value,
       );
 
@@ -388,6 +400,7 @@ class LiquidGlassSettings with Equatable {
         // Lerp the color so the backer fades smoothly (from/to transparent when
         // one side is null), rather than popping at the midpoint.
         backerColor: Color.lerp(a.backerColor, b.backerColor, t),
+        optics: LensOptics.lerp(a.optics, b.optics, t), // AttendEase patch
         // pinchStrength is interaction state — lerp it so transitions are smooth
         // when the indicator fades between active/resting states.
         pinchStrength: lerpDouble(a.pinchStrength, b.pinchStrength, t)!);
@@ -422,6 +435,7 @@ class LiquidGlassSettings with Equatable {
     double? whitenStrength,
     bool? whitenGated,
     Color? backerColor,
+    LensOptics? optics, // AttendEase patch
   }) =>
       LiquidGlassSettings._withPinch(
         visibility: visibility ?? this.visibility,
@@ -443,6 +457,7 @@ class LiquidGlassSettings with Equatable {
         whitenStrength: whitenStrength ?? this.whitenStrength,
         whitenGated: whitenGated ?? this.whitenGated,
         backerColor: backerColor ?? this.backerColor,
+        optics: optics ?? this.optics, // AttendEase patch
         // Preserve current pinchStrength — copyWith is called by AnimatedGlassIndicator
         // to change visibility while keeping the live pinch value alive.
         // To set a new pinch value, call copyWithPinch() instead.
@@ -469,6 +484,7 @@ class LiquidGlassSettings with Equatable {
         whitenStrength,
         whitenGated,
         backerColor,
+        optics, // AttendEase patch
         pinchStrength,
       ];
 }

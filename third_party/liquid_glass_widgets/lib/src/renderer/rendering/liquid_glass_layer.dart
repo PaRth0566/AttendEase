@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_shaders/flutter_shaders.dart';
+import '../../../widgets/shared/drop_placement.dart'; // AttendEase patch
 import '../liquid_glass_renderer.dart';
 import '../internal/render_liquid_glass_geometry.dart';
 import '../internal/transform_tracking_repaint_boundary_mixin.dart';
@@ -147,6 +148,7 @@ class _LiquidGlassLayerState extends State<LiquidGlassLayer>
                 shadows: widget.shadows,
                 link: _link,
                 clipExpansion: widget.clipExpansion,
+                motion: LensMotion.of(context), // AttendEase patch
                 child: child!,
               ),
               child: widget.child,
@@ -167,8 +169,11 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     required Widget super.child,
     required this.link,
     this.clipExpansion = EdgeInsets.zero,
+    this.motion,
   });
 
+  /// AttendEase patch: see [LensMotion].
+  final Object? motion;
   final FragmentShader renderShader;
   final BackdropKey? backdropKey;
   final LiquidGlassSettings settings;
@@ -200,7 +205,8 @@ class _RawShapes extends SingleChildRenderObjectWidget {
       ..settings = settings
       ..shadows = shadows
       ..backdropKey = backdropKey
-      ..clipExpansion = clipExpansion;
+      ..clipExpansion = clipExpansion
+      ..motion = motion;
   }
 }
 
@@ -232,6 +238,14 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   set clipExpansion(EdgeInsets value) {
     if (_clipExpansion == value) return;
     _clipExpansion = value;
+    markNeedsPaint();
+  }
+
+  /// AttendEase patch: a new value repaints the lens where it is now.
+  Object? _motion;
+  set motion(Object? value) {
+    if (_motion == value) return;
+    _motion = value;
     markNeedsPaint();
   }
 

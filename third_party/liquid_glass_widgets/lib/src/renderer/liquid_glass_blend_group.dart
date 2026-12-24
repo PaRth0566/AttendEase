@@ -252,7 +252,9 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       value.setFloats([
         settings.effectiveRefractiveIndex,
         settings.effectiveChromaticAberration,
-        settings.effectiveThickness,
+        // AttendEase patch: upstream's edge is in physical pixels, so the same
+        // glass is thinner on a denser screen. With optics it is not.
+        settings.edgeThickness * (settings.optics != null ? devicePixelRatio : 1),
         blend * devicePixelRatio,
       ]);
     });

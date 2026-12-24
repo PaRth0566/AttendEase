@@ -468,7 +468,8 @@ extension on LiquidGlassSettings {
     // RenderLiquidGlassBlendGroup and triggers a forced geometry rebuild via
     // its own setter. If blend is ever pulled into LiquidGlassSettings, add it
     // to this check at that point.
-    return effectiveThickness != other.effectiveThickness ||
+    return edgeThickness != other.edgeThickness || // AttendEase patch
+        (optics == null) != (other.optics == null) ||
         refractiveIndex != other.refractiveIndex;
   }
 }
