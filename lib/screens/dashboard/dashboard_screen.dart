@@ -286,10 +286,13 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     } finally {
       // Every strip verdict is relative to this date; record it and re-arm the
       // rollover watch. Both happen even on the error path, so a failed load
-      // doesn't leave the app without a refresh trigger.
+      // doesn't leave the app without a refresh trigger. Not once the page has
+      // closed, though: nothing would be left to cancel the timer.
       _planComputedFor = today;
-      _scheduleMidnightRefresh();
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        _scheduleMidnightRefresh();
+        setState(() => _loading = false);
+      }
     }
   }
 
