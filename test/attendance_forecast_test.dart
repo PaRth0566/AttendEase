@@ -654,10 +654,11 @@ void main() {
                     history: [ProjPoint(firstDay, 100), ProjPoint(lastDay, 70)],
                     target: 75,
                     to: projectedDay,
+                    projectedNames: const ['Attend all', 'Recent pace'],
                     projected: [
                       for (final (label, value) in [
                         ('Attend all', 80.0),
-                        ('Recent pace', 72.0),
+                        ('30-day pace', 72.0),
                         ('Custom', 65.0),
                       ])
                         ProjLine(label, label, [

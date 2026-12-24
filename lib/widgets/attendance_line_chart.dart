@@ -25,6 +25,7 @@ class AttendanceLineChart extends StatefulWidget {
     this.target,
     this.targetLabel = 'Target',
     this.projected = const [],
+    this.projectedNames = const [],
     this.scenarioReveal,
     this.animateHistory = false,
   });
@@ -36,6 +37,10 @@ class AttendanceLineChart extends StatefulWidget {
   final double? target;
   final String targetLabel;
   final List<ProjLine> projected;
+
+  /// What the legend beside the graph calls each of [projected], so that the
+  /// tooltip says the same. A line's own short name where there is none.
+  final List<String> projectedNames;
   final bool animateHistory;
 
   @override
@@ -190,7 +195,9 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
                 if (on(line.points) case final point?) {
                   heights.add(geometry.y(point.pct));
                   entries.add((
-                    label: line.short,
+                    label:
+                        widget.projectedNames.elementAtOrNull(index) ??
+                        line.short,
                     value: value(point.pct),
                     color: seriesColors[index],
                     dashed: true,

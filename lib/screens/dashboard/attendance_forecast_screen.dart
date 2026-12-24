@@ -809,11 +809,7 @@ class _HeroCard extends StatelessWidget {
                 dashed: false,
               ),
               if (result.left > 0)
-                for (final (index, label) in const [
-                  'Attend all',
-                  'Recent pace',
-                  'Your plan',
-                ].indexed)
+                for (final (index, label) in _lineNames.indexed)
                   (
                     color: colors[index],
                     label: label,
@@ -831,6 +827,7 @@ class _HeroCard extends StatelessWidget {
               to: end.isBefore(result.from) ? result.from : end,
               target: result.target,
               projected: result.lines.take(hasPlan ? 3 : 2).toList(),
+              projectedNames: _lineNames,
               scenarioReveal: reveal,
             ),
           ),
@@ -879,6 +876,9 @@ class _HeroCard extends StatelessWidget {
     );
   }
 }
+
+/// The forecast's lines, as the legend and the graph's tooltip name them.
+const _lineNames = ['Attend all', 'Recent pace', 'Your plan'];
 
 /// The graph's key, large enough to read as the figures themselves.
 class _Legend extends StatelessWidget {
