@@ -21,6 +21,7 @@ import '../../theme/glass_nav_theme.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/glass_action_button.dart';
+import '../../widgets/nav_bar_bud.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/beak_tooltip.dart';
 import '../../widgets/calendar_day_header.dart';
@@ -1040,6 +1041,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   }
 
   // Opens bottom sheet to add a new attendance record for the selected date
+  void _addRecord() {
+    final day = _selectedDay;
+    if (day != null) _showAddRecordSheet(DateFormat('yyyy-MM-dd').format(day));
+  }
+
   void _showAddRecordSheet(String? dateKey) {
     if (dateKey == null) return;
 
@@ -1441,6 +1447,14 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
         : null;
     final isSunday = _selectedDay?.weekday == DateTime.sunday;
     final canAddRecord = !isFutureDay && !isSunday && selectedDateKey != null;
+    // Where the nav bar is clear glass, the button grows out of it, so the shell
+    // draws it and this only says whether there is one.
+    final bud = NavBarBud.maybeOf(context);
+    if (bud != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) bud.onAddRecord.value = canAddRecord ? _addRecord : null;
+      });
+    }
     // Same gate as the per-row P/A pills, for the same reason: attendance for a
     // lecture that has not happened is not assertable (§4), a Sunday has no
     // lectures, and a day whose only rows are "Not Conducted" has nothing a bulk
@@ -1472,7 +1486,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       // That made day-tapping feel like it was launching something rather than
       // just selecting; the pill now cuts straight in and out.
       floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-      floatingActionButton: canAddRecord
+      floatingActionButton: canAddRecord && bud == null
           // The shell Scaffold sets extendBody, so this inner Scaffold's
           // bottom edge is the screen edge and endFloat drops the FAB right
           // under the floating glass bar. Scaffold's own clearance is

@@ -9,6 +9,7 @@ import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/report_replace_dialog.dart';
 import '../../theme/glass_surface.dart';
 
@@ -195,7 +196,7 @@ class _SapPendingScreenState extends State<SapPendingScreen>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: GlassAppBar(
         automaticallyImplyLeading: false,
         backgroundColor: Colors.transparent,
         title: const Text('SAP setup'),

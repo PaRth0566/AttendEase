@@ -3,8 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassQuality;
 import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../theme/app_theme.dart';
@@ -36,17 +34,10 @@ Color navGlassOver(Color page, {required bool dark}) {
 /// The middle is softened so the words stay readable over a line. The edge is
 /// left clear, and that is where the bending shows. Phones that cannot bend
 /// light get the same capsule painted solid.
-///
-/// The glass has to know where it is to bend the right part of the page, so
-/// whatever moves this has to rebuild it as it goes.
 class LiquidPane extends StatelessWidget {
   const LiquidPane({super.key, required this.child});
 
   final Widget child;
-
-  static bool _bends(BuildContext context) =>
-      ClearGlass.isReady &&
-      GlassNavTheme.qualityOf(context) == GlassQuality.premium;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +46,7 @@ class LiquidPane extends StatelessWidget {
     final CustomPainter? shadow = dark
         ? null
         : const CapsuleShadowPainter(color: GlassNavTheme.shadow);
-    if (!_bends(context)) {
+    if (!GlassNavTheme.isClear(context)) {
       return CustomPaint(
         painter: shadow,
         child: DecoratedBox(
@@ -93,9 +84,7 @@ class LiquidPane extends StatelessWidget {
               ),
             ),
           ),
-          // Not const: a new one is what makes the glass look again.
-          // ignore: prefer_const_constructors
-          Positioned.fill(child: ClearGlass(child: SizedBox.expand())),
+          const Positioned.fill(child: ClearGlass(child: SizedBox.expand())),
           child,
         ],
       ),

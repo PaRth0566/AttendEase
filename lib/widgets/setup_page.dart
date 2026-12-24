@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_theme.dart';
-import 'app_buttons.dart';
 import '../theme/glass_button.dart';
+import 'app_buttons.dart';
+import 'glass_app_bar.dart';
 
 /// The layout shared by the pages that set up a semester, in the wizard and
 /// when opened again from Profile: a title, one line on what to do, the content
@@ -45,7 +46,7 @@ class SetupPage extends StatelessWidget {
           );
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: GlassAppBar(
         automaticallyImplyLeading: false,
         titleSpacing: 0,
         title: _column(gutter, Text(title)),

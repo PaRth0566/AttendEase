@@ -11,6 +11,7 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
 
@@ -115,7 +116,7 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         flexibleSpace: const GlassTopBar(),
         title: const Text('Upload Report'),
         backgroundColor: Colors.transparent,

@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../theme/glass_nav_theme.dart';
 import 'clear_glass.dart';
+import 'nav_bar_bud.dart';
 
 /// The bar a phone gets when it can bend light: a capsule of [ClearGlass] with
 /// a dark pill on the selected tab.
@@ -58,7 +59,10 @@ class JellyNavBar extends StatelessWidget {
           painter: brightness == Brightness.dark
               ? null
               : const CapsuleShadowPainter(color: GlassNavTheme.shadow),
-          child: const ClearGlass(child: SizedBox.expand()),
+          child: ClearGlass(
+            bud: NavBarBud.maybeOf(context)?.glass,
+            child: const SizedBox.expand(),
+          ),
         ),
         pillStyle: LiquidGlassTabPillStyle(
           color: GlassNavTheme.selectionTint(brightness),

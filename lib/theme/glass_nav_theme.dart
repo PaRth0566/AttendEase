@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../widgets/clear_glass.dart';
 import 'app_dimens.dart';
 import 'app_theme.dart';
 
@@ -99,6 +100,11 @@ class GlassNavTheme {
         : quality;
   }
 
+  /// Whether this device gets [ClearGlass]: the nav bar, and the buttons that
+  /// have to match it.
+  static bool isClear(BuildContext context) =>
+      qualityOf(context) == GlassQuality.premium && ClearGlass.isReady;
+
   /// The material for the glass this device draws.
   static LiquidGlassSettings materialOf(BuildContext context) {
     final Brightness brightness = Theme.of(context).brightness;
@@ -157,6 +163,13 @@ class GlassNavTheme {
           )
         : material;
   }
+
+  /// Laid over the clear glass of a floating pill, under its label. The page
+  /// scrolls right behind the label, and the bare glass lets its text compete.
+  static Color actionTint(Brightness brightness) =>
+      brightness == Brightness.dark
+      ? const Color(0x99101114)
+      : const Color(0x99FFFFFF);
 
   /// The selected tab's pill while it is lifted: a clear bubble over the bar,
   /// with a bright edge that parts the light into colours.

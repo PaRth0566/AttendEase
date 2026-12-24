@@ -20,8 +20,10 @@ import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/battery_notices.dart';
+import '../../widgets/clear_glass.dart';
 import '../../widgets/glass_nav_bar.dart';
 import '../../widgets/missed_fetch_prompt.dart';
+import '../../widgets/nav_bar_bud.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../../widgets/timetable_questions.dart';
 import '../calendar/calender_screen.dart';
@@ -57,6 +59,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   /// Bumped when a slide moves the bar's selection, to rebuild the bar alone.
   final ValueNotifier<int> _selectionChanges = ValueNotifier<int>(0);
+
+  /// Ties the "Add record" button to the bar it grows out of. See [NavBarBud].
+  final GlassBud _bud = GlassBud();
+  final ValueNotifier<VoidCallback?> _onAddRecord = ValueNotifier(null);
 
   /// Handles onto the three live tab pages, so a tab change can ask the page it
   /// reveals to refresh itself instead of replacing it. See [_buildBody].
@@ -283,7 +289,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// No-op if already running.
   Future<void> _startTour() async {
     if (_tourSegment != -1) return;
-    _tourSegment = 0; // Claim the tour now, so a second request can't start one.
+    _tourSegment =
+        0; // Claim the tour now, so a second request can't start one.
     if (_currentIndex != 0) _onTabSelected(0);
     // The dimmed layer stays up from the welcome card to the finish card, so
     // the cut-out can glide between steps instead of the dim flashing on/off.
@@ -419,6 +426,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     AppRefreshBus.instance.removeListener(_reloadAllPages);
+    _onAddRecord.dispose();
     AppTour.instance.removeListener(_startTour);
     if (AppTour.instance.onBack == _backTour) AppTour.instance.onBack = null;
     _tour.unregister();
@@ -677,84 +685,139 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       // glass stays the tuned one below while the sampling path is wired.
       child: GlassPage(
         settings: GlassNavTheme.materialOf(context),
-        child: Scaffold(
-          // The glass has to have something to refract. With the default
-          // (extendBody: false) the Scaffold reserves the bar's height and the
-          // only thing behind it is the flat scaffold background, which makes
-          // the effect invisible. Content now scrolls underneath instead.
-          extendBody: true,
-          // Tabs swap with no transition at all.
-          //
-          // A cross-fade here has to hold both screens laid out at once, and
-          // mid-fade the two AppBars and both backgrounds composite over each
-          // other — which is the part that reads as movement even after the
-          // slide is gone. The pill is already animating during the same
-          // window and is the better carrier of the change; the page under it
-          // just needs to be there.
-          body: _buildBody(),
-          bottomNavigationBar: Builder(
-            builder: (context) {
-              // Clearance for the Android 3-button system navigation bar.
-              //
-              // The app renders edge-to-edge, so on a device with a
-              // transparent system bar the window extends *behind* the
-              // buttons and this Scaffold's bottom edge is the physical
-              // screen edge. GlassTabBar's own `verticalPadding`
-              // ([GlassNavTheme.verticalInset]) is a fixed design margin
-              // measured from that edge, so the capsule was painted inside
-              // the system bar's band — back arrow over DASHBOARD, home over
-              // CALENDAR, recents over PROFILE.
-              //
-              // `viewPadding`, not `padding`: `padding` is *consumed* by
-              // ancestor SafeAreas and by the keyboard, so it can read 0 here
-              // even though the hardware inset is real, and it collapses when
-              // the keyboard is open. `viewPadding` is the raw inset the OS
-              // reports and no ancestor can eat it — it is the only value that
-              // means "how much of my window the system bar covers".
-              //
-              // It is 0 on gesture-navigation and opaque-bar devices (there
-              // the OS shrinks the window itself), so this Padding is a no-op
-              // and the layout there is byte-for-byte what it is today.
-              // Wrapping the bar rather than shrinking its internal
-              // `verticalPadding` keeps the capsule's height, radius, glass
-              // and horizontal insets untouched, and moves the hit region
-              // along with the paint — taps at the capsule's bottom edge
-              // still land on the nav item.
-              final double systemNavInset = MediaQuery.viewPaddingOf(
-                context,
-              ).bottom;
-              // Only what moves listens to the per-frame page position, so a
-              // slide never rebuilds the PageView. The Android bar is rebuilt
-              // once, as the selection changes; its pill listens by itself.
-              //
-              // The package's glass needs a shader the browser cannot run, so
-              // the web build has its own bar, cut from the same glass as the
-              // website's. It keeps this one's footprint, which the tour, the
-              // calendar's "Add record" pill and the snackbars measure from.
-              if (kIsWeb) {
-                return ValueListenableBuilder<double>(
-                  valueListenable: _pagePosition,
-                  builder: (context, pagePosition, _) =>
-                      _frame(context, systemNavInset, _webDock(pagePosition)),
+        child: _withBud(
+          context,
+          (addRecord) => Scaffold(
+            // The glass has to have something to refract. With the default
+            // (extendBody: false) the Scaffold reserves the bar's height and the
+            // only thing behind it is the flat scaffold background, which makes
+            // the effect invisible. Content now scrolls underneath instead.
+            extendBody: true,
+            // Tabs swap with no transition at all.
+            //
+            // A cross-fade here has to hold both screens laid out at once, and
+            // mid-fade the two AppBars and both backgrounds composite over each
+            // other — which is the part that reads as movement even after the
+            // slide is gone. The pill is already animating during the same
+            // window and is the better carrier of the change; the page under it
+            // just needs to be there.
+            body: addRecord == null
+                ? _buildBody()
+                : Stack(children: [_buildBody(), addRecord]),
+            bottomNavigationBar: Builder(
+              builder: (context) {
+                // Clearance for the Android 3-button system navigation bar.
+                //
+                // The app renders edge-to-edge, so on a device with a
+                // transparent system bar the window extends *behind* the
+                // buttons and this Scaffold's bottom edge is the physical
+                // screen edge. GlassTabBar's own `verticalPadding`
+                // ([GlassNavTheme.verticalInset]) is a fixed design margin
+                // measured from that edge, so the capsule was painted inside
+                // the system bar's band — back arrow over DASHBOARD, home over
+                // CALENDAR, recents over PROFILE.
+                //
+                // `viewPadding`, not `padding`: `padding` is *consumed* by
+                // ancestor SafeAreas and by the keyboard, so it can read 0 here
+                // even though the hardware inset is real, and it collapses when
+                // the keyboard is open. `viewPadding` is the raw inset the OS
+                // reports and no ancestor can eat it — it is the only value that
+                // means "how much of my window the system bar covers".
+                //
+                // It is 0 on gesture-navigation and opaque-bar devices (there
+                // the OS shrinks the window itself), so this Padding is a no-op
+                // and the layout there is byte-for-byte what it is today.
+                // Wrapping the bar rather than shrinking its internal
+                // `verticalPadding` keeps the capsule's height, radius, glass
+                // and horizontal insets untouched, and moves the hit region
+                // along with the paint — taps at the capsule's bottom edge
+                // still land on the nav item.
+                final double systemNavInset = MediaQuery.viewPaddingOf(
+                  context,
+                ).bottom;
+                // Only what moves listens to the per-frame page position, so a
+                // slide never rebuilds the PageView. The Android bar is rebuilt
+                // once, as the selection changes; its pill listens by itself.
+                //
+                // The package's glass needs a shader the browser cannot run, so
+                // the web build has its own bar, cut from the same glass as the
+                // website's. It keeps this one's footprint, which the tour, the
+                // calendar's "Add record" pill and the snackbars measure from.
+                if (kIsWeb) {
+                  return ValueListenableBuilder<double>(
+                    valueListenable: _pagePosition,
+                    builder: (context, pagePosition, _) =>
+                        _frame(context, systemNavInset, _webDock(pagePosition)),
+                  );
+                }
+                return _frame(
+                  context,
+                  systemNavInset,
+                  ListenableBuilder(
+                    listenable: _selectionChanges,
+                    builder: (context, _) => GlassNavBar(
+                      selectedIndex: _currentIndex,
+                      position: _pagePosition,
+                      onTabSelected: (index) {
+                        Haptics.selection();
+                        _onTabSelected(index);
+                      },
+                      iconBuilder: _navIcon,
+                    ),
+                  ),
                 );
-              }
-              return _frame(
-                context,
-                systemNavInset,
-                ListenableBuilder(
-                  listenable: _selectionChanges,
-                  builder: (context, _) => GlassNavBar(
-                    selectedIndex: _currentIndex,
-                    position: _pagePosition,
-                    onTabSelected: (index) {
-                      Haptics.selection();
-                      _onTabSelected(index);
-                    },
-                    iconBuilder: _navIcon,
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Puts the "Add record" button over the pages and under the bar, where the
+  /// bar's glass lets it grow out of the bar. Null where there is no such glass,
+  /// and Calendar has a button of its own.
+  Widget _withBud(
+    BuildContext context,
+    Widget Function(Widget? addRecord) shell,
+  ) {
+    if (!GlassNavTheme.isClear(context)) return shell(null);
+    final double barTop =
+        MediaQuery.viewPaddingOf(context).bottom +
+        GlassNavTheme.verticalInset +
+        GlassNavTheme.barHeight;
+    return NavBarBud(
+      glass: _bud,
+      onAddRecord: _onAddRecord,
+      child: shell(
+        Positioned.fill(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ConstrainedBox(
+              // As wide as the bar gets, to share its right edge.
+              constraints: const BoxConstraints(
+                maxWidth: AppDimens.maxContentWide,
+              ),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  right: GlassNavTheme.actionInset,
+                  bottom: barTop + GlassNavTheme.actionGap,
+                ),
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _onAddRecord,
+                      _selectionChanges,
+                    ]),
+                    builder: (context, _) => NavBarBudButton(
+                      glass: _bud,
+                      onPressed: _currentIndex == 1 ? _onAddRecord.value : null,
+                    ),
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
       ),
@@ -849,9 +912,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     return Align(
       heightFactor: 1,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: AppDimens.maxContentWide,
-        ),
+        constraints: const BoxConstraints(maxWidth: AppDimens.maxContentWide),
         child: navBar,
       ),
     );

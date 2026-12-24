@@ -12,6 +12,8 @@ import '../services/review_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
+import '../theme/glass_nav_theme.dart';
+import '../theme/glass_surface.dart';
 import 'app_tooltip.dart';
 import 'report_replace_dialog.dart';
 
@@ -256,15 +258,15 @@ class SapPortalButton extends StatelessWidget {
 /// Wraps [SapPortalButton] with the inset that spaces it from the sync button.
 ///
 /// Only a leading gap: the trailing one comes from `SyncReportAction`'s own
-/// left padding, so the pair keeps a single 8px gap between them instead of
-/// stacking two.
+/// left padding. Either side of it comes to 8px, near enough that a button
+/// can be pulled into the next. See `GlassDrops`.
 class SapPortalAction extends StatelessWidget {
   const SapPortalAction({super.key});
 
   /// The space around the button. Public so the feature tour can trim it and
   /// ring the circle itself.
   static const EdgeInsets padding = EdgeInsets.only(
-    left: AppDimens.space8,
+    left: AppDimens.space4,
     top: AppDimens.space8,
     bottom: AppDimens.space8,
   );
@@ -577,24 +579,30 @@ class _DashboardActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final bool clear = GlassNavTheme.isClear(context);
+    final Widget button = Material(
+      color: clear ? Colors.transparent : colors.subtleSurface,
+      shape: CircleBorder(
+        side: clear ? BorderSide.none : BorderSide(color: colors.cardBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        // The glass itself answers a touch.
+        splashFactory: clear ? NoSplash.splashFactory : null,
+        highlightColor: clear ? Colors.transparent : null,
+        child: Center(child: child),
+      ),
+    );
     return Semantics(
       button: true,
       label: label,
       child: AppTooltip(
         message: tooltip,
-        child: SizedBox.square(
-          dimension: 40,
-          child: Material(
-            color: colors.subtleSurface,
-            shape: CircleBorder(side: BorderSide(color: colors.cardBorder)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              customBorder: const CircleBorder(),
-              child: Center(child: child),
-            ),
-          ),
-        ),
+        child: clear
+            ? GlassCircle(child: button)
+            : SizedBox.square(dimension: 40, child: button),
       ),
     );
   }
