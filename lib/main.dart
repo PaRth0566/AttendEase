@@ -128,6 +128,7 @@ void main() async {
   final savedMode = prefs.getString('themeMode');
   themeProvider.initializeTheme(savedMode);
   Haptics.initialize(prefs);
+  final androidVersion = await DeviceGlassScope.readAndroidVersion();
 
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -135,7 +136,10 @@ void main() async {
   ]).then((_) {
     runApp(
       LiquidGlassWidgets.wrap(
-        child: DeviceGlassScope(prefs: prefs, child: const AttendEaseApp()),
+        child: DeviceGlassScope(
+          androidVersion: androidVersion,
+          child: const AttendEaseApp(),
+        ),
       ),
     );
   });

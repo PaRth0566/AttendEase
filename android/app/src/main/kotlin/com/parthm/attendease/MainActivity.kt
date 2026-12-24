@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private val batteryChannel = "com.parthm.attendease/battery"
     private val downloadsChannel = "com.parthm.attendease/downloads"
     private val hapticsChannel = "com.parthm.attendease/haptics"
+    private val deviceChannel = "com.parthm.attendease/device"
 
     /** The channel Dart listens on, once the engine is up. Null before that. */
     private var incomingPdf: MethodChannel? = null
@@ -140,6 +141,16 @@ class MainActivity : FlutterActivity() {
                 result.error("install_check_failed", error.javaClass.simpleName, null)
             }
         }
+
+        // Which look the phone gets goes by its Android version. See
+        // DeviceGlassScope.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "androidVersion" -> result.success(Build.VERSION.SDK_INT)
+                    else -> result.notImplemented()
+                }
+            }
 
         incomingPdf =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, incomingPdfChannel).apply {

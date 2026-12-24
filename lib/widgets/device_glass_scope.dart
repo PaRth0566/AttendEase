@@ -2,126 +2,88 @@
 // cannot change underneath.
 // ignore_for_file: experimental_member_use
 
-import 'dart:math' as math;
-import 'dart:ui' show Display;
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Gives each phone the best glass it can draw without dropping frames.
+/// Picks the glass a phone draws, by its Android version and nothing else.
 ///
-/// * `premium` bends the page through the glass.
-/// * `standard` frosts it, with a lit rim.
-/// * `minimal` is a blur and a tint, with no shader at all.
+/// * Android 13 and up gets `premium`: the jelly nav bar, and the blur behind
+///   the page titles.
+/// * Older ones get `standard`: a frosted nav bar, and titles the page fades
+///   out under.
 ///
-/// A new phone is measured over its first few seconds, then watched: two slow
-/// seconds in a row drop it a tier. It never climbs back within a session, or a
-/// phone on the border would flicker between two looks. The result is
-/// remembered, so the next launch opens on the right tier instead of stuttering
-/// through the measurement again.
-class DeviceGlassScope extends StatefulWidget {
-  const DeviceGlassScope({super.key, required this.prefs, required this.child});
+/// It used to go by how fast the phone drew. A good phone could pass one minute
+/// and fail the next, and went back and forth between two navbars and two
+/// headers. A version cannot change while the app is open.
+class DeviceGlassScope extends StatelessWidget {
+  const DeviceGlassScope({
+    super.key,
+    required this.androidVersion,
+    required this.child,
+  });
 
-  final SharedPreferences prefs;
+  /// The phone's API level, from [readAndroidVersion].
+  final int? androidVersion;
   final Widget child;
 
-  /// Holds the app at one tier, to look at it on a machine too slow to keep it:
-  /// `--dart-define=GLASS_QUALITY=premium` on an emulator. Off in normal builds.
+  /// Android 13.
+  static const int newLookFrom = 33;
+
+  /// Holds the app at one tier, to look at it on another version of Android:
+  /// `--dart-define=GLASS_QUALITY=standard`. Off in normal builds.
   static final GlassQuality? pinned = GlassQuality.values
       .asNameMap()[const String.fromEnvironment('GLASS_QUALITY')];
 
-  static const String qualityKey = 'glass_quality';
-  static const String measuredAtKey = 'glass_quality_measured_at';
-
-  /// A phone that was only hot, or busy, gets another chance after this long.
-  static const Duration remeasureAfter = Duration(days: 3);
-
-  /// The remembered tier, or null when the phone should be measured.
-  static GlassQuality? remembered(SharedPreferences prefs, DateTime now) {
-    final int? measuredAt = prefs.getInt(measuredAtKey);
-    if (measuredAt == null) return null;
-    final Duration age = now.difference(
-      DateTime.fromMillisecondsSinceEpoch(measuredAt),
-    );
-    if (age.isNegative || age > remeasureAfter) return null;
-    return GlassQuality.values.asNameMap()[prefs.getString(qualityKey)];
-  }
-
-  /// Time to draw one frame at [refreshRate], in whole milliseconds. A 120 Hz
-  /// screen has half the time a 60 Hz one does.
-  static int frameBudget(double refreshRate) =>
-      (1000 / refreshRate.clamp(60.0, 120.0)).floor();
-
-  @override
-  State<DeviceGlassScope> createState() => _DeviceGlassScopeState();
-}
-
-class _DeviceGlassScopeState extends State<DeviceGlassScope>
-    with WidgetsBindingObserver {
-  late GlassQuality? _quality = DeviceGlassScope.remembered(
-    widget.prefs,
-    DateTime.now(),
+  static const MethodChannel _channel = MethodChannel(
+    'com.parthm.attendease/device',
   );
 
-  /// The fastest rate seen. Adaptive panels slow down when nothing moves, and
-  /// following them down would restart the measurement every time.
-  double _refreshRate = 60;
-
-  @override
-  void initState() {
-    super.initState();
-    _readRefreshRate();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeMetrics() {
-    final double before = _refreshRate;
-    _readRefreshRate();
-    if (_refreshRate != before) setState(() {});
-  }
-
-  void _readRefreshRate() {
-    for (final Display display
-        in WidgetsBinding.instance.platformDispatcher.displays) {
-      _refreshRate = math.max(_refreshRate, display.refreshRate);
+  /// The phone's API level: 33 for Android 13. Null if it cannot be read.
+  static Future<int?> readAndroidVersion() async {
+    try {
+      return await _channel.invokeMethod<int>('androidVersion');
+    } catch (error) {
+      debugPrint('Android version unknown: $error');
+      return null;
     }
   }
 
-  void _remember(GlassAdaptiveDiagnostic change) {
-    if (DeviceGlassScope.pinned != null) return;
-    if (change.reason != GlassQualityChangeReason.warmupComplete &&
-        change.reason != GlassQualityChangeReason.thermalDegradation) {
-      return;
-    }
-    _quality = change.to;
-    widget.prefs
-      ..setString(DeviceGlassScope.qualityKey, change.to.name)
-      ..setInt(
-        DeviceGlassScope.measuredAtKey,
-        DateTime.now().millisecondsSinceEpoch,
-      );
-  }
+  static GlassQuality tierFor(int? androidVersion) =>
+      androidVersion != null && androidVersion < newLookFrom
+      ? GlassQuality.standard
+      : GlassQuality.premium;
+
+  /// Whether this phone gets the new look. True where there is no scope.
+  static bool hasNewLook(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Look>()?.isNew ?? true;
 
   @override
   Widget build(BuildContext context) {
-    final int budget = DeviceGlassScope.frameBudget(_refreshRate);
-    return GlassAdaptiveScope(
-      minQuality: DeviceGlassScope.pinned ?? GlassQuality.minimal,
-      initialQuality: DeviceGlassScope.pinned ?? _quality,
-      targetFrameMs: budget,
-      // 20 ms at 60 Hz, 10 ms at 120 Hz.
-      warmupPremiumThresholdMs: budget * 1.25,
-      allowStepUp: false,
-      onDiagnostic: _remember,
-      child: widget.child,
+    final GlassQuality tier = pinned ?? tierFor(androidVersion);
+    return _Look(
+      isNew: tier == GlassQuality.premium,
+      child: GlassAdaptiveScope(
+        // The same floor and ceiling: the package times each frame, but has
+        // nothing to choose between. Only without shaders may it go lower.
+        minQuality: ImageFilter.isShaderFilterSupported
+            ? tier
+            : GlassQuality.minimal,
+        maxQuality: tier,
+        allowStepUp: false,
+        child: child,
+      ),
     );
   }
+}
+
+class _Look extends InheritedWidget {
+  const _Look({required this.isNew, required super.child});
+
+  final bool isNew;
+
+  @override
+  bool updateShouldNotify(_Look old) => old.isNew != isNew;
 }

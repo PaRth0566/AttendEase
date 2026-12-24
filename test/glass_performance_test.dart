@@ -4,7 +4,6 @@
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/glass_surface.dart';
 import 'package:attend_ease/widgets/app_overlays.dart';
-import 'package:attend_ease/widgets/device_glass_scope.dart';
 import 'package:attend_ease/widgets/glass_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,9 +176,5 @@ void main() {
   testWidgets('nothing keeps ticking once a page is still', (tester) async {
     await open(tester, GlassQuality.standard, const _Page());
     expect(tester.binding.hasScheduledFrame, isFalse);
-  });
-
-  test('a phone is measured against its own screen', () {
-    expect(DeviceGlassScope.frameBudget(120), 8);
   });
 }
