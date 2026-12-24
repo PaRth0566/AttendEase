@@ -268,8 +268,8 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
         icon: Icons.calendar_view_week_rounded,
         title: 'Add your weekly timetable',
         message:
-            'The forecast counts the lectures you have left. Upload a photo '
-            'of your timetable, or pick your lectures for each day.',
+            'The forecast counts the lectures you have left. Pick your '
+            'lectures for each day to see it.',
         action: 'Add timetable',
         onPressed: () => context.push('/app/profile/timetable'),
       );
@@ -338,8 +338,8 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
             title: 'Still learning your timetable',
             message:
                 'It\'s early in the semester, so these numbers will shift as '
-                'lectures settle. Add a photo of your timetable to get them '
-                'right now.',
+                'lectures settle. Check your timetable to make them more '
+                'accurate now.',
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => context.push('/app/profile/timetable'),
           ),

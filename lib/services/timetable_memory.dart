@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 /// What the student has told the app about one semester's timetable: the days
-/// they uploaded or edited, and their answers to its questions. Everything
-/// else is worked out afresh from the attendance records on every sync.
+/// they edited, and their answers to its questions. Everything else is worked
+/// out afresh from the attendance records on every sync.
 ///
 /// Subjects are kept by name, as SAP writes them, so they survive a report
 /// being imported into a clean app.
@@ -14,9 +14,6 @@ class TimetableMemory {
   final List<SlotAnswer> answers;
 
   bool get isEmpty => plans.isEmpty && answers.isEmpty;
-
-  /// Whether any day came from an uploaded timetable.
-  bool get hasUpload => plans.values.any((p) => p.uploaded);
 
   /// [answer] on record, in place of any earlier one for the same period.
   TimetableMemory withAnswer(SlotAnswer answer) => TimetableMemory(
@@ -40,26 +37,15 @@ class TimetableMemory {
     ],
   );
 
-  /// Uploaded lectures given the SAP subject their label turned out to be.
-  TimetableMemory named(Map<String, String> subjects) => subjects.isEmpty
-      ? this
-      : TimetableMemory(
-          plans: {
-            for (final e in plans.entries) e.key: e.value._named(subjects),
-          },
-          answers: answers,
-        );
-
   /// The same notes after the student renamed subjects, old name → new.
   TimetableMemory renamed(Map<String, String> names) => TimetableMemory(
     plans: {
       for (final MapEntry(key: day, value: plan) in plans.entries)
         day: DayPlan(
           since: plan.since,
-          uploaded: plan.uploaded,
           slots: [
             for (final s in plan.slots)
-              PlannedLecture(s.label, names[s.subject] ?? s.subject, s.minute),
+              PlannedLecture(names[s.subject] ?? s.subject, s.minute),
           ],
         ),
     },
@@ -107,59 +93,37 @@ class TimetableMemory {
 
 /// One weekday as the student gave it.
 class DayPlan {
-  const DayPlan({required this.slots, this.since = '', this.uploaded = false});
+  const DayPlan({required this.slots, this.since = ''});
 
   final List<PlannedLecture> slots;
 
   /// Only lectures after this date (`yyyy-MM-dd`) can disagree with the plan.
   final String since;
 
-  /// From an uploaded timetable rather than edited by hand.
-  final bool uploaded;
-
-  DayPlan _named(Map<String, String> subjects) => DayPlan(
-    since: since,
-    uploaded: uploaded,
-    slots: [
-      for (final s in slots)
-        s.subject == null && subjects.containsKey(s.label)
-            ? PlannedLecture(s.label, subjects[s.label], s.minute)
-            : s,
-    ],
-  );
-
   Map<String, dynamic> _toJson() => {
     'since': since,
-    if (uploaded) 'up': true,
     'slots': [
-      for (final s in slots) {'l': s.label, 's': ?s.subject, 'm': ?s.minute},
+      for (final s in slots) {'s': s.subject, 'm': ?s.minute},
     ],
   };
 
   factory DayPlan._fromJson(Map<String, dynamic> j) => DayPlan(
     since: j['since'] as String? ?? '',
-    uploaded: j['up'] == true,
     slots: [
+      // 1.1.4 could store a lecture it had no subject for.
       for (final s in j['slots'] as List)
-        PlannedLecture(
-          s['l'] as String,
-          s['s'] as String?,
-          (s['m'] as num?)?.toInt(),
-        ),
+        if (s['s'] case final String subject)
+          PlannedLecture(subject, (s['m'] as num?)?.toInt()),
     ],
   );
 }
 
 class PlannedLecture {
-  const PlannedLecture(this.label, this.subject, this.minute);
+  const PlannedLecture(this.subject, this.minute);
 
-  /// The name as the student's timetable has it.
-  final String label;
+  final String subject;
 
-  /// The subject it is in the reports; null until one can be matched to it.
-  final String? subject;
-
-  /// Start time in minutes since midnight; null when added by hand.
+  /// Start time in minutes since midnight; null when SAP has none for it.
   final int? minute;
 }
 

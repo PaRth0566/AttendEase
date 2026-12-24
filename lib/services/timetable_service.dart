@@ -9,7 +9,6 @@ import '../database/timetable_dao.dart';
 import '../models/subject.dart';
 import 'app_refresh_bus.dart';
 import 'timetable_learner.dart';
-import 'timetable_matcher.dart';
 import 'timetable_memory.dart';
 
 /// Keeps the stored timetable in step with what [TimetableLearner] makes of
@@ -82,19 +81,11 @@ class TimetableService {
       semester,
       executor: db,
     );
-    var known =
+    final known =
         memory ??
         (prefs.containsKey(_key(semester))
             ? memoryOf(prefs, semester)
             : _fromBeforeLearning(records, stored, subjects));
-    // An uploaded lecture SAP hadn't recorded at the time may have turned up.
-    known = known.named(
-      matchSubjects(
-        known.plans,
-        subjects: [for (final s in subjects) s.name],
-        records: records,
-      ),
-    );
     final learned = TimetableLearner.learn(records, memory: known);
 
     final ids = {for (final s in subjects) subjectKey(s.name): s.id!};
@@ -103,9 +94,7 @@ class TimetableService {
       final have = stored[day] ?? const <int>[];
       if (listEquals(want, have)) continue;
       // The student chose the order of a day they edited themselves.
-      final plan = learned.memory.plans[day];
-      if (plan != null &&
-          !plan.uploaded &&
+      if (learned.memory.plans.containsKey(day) &&
           listEquals([...want]..sort(), [...have]..sort())) {
         continue;
       }
@@ -141,7 +130,7 @@ class TimetableService {
               slots: [
                 for (final id in lectures)
                   if (names[id] case final name?)
-                    PlannedLecture(name, name, null),
+                    PlannedLecture(name, null),
               ],
             ),
       },
@@ -209,11 +198,7 @@ class TimetableService {
           final i = open.indexWhere(
             (s) => subjectKey(s.subject) == subjectKey(name),
           );
-          return PlannedLecture(
-            name,
-            name,
-            i < 0 ? null : open.removeAt(i).minute,
-          );
+          return PlannedLecture(name, i < 0 ? null : open.removeAt(i).minute);
         }(),
     ];
   }
@@ -226,10 +211,6 @@ class TimetableService {
     if (!prefs.containsKey(_key(semester))) return;
     await saveMemory(prefs, semester, memoryOf(prefs, semester).renamed(names));
   }
-
-  /// Takes an uploaded timetable for the days it covers.
-  Future<void> saveUpload(int semester, Map<int, DayPlan> plans) =>
-      _change(semester, (memory, _) => memory.withPlans(plans));
 
   /// [order] days are stored as listed first, so that relearning, which leaves
   /// a day with the right lectures alone, keeps the student's order.

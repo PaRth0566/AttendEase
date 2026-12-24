@@ -143,9 +143,4 @@ dependencies {
     // SDKs" style of claim in store_listing/ and web/privacy-policy.html true
     // again. Do not drop it without updating those three places together.
     implementation("com.google.firebase:firebase-analytics")
-
-    // Reads an uploaded timetable photo (TimetableOcr.kt). The model is inside
-    // the app rather than downloaded through Play Services, so it works
-    // offline and the photo never leaves the phone.
-    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

@@ -199,10 +199,9 @@ void main() {
         plans: const {
           2: DayPlan(
             since: '2026-11-22',
-            uploaded: true,
             slots: [
-              PlannedLecture('Major I (Practical)', null, 660),
-              PlannedLecture('Maths', 'Maths', null),
+              PlannedLecture('Physics', 660),
+              PlannedLecture('Maths', null),
             ],
           ),
         },
@@ -213,9 +212,19 @@ void main() {
       );
       final back = TimetableMemory.decode(memory.encode());
       expect(back.encode(), memory.encode());
-      expect(back.plans[2]!.slots.first.subject, isNull);
+      expect(back.plans[2]!.slots.first.minute, 660);
       expect(back.answers.last.keepDay, isTrue);
       expect(TimetableMemory.decode('not json').isEmpty, isTrue);
+    });
+
+    test('a timetable uploaded in 1.1.4 is kept as the student\'s own', () {
+      final memory = TimetableMemory.decode(
+        '{"v":1,"plans":{"2":{"since":"2026-11-22","up":true,"slots":['
+        '{"l":"Major I (Practical)","m":660},'
+        '{"l":"Mathematics","s":"Maths","m":540}]}},"answers":[]}',
+      );
+      final slot = memory.plans[2]!.slots.single;
+      expect((slot.subject, slot.minute), ('Maths', 540));
     });
   });
 
@@ -223,10 +232,9 @@ void main() {
     TimetableMemory plan(Map<int, String> lectures) => TimetableMemory(
       plans: {
         1: DayPlan(
-          uploaded: true,
           slots: [
             for (final e in lectures.entries)
-              PlannedLecture(e.value, e.value, (9 + e.key) * 60),
+              PlannedLecture(e.value, (9 + e.key) * 60),
           ],
         ),
       },
@@ -241,7 +249,6 @@ void main() {
       );
       expect(subjectsOn(t, 1), ['Maths', 'Physics']);
       expect(t.questions, isEmpty);
-      expect(t.stillLearning, isFalse);
     });
 
     test('SAP disagreeing for good raises a question', () {

@@ -8,9 +8,9 @@ import 'timetable_memory.dart';
 ///
 ///   1. **the records** — a lecture that keeps happening at the same time on
 ///      the same weekday is on the timetable;
-///   2. **a plan** for a weekday, when the student has uploaded their timetable
-///      or edited that day by hand. The records are then checked against it
-///      instead of building the day from nothing;
+///   2. **a plan** for a weekday, when the student has edited that day by hand.
+///      The records are then checked against it instead of building the day
+///      from nothing;
 ///   3. **answers** the student gave to earlier questions.
 ///
 /// Anything the records settle by themselves is never asked about. A question
@@ -23,7 +23,7 @@ typedef InferredSlot = ({String subject, String time, int minute});
 final _spaces = RegExp(r'\s+');
 final _clock = RegExp(r'^\s*(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*([AaPp])?');
 
-/// Matches the same course across rows, reports and uploaded timetables.
+/// Matches the same course across rows and reports.
 String subjectKey(String name) =>
     name.trim().replaceAll(_spaces, ' ').toLowerCase();
 
@@ -134,8 +134,7 @@ class LearnedTimetable {
   /// The memory it was given, minus answers the records have since overtaken.
   final TimetableMemory memory;
 
-  /// The semester is too young for the records alone to be trusted, and no
-  /// timetable has been uploaded.
+  /// The semester is too young for the records to be trusted.
   final bool stillLearning;
 }
 
@@ -331,8 +330,7 @@ class TimetableLearner {
       days: days,
       questions: questions,
       memory: TimetableMemory(plans: plans, answers: answers),
-      stillLearning:
-          weeks.count < _settlingWeeks && !plans.values.any((p) => p.uploaded),
+      stillLearning: weeks.count < _settlingWeeks,
     );
   }
 
@@ -693,10 +691,7 @@ class TimetableLearner {
   _againstPlan(int day, DayPlan plan, _DayRecords all, int clash) {
     final records = all.after(plan.since);
     final slots = <InferredSlot>[];
-    final open = [
-      for (final p in plan.slots)
-        if (p.subject != null) p,
-    ];
+    final open = [...plan.slots];
     if (records.dates.length < 2) {
       for (final p in open) {
         slots.add(_plannedSlot(p, all, slots, clash));
@@ -748,14 +743,14 @@ class TimetableLearner {
           weeks: recent.length,
           options: [
             option(rival.subject, rival.minute),
-            option(p.subject!, rival.minute),
+            option(p.subject, rival.minute),
           ],
         ));
         continue;
       }
       final planned = _plannedSlot(p, all, slots, clash);
       slots.add(planned);
-      final own = option(p.subject!, p.minute);
+      final own = option(p.subject, p.minute);
       if (recent.length == 3 && own.seen == 0) {
         quiet.add((
           minute: planned.minute,
@@ -791,9 +786,9 @@ class TimetableLearner {
     int clash,
   ) {
     final minute = p.minute;
-    if (minute != null) return records.slotFor(p.subject!, minute, clash);
+    if (minute != null) return records.slotFor(p.subject, minute, clash);
     final last = before.fold(0, (m, s) => s.minute > m ? s.minute : m);
-    return (subject: p.subject!, time: '', minute: last + 1);
+    return (subject: p.subject, time: '', minute: last + 1);
   }
 
   // ── Answers ─────────────────────────────────────────────────────────────

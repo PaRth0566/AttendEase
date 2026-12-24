@@ -70,7 +70,7 @@ const faqSections = <FaqSection>[
     ),
     FaqItem(
       'How does Android know my timetable?',
-      'It works your timetable out from the lectures SAP records and updates it with every fetch or import. In the first weeks of a semester that is still a guess, so open Profile → Weekly timetable and upload a photo or PDF of your timetable to get it right straight away. The photo is read on your phone and isn’t uploaded anywhere. If SAP shows different lectures in the same slot, the app asks you which one is right.',
+      'It works your timetable out from the lectures SAP records and updates it with every fetch or import. In the first weeks of a semester that is still a guess, so open Profile → Weekly timetable and correct any day that’s wrong. If SAP shows different lectures in the same slot, the app asks you which one is right.',
     ),
     FaqItem(
       'Why does my percentage differ from SAP?',

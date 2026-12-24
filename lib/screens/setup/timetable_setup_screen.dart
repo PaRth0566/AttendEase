@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb, listEquals;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,7 +14,6 @@ import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/setup_page.dart';
 import '../../widgets/timetable_questions.dart';
-import 'timetable_upload_screen.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_surface.dart';
 
@@ -173,21 +171,6 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
     }
   }
 
-  static bool get _canUpload =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-
-  Future<void> _upload() async {
-    if (_switchingDay) return;
-    _switchingDay = true;
-    try {
-      await _saveDay();
-      if (!mounted) return;
-      if (await uploadTimetable(context) && mounted) await _loadDay();
-    } finally {
-      _switchingDay = false;
-    }
-  }
-
   void _addLecture() {
     final subject = _selectedSubject;
     if (subject == null || _switchingDay) return;
@@ -218,14 +201,6 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
             const TimetableQuestionsCard(
               padding: EdgeInsets.only(bottom: AppDimens.space16),
             ),
-          if (_canUpload) ...[
-            OutlinedButton.icon(
-              onPressed: _upload,
-              icon: const Icon(Icons.add_a_photo_outlined, size: 20),
-              label: const Text('Upload a photo or PDF of it'),
-            ),
-            const SizedBox(height: AppDimens.space16),
-          ],
           _dayPicker(theme),
           const SizedBox(height: AppDimens.space16),
           _addField(theme),

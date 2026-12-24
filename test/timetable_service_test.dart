@@ -9,15 +9,12 @@ import 'package:attend_ease/services/local_data_reset_service.dart';
 import 'package:attend_ease/services/pdf_attendance_import_service.dart';
 import 'package:attend_ease/services/timetable_learner.dart';
 import 'package:attend_ease/services/timetable_memory.dart';
-import 'package:attend_ease/services/timetable_photo_reader.dart';
 import 'package:attend_ease/services/timetable_service.dart';
-import 'package:attend_ease/services/timetable_upload.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'fixtures/printed_timetable.dart';
 import 'fixtures/semester_start_report.dart';
 
 /// The timetable as the app stores it, through real imports: what the forecast
@@ -147,43 +144,6 @@ void main() {
     final week = await stored();
     expect(week[DateTime.monday], collegeTimetable[DateTime.monday]);
     expect(week[DateTime.friday], ['Maths']);
-  });
-
-  group('an uploaded timetable', () {
-    Future<void> upload(String date) async {
-      await sync(upTo(date));
-      final db = await DBHelper.instance.database;
-      await const TimetableUpload().save(
-        TimetableDraft.from(
-          readTimetable(printedTimetable)!,
-          semester: semester,
-          subjects: [
-            for (final s in await SubjectDao().getSubjectsBySemester(semester)) s.name,
-          ],
-          records: await TimetableService.recordedLectures(db, semester),
-        ),
-      );
-    }
-
-    test('fixes the first week at once, and practicals join by themselves', () async {
-      await upload('2026-11-21');
-      final week = await stored();
-      // All the theory lectures, bar the misprint SAP hasn't contradicted yet.
-      expect(timetableErrors(week), 8 + 2);
-      expect((await const AttendanceForecastService().load()).stillLearning, isFalse);
-
-      await sync(upTo('2026-11-25'));
-      expect((await stored())[DateTime.monday], collegeTimetable[DateTime.monday]);
-      expect((await stored())[DateTime.wednesday], collegeTimetable[DateTime.wednesday]);
-      await sync(upTo('2026-12-08'));
-      expect(await stored(), collegeTimetable);
-    });
-
-    test('late in the semester gives exactly the real week, with nothing to ask', () async {
-      await upload('2026-12-23');
-      expect(await stored(), collegeTimetable);
-      expect(await service.openQuestions(now: DateTime(2026, 12, 24)), isEmpty);
-    });
   });
 
   test('a semester that is over is not asked about', () async {
