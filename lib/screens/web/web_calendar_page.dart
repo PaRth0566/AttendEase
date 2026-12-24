@@ -240,7 +240,7 @@ class _CalendarBodyState extends State<_CalendarBody> {
         children: [
           toolbar,
           const SizedBox(height: 18),
-          main,
+          GlassReveal(id: (_view, _month), child: main),
           if (narrow) ...[
             const SizedBox(height: 12),
             Text('Tap a day to view its lectures.', style: sans(13, p.muted)),
@@ -995,6 +995,8 @@ class _Toggle extends StatelessWidget {
       final button = GlassFlowTarget(
         selected: active,
         color: c,
+        label: status,
+        labelStyle: sans(13, c, weight: FontWeight.w700),
         builder: (context, {required filled}) => GlassPress(
           swell: 0.12,
           child: InkWell(
@@ -1005,8 +1007,7 @@ class _Toggle extends StatelessWidget {
                     WebReportStore.instance.setLectureStatus(lecture, status),
                   ),
             borderRadius: BorderRadius.circular(9),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+            child: Container(
               width: narrow ? 42 : 30,
               height: narrow ? 40 : 30,
               alignment: Alignment.center,
@@ -1017,7 +1018,7 @@ class _Toggle extends StatelessWidget {
               ),
               child: Text(
                 status,
-                style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+                style: sans(13, filled ? c : p.faint, weight: FontWeight.w700),
               ),
             ),
           ),
@@ -1159,6 +1160,8 @@ class _SimRow extends StatelessWidget {
       final button = GlassFlowTarget(
         selected: active,
         color: c,
+        label: status,
+        labelStyle: sans(13, c, weight: FontWeight.w700),
         builder: (context, {required filled}) => GlassPress(
           swell: 0.12,
           child: InkWell(
@@ -1169,8 +1172,7 @@ class _SimRow extends StatelessWidget {
               WebReportStore.instance.simulate(slot, active ? null : status),
             ),
             borderRadius: BorderRadius.circular(9),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+            child: Container(
               width: narrow ? 42 : 30,
               height: narrow ? 40 : 30,
               alignment: Alignment.center,
@@ -1181,7 +1183,7 @@ class _SimRow extends StatelessWidget {
               ),
               child: Text(
                 status,
-                style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+                style: sans(13, filled ? c : p.faint, weight: FontWeight.w700),
               ),
             ),
           ),

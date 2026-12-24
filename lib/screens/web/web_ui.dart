@@ -21,6 +21,7 @@ export 'web_glass.dart'
         GlassFlow,
         GlassFlowTarget,
         GlassPress,
+        GlassReveal,
         GlassSegments,
         GlassSurface;
 export 'web_palette.dart';
@@ -289,6 +290,8 @@ class WebChoiceChip extends StatelessWidget {
     return GlassFlowTarget(
       selected: selected,
       color: p.accent,
+      label: label,
+      labelStyle: sans(13, p.accent, weight: FontWeight.w600),
       builder: (context, {required filled}) => GlassPress(
         child: Theme(
           // The glass answers the press; Material's ripple would only muddy it.
@@ -311,7 +314,7 @@ class WebChoiceChip extends StatelessWidget {
             showCheckmark: false,
             labelStyle: sans(
               13,
-              selected ? p.accent : p.ink,
+              filled ? p.accent : p.ink,
               weight: FontWeight.w600,
             ),
             labelPadding: const EdgeInsets.symmetric(horizontal: 2),

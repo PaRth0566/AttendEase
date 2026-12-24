@@ -56,7 +56,7 @@ class _Glass {
 
     return switch (depth) {
       GlassDepth.card => _Glass(
-        fill: [white(0.76, 0.105), white(0.52, 0.045)],
+        fill: [white(0.86, 0.135), white(0.70, 0.075)],
         rim: [white(1, 0.30), white(0.55, 0.09), white(0.9, 0.17)],
         outline: shade(0.07, 0.30),
         shadows: [
@@ -128,6 +128,10 @@ Color _fade(Color color, double t) =>
 
 /// Drops the shadow outside the shape only: glass is see-through, so a shadow
 /// drawn underneath it would dirty its middle.
+///
+/// Cards skip the cut. There are many of them, all moving while the page
+/// scrolls, and cutting costs more than drawing; [_Glass] makes their fill a
+/// touch stronger instead.
 class _GlassShadow extends CustomPainter {
   const _GlassShadow(this.palette, this.depth, this.radius, this.reveal);
 
@@ -141,14 +145,15 @@ class _GlassShadow extends CustomPainter {
     final shape = radius.toRRect(Offset.zero & size);
     final shadows = _Glass.of(palette, depth).shadows;
     if (shadows.isEmpty) return;
-    canvas
-      ..save()
-      ..clipPath(
+    canvas.save();
+    if (depth != GlassDepth.card) {
+      canvas.clipPath(
         Path()
           ..fillType = PathFillType.evenOdd
           ..addRect(shape.outerRect.inflate(120))
           ..addRRect(shape),
       );
+    }
     for (final shadow in shadows) {
       canvas.drawRRect(
         shape.shift(shadow.offset),
@@ -211,18 +216,25 @@ class _GlassFace extends CustomPainter {
     canvas.drawRRect(shape, Paint()..shader = light(glass.fill));
 
     if (glass.bevel.a > 0) {
+      // Thin rings rather than a blur, which would be worked out again for
+      // every shape and every frame.
       canvas
         ..save()
-        ..clipRRect(shape)
-        ..drawRRect(
+        ..clipRRect(shape);
+      for (final (width, share) in const [
+        (9.0, 0.16),
+        (6.0, 0.26),
+        (3.4, 0.5),
+      ]) {
+        canvas.drawRRect(
           shape,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 5
-            ..color = _fade(glass.bevel, reveal)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
-        )
-        ..restore();
+            ..strokeWidth = width
+            ..color = _fade(glass.bevel, reveal * share),
+        );
+      }
+      canvas.restore();
     }
 
     final edge = Paint()
@@ -415,7 +427,7 @@ class GlassBackdrop extends StatelessWidget {
     children: [
       IgnorePointer(
         child: RepaintBoundary(
-          child: CustomPaint(painter: _BackdropPainter(WebPalette.of(context))),
+          child: CustomPaint(painter: GlassPaper(WebPalette.of(context))),
         ),
       ),
       child,
@@ -423,10 +435,13 @@ class GlassBackdrop extends StatelessWidget {
   );
 }
 
-class _BackdropPainter extends CustomPainter {
-  const _BackdropPainter(this.palette);
+/// The paper itself. Laid over the page at less than full [opacity] it fades
+/// what is there.
+class GlassPaper extends CustomPainter {
+  const GlassPaper(this.palette, {this.opacity = 1});
 
   final WebPalette palette;
+  final double opacity;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -435,12 +450,13 @@ class _BackdropPainter extends CustomPainter {
       rect,
       Paint()
         ..shader = ui.Gradient.linear(rect.topCenter, rect.bottomCenter, [
-          palette.paper,
-          palette.paperFoot,
+          _fade(palette.paper, opacity),
+          _fade(palette.paperFoot, opacity),
         ]),
     );
   }
 
   @override
-  bool shouldRepaint(_BackdropPainter old) => old.palette != palette;
+  bool shouldRepaint(GlassPaper old) =>
+      old.palette != palette || old.opacity != opacity;
 }

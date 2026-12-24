@@ -79,36 +79,46 @@ class WebRoutes {
           WebAppShell(navigationShell: navigationShell),
       navigatorContainerBuilder: (context, shell, children) =>
           WebSwipeTabs(navigationShell: shell, children: children),
+      // Preloading only sets up each tab's navigator. WebSwipeTabs decides when
+      // the page inside is built.
       branches: [
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: dashboard,
-              builder: (context, state) => const WebDashboardPage(),
+              builder: (context, state) =>
+                  const WebTab(index: 0, child: WebDashboardPage()),
             ),
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/calendar',
-              builder: (context, state) => const WebCalendarPage(),
+              builder: (context, state) =>
+                  const WebTab(index: 1, child: WebCalendarPage()),
             ),
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/timetable',
-              builder: (context, state) => const WebTimetablePage(),
+              builder: (context, state) =>
+                  const WebTab(index: 2, child: WebTimetablePage()),
             ),
           ],
         ),
         StatefulShellBranch(
+          preload: true,
           routes: [
             GoRoute(
               path: '/web/profile',
-              builder: (context, state) => const WebProfilePage(),
+              builder: (context, state) =>
+                  const WebTab(index: 3, child: WebProfilePage()),
             ),
           ],
         ),

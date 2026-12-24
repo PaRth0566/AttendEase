@@ -7,6 +7,7 @@ import 'web_home_demo.dart';
 import 'web_links.dart';
 import 'web_platform.dart';
 import 'web_share.dart';
+import 'web_smooth_scroll.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
@@ -44,55 +45,60 @@ class WebHomePage extends StatelessWidget {
         body: LayoutBuilder(
           builder: (context, viewport) {
             final wide = viewport.maxWidth - gutter * 2 >= 820;
-            return CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    left: gutter,
-                    right: gutter,
-                    top: MediaQuery.paddingOf(context).top,
-                  ),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate(
-                      [
-                        _homeSection(
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: wide ? 52 : 26,
+            return WebSmoothScroll(
+              builder: (context, controller) => CustomScrollView(
+                controller: AppBreakpoints.isWebMobile(context)
+                    ? null
+                    : controller,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      left: gutter,
+                      right: gutter,
+                      top: MediaQuery.paddingOf(context).top,
+                    ),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate(
+                        [
+                          _homeSection(
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: wide ? 52 : 26,
+                              ),
+                              child: wide
+                                  ? const Row(
+                                      children: [
+                                        Expanded(child: _Intro(wide: true)),
+                                        SizedBox(width: 56),
+                                        Expanded(child: WebSamplePlanner()),
+                                      ],
+                                    )
+                                  : const _Intro(wide: false),
                             ),
-                            child: wide
-                                ? const Row(
-                                    children: [
-                                      Expanded(child: _Intro(wide: true)),
-                                      SizedBox(width: 56),
-                                      Expanded(child: WebSamplePlanner()),
-                                    ],
-                                  )
-                                : const _Intro(wide: false),
                           ),
-                        ),
-                        if (!wide)
+                          if (!wide)
+                            _homeSection(
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4, bottom: 26),
+                                child: WebSamplePlanner(),
+                              ),
+                            ),
+                          _homeSection(const WebHomeInsights()),
                           _homeSection(
                             const Padding(
-                              padding: EdgeInsets.only(top: 4, bottom: 26),
-                              child: WebSamplePlanner(),
+                              padding: EdgeInsets.only(top: 36),
+                              child: _Footer(),
                             ),
                           ),
-                        _homeSection(const WebHomeInsights()),
-                        _homeSection(
-                          const Padding(
-                            padding: EdgeInsets.only(top: 36),
-                            child: _Footer(),
-                          ),
-                        ),
-                      ],
-                      addAutomaticKeepAlives: false,
-                      addRepaintBoundaries: false,
-                      addSemanticIndexes: false,
+                        ],
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: false,
+                        addSemanticIndexes: false,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),

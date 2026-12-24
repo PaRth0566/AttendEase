@@ -143,15 +143,27 @@ void main() {
             selectedIndex: selected,
             position: position,
             onSelect: onSelect,
-            itemBuilder: (_, i, _) => Center(child: Text('tab $i')),
+            itemBuilder: (_, i, {required lit}) => Center(
+              child: GlassLabel('tab $i', lit: lit, style: const TextStyle()),
+            ),
           ),
         ),
       ),
     ),
   );
-  Finder lens() => find.byWidgetPredicate(
-    (w) => w is GlassSurface && w.depth == GlassDepth.pill,
-  );
+
+  /// Where the lens of the only [group] on screen is right now.
+  Rect lensIn(WidgetTester tester, Type group) {
+    final paint = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is GlassLensPainter,
+    );
+    final painter = tester.widget<CustomPaint>(paint).painter!;
+    return (painter as GlassLensPainter).lens()!.rect.shift(
+      tester.getTopLeft(find.byType(group)),
+    );
+  }
+
+  Rect lens(WidgetTester tester) => lensIn(tester, GlassTabs);
 
   testWidgets('the lens travels to a tapped tab and can be dragged to one', (
     tester,
@@ -168,13 +180,13 @@ void main() {
     await tester.tap(find.text('tab 2'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
-    final passing = tester.getCenter(lens()).dx;
+    final passing = lens(tester).center.dx;
     expect(passing, greaterThan(tester.getCenter(find.text('tab 0')).dx));
     expect(passing, lessThan(tester.getCenter(find.text('tab 2')).dx));
     await tester.pumpAndSettle();
     expect(selected, 2);
     expect(
-      tester.getCenter(lens()).dx,
+      lens(tester).center.dx,
       closeTo(tester.getCenter(find.text('tab 2')).dx, 0.5),
     );
 
@@ -182,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, 1);
     expect(
-      tester.getCenter(lens()).dx,
+      lens(tester).center.dx,
       closeTo(tester.getCenter(find.text('tab 1')).dx, 0.5),
     );
 
@@ -191,19 +203,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, 1);
     expect(
-      tester.getCenter(lens()).dx,
+      lens(tester).center.dx,
       closeTo(tester.getCenter(find.text('tab 1')).dx, 0.5),
     );
   });
 
   testWidgets('the lens follows a page being swiped', (tester) async {
-    await tester.pumpWidget(
-      tabs(selected: 0, onSelect: (_) {}, position: 0.5),
-    );
-    final half = (tester.getCenter(find.text('tab 0')).dx +
+    await tester.pumpWidget(tabs(selected: 0, onSelect: (_) {}, position: 0.5));
+    final half =
+        (tester.getCenter(find.text('tab 0')).dx +
             tester.getCenter(find.text('tab 1')).dx) /
         2;
-    expect(tester.getCenter(lens()).dx, closeTo(half, 0.5));
+    expect(lens(tester).center.dx, closeTo(half, 0.5));
   });
 
   testWidgets('the lens stretches on its way, squashes on landing, settles', (
@@ -218,13 +229,13 @@ void main() {
         ),
       ),
     );
-    final rest = tester.getSize(lens()).width;
+    final rest = lens(tester).size.width;
     await tester.tap(find.text('tab 2'));
     await tester.pump();
     final widths = <double>[];
     for (var i = 0; i < 90; i++) {
       await tester.pump(const Duration(milliseconds: 16));
-      widths.add(tester.getSize(lens()).width);
+      widths.add(lens(tester).size.width);
     }
     final longest = widths.reduce(math.max);
     final landed = widths.sublist(widths.indexOf(longest));
@@ -235,25 +246,25 @@ void main() {
       expect((widths[i] - widths[i - 1]).abs(), lessThan(rest * 0.45));
     }
     await tester.pumpAndSettle();
-    expect(tester.getSize(lens()).width, closeTo(rest, 0.01));
+    expect(lens(tester).size.width, closeTo(rest, 0.01));
   });
 
   testWidgets('pulled past the last tab, the lens squashes against the end', (
     tester,
   ) async {
     await tester.pumpWidget(tabs(selected: 2, onSelect: (_) {}));
-    final before = tester.getRect(lens());
-    final touch = await tester.startGesture(tester.getCenter(lens()));
+    final before = lens(tester);
+    final touch = await tester.startGesture(lens(tester).center);
     for (var i = 0; i < 10; i++) {
       await touch.moveBy(const Offset(12, 0));
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.getSize(lens()).width, lessThan(before.width - 5));
+    expect(lens(tester).size.width, lessThan(before.width - 5));
     await touch.up();
     await tester.pumpAndSettle();
-    expect(tester.getRect(lens()).left, closeTo(before.left, 0.5));
+    expect(lens(tester).left, closeTo(before.left, 0.5));
   });
 
   testWidgets('glass swells under a press and springs back past its size', (
@@ -276,7 +287,9 @@ void main() {
       ),
     );
     double width() => tester.getRect(find.byType(ColoredBox).last).width;
-    final touch = await tester.startGesture(tester.getCenter(find.byType(GlassPress)));
+    final touch = await tester.startGesture(
+      tester.getCenter(find.byType(GlassPress)),
+    );
     await tester.pump();
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -310,7 +323,13 @@ void main() {
                   widths: const [100, 100, 100],
                   selectedIndex: selected,
                   onSelect: (i) => setState(() => selected = i),
-                  itemBuilder: (_, i, _) => Center(child: Text('tab $i')),
+                  itemBuilder: (_, i, {required lit}) => Center(
+                    child: GlassLabel(
+                      'tab $i',
+                      lit: lit,
+                      style: const TextStyle(),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -320,9 +339,9 @@ void main() {
     );
     await tester.tap(find.text('tab 2'));
     await tester.pump();
-    expect(tester.getSize(lens()).width, 100);
+    expect(lens(tester).size.width, 100);
     expect(
-      tester.getCenter(lens()).dx,
+      lens(tester).center.dx,
       closeTo(tester.getCenter(find.text('tab 2')).dx, 0.01),
     );
   });
@@ -356,19 +375,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    Rect pill() {
-      final painter = tester
-          .widgetList<CustomPaint>(
-            find.descendant(
-              of: find.byType(GlassFlow),
-              matching: find.byType(CustomPaint),
-            ),
-          )
-          .map((paint) => paint.painter)
-          .whereType<GlassLensPainter>()
-          .single;
-      return painter.rect.shift(tester.getTopLeft(find.byType(GlassFlow)));
-    }
+    Rect pill() => lensIn(tester, GlassFlow);
 
     Rect chip(int i) => tester.getRect(find.byType(WebChoiceChip).at(i));
     void matches(int i) {

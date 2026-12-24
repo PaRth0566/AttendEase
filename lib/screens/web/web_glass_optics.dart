@@ -18,15 +18,13 @@ ColorFilter _saturate(double s) {
   ]);
 }
 
-/// Rings from the edge inward: how wide each is, how far it bends what is
-/// behind it, and how much it blurs. A thick rim bends light hard and stays
-/// fairly clear; the flat middle only frosts.
-const _rings = [
-  (2.5, 13.0, 1.2),
-  (3.0, 8.5, 3.0),
-  (3.5, 4.5, 6.5),
-  (4.0, 1.8, 11.0),
-];
+/// Rings from the edge inward: how wide each is and how far it bends what is
+/// behind it. The rim is thick and curved, so it bends light and stays fairly
+/// clear; the flat middle only frosts. Every ring is a pass over the page, and
+/// every strength of blur a program for the graphics card to compile, so there
+/// are two rings and they share one blur.
+const _rings = [(4.0, 11.0), (5.5, 4.5)];
+const _ringBlur = 4.0;
 
 /// Frosts whatever has been painted behind it and, with [bend], refracts it
 /// around the rim. The browser cannot run a shader over the page, so the bend
@@ -111,7 +109,7 @@ class _RenderGlass extends RenderBox {
     var inset = 0.0;
     var ring = 0;
     if (_bend) {
-      for (final (width, bend, blur) in _rings) {
+      for (final (width, bend) in _rings) {
         // A hair of overlap, or the page shows sharp through the seam.
         _pane(
           context,
@@ -121,7 +119,7 @@ class _RenderGlass extends RenderBox {
             ..fillType = PathFillType.evenOdd
             ..addRRect(shape.deflate(inset))
             ..addRRect(shape.deflate(inset + width + 0.5)),
-          blur,
+          _ringBlur,
           bend,
         );
         inset += width;
@@ -249,14 +247,25 @@ class _GlassLightState extends State<GlassLight>
         if (event.kind != ui.PointerDeviceKind.mouse) _hide(event);
       },
       onPointerCancel: _hide,
-      child: CustomPaint(
-        painter: _LightPainter(
-          _at,
-          _glow,
-          widget.radius,
-          WebPalette.of(context),
-        ),
-        child: widget.child,
+      // The light has a layer to itself, so following the cursor does not
+      // repaint the bar.
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _LightPainter(
+                  _at,
+                  _glow,
+                  widget.radius,
+                  WebPalette.of(context),
+                ),
+              ),
+            ),
+          ),
+          RepaintBoundary(child: widget.child),
+        ],
       ),
     ),
   );

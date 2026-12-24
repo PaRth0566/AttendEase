@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/web_report_store.dart';
+import 'web_rendering.dart';
 import 'web_ui.dart';
 
 typedef SubjectBudget = ({
@@ -274,151 +275,171 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
             ],
           ),
           const SizedBox(height: 12),
-          if (budget == null)
-            Text(
-              'No timetable slots after this report. Check your timetable and term end date.',
-              style: sans(14, p.muted, height: 1.5),
-            )
-          else ...[
-            Text(
-              _usingCustom
-                  ? 'Next $_horizon lectures · ${dateRange(budget)}'
-                  : 'From your report · ${dateRange(budget)}',
-              style: sans(12.5, p.muted, weight: FontWeight.w500),
+          AnimatedSize(
+            duration: WebRendering.duration(
+              context,
+              const Duration(milliseconds: 240),
             ),
-            if (_usingCustom && budget.scheduled < _horizon) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Only ${budget.scheduled} scheduled before the term ends.',
-                style: sans(12.5, p.muted),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              !budget.reachable
-                  ? 'More lectures needed'
-                  : budget.open == 0
-                  ? 'Targets met'
-                  : 'Attend ${budget.minimum} of ${budget.open}',
-              style: display(
-                32,
-                budget.reachable ? p.ink : p.warn,
-                height: 1.16,
-                spacing: -1,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              !budget.reachable
-                  ? 'Even full attendance leaves a target unmet by ${dates.format(budget.last)}.'
-                  : budget.open == 0
-                  ? 'Your calendar already covers all ${budget.scheduled} scheduled lectures.'
-                  : report.isJunior
-                  ? 'Minimum to finish these lectures at ${formatPercent(report.effectiveOverallTarget)} overall.'
-                  : 'Minimum to finish these lectures on target overall and in each subject.',
-              style: sans(14, p.muted, height: 1.45),
-            ),
-            if (budget.reachable && budget.open > 0) ...[
-              const SizedBox(height: 14),
-              if (budget.open > 20)
-                WebMeter(value: budget.minimum / budget.open, color: p.accent)
-              else
-                Row(
-                  children: [
-                    for (var slot = 0; slot < budget.open; slot++) ...[
-                      if (slot > 0) const SizedBox(width: 3),
-                      Expanded(
-                        child: Container(
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: slot < budget.minimum
-                                ? p.accent
-                                : p.ruleStrong,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                    ],
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (budget == null)
+                  Text(
+                    'No timetable slots after this report. Check your timetable and term end date.',
+                    style: sans(14, p.muted, height: 1.5),
+                  )
+                else ...[
+                  Text(
+                    _usingCustom
+                        ? 'Next $_horizon lectures · ${dateRange(budget)}'
+                        : 'From your report · ${dateRange(budget)}',
+                    style: sans(12.5, p.muted, weight: FontWeight.w500),
+                  ),
+                  if (_usingCustom && budget.scheduled < _horizon) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Only ${budget.scheduled} scheduled before the term ends.',
+                      style: sans(12.5, p.muted),
+                    ),
                   ],
-                ),
-              const SizedBox(height: 8),
-              Text(
-                budget.minimum == budget.open
-                    ? 'No room to miss a lecture in this window.'
-                    : 'Room to miss up to ${budget.open - budget.minimum}'
-                          '${budget.subjects.isEmpty ? '.' : ' if the subject minimums are met.'}',
-                style: sans(13, p.muted, height: 1.45),
-              ),
-            ],
-            if (budget.scheduled != budget.open &&
-                (budget.open > 0 || !budget.reachable)) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Calendar marks already fix ${budget.scheduled - budget.open} of ${budget.scheduled} outcomes.',
-                style: sans(12.5, p.muted),
-              ),
-            ],
-            if (budget.overallNeeded > budget.open) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Best overall ${formatPercent(budget.bestOverallPercent)} · target ${formatPercent(report.effectiveOverallTarget)}',
-                style: sans(13, p.warn, weight: FontWeight.w600),
-              ),
-            ],
-            if (budget.subjects.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Hairline(),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  style: TextButton.styleFrom(
-                    foregroundColor: p.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                  ),
-                  icon: Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 19,
-                  ),
-                  label: Text(
-                    _expanded
-                        ? 'Hide subject breakdown'
-                        : 'See subject breakdown',
-                    style: sans(13, p.accent, weight: FontWeight.w600),
-                  ),
-                ),
-              ),
-              if (_expanded)
-                for (final s in budget.subjects)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 7),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 2,
-                      alignment: WrapAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          s.name,
-                          style: sans(13, p.ink, weight: FontWeight.w600),
-                        ),
-                        Text(
-                          s.needed > s.open
-                              ? 'Best ${formatPercent(s.bestPercent)} · target ${formatPercent(s.target)}'
-                              : 'Attend ${s.needed} of ${s.open}',
-                          style: sans(13, s.needed > s.open ? p.warn : p.muted),
-                        ),
-                      ],
+                  const SizedBox(height: 8),
+                  Text(
+                    !budget.reachable
+                        ? 'More lectures needed'
+                        : budget.open == 0
+                        ? 'Targets met'
+                        : 'Attend ${budget.minimum} of ${budget.open}',
+                    style: display(
+                      32,
+                      budget.reachable ? p.ink : p.warn,
+                      height: 1.16,
+                      spacing: -1,
                     ),
                   ),
-              if (_expanded &&
-                  budget.reachable &&
-                  budget.minimum > budget.subjectMinimum)
-                Text(
-                  'Plus ${budget.minimum - budget.subjectMinimum} more in any subject for your overall target.',
-                  style: sans(13, p.muted, height: 1.4),
-                ),
-            ],
-          ],
+                  const SizedBox(height: 8),
+                  Text(
+                    !budget.reachable
+                        ? 'Even full attendance leaves a target unmet by ${dates.format(budget.last)}.'
+                        : budget.open == 0
+                        ? 'Your calendar already covers all ${budget.scheduled} scheduled lectures.'
+                        : report.isJunior
+                        ? 'Minimum to finish these lectures at ${formatPercent(report.effectiveOverallTarget)} overall.'
+                        : 'Minimum to finish these lectures on target overall and in each subject.',
+                    style: sans(14, p.muted, height: 1.45),
+                  ),
+                  if (budget.reachable && budget.open > 0) ...[
+                    const SizedBox(height: 14),
+                    if (budget.open > 20)
+                      WebMeter(
+                        value: budget.minimum / budget.open,
+                        color: p.accent,
+                      )
+                    else
+                      Row(
+                        children: [
+                          for (var slot = 0; slot < budget.open; slot++) ...[
+                            if (slot > 0) const SizedBox(width: 3),
+                            Expanded(
+                              child: Container(
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: slot < budget.minimum
+                                      ? p.accent
+                                      : p.ruleStrong,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    Text(
+                      budget.minimum == budget.open
+                          ? 'No room to miss a lecture in this window.'
+                          : 'Room to miss up to ${budget.open - budget.minimum}'
+                                '${budget.subjects.isEmpty ? '.' : ' if the subject minimums are met.'}',
+                      style: sans(13, p.muted, height: 1.45),
+                    ),
+                  ],
+                  if (budget.scheduled != budget.open &&
+                      (budget.open > 0 || !budget.reachable)) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Calendar marks already fix ${budget.scheduled - budget.open} of ${budget.scheduled} outcomes.',
+                      style: sans(12.5, p.muted),
+                    ),
+                  ],
+                  if (budget.overallNeeded > budget.open) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Best overall ${formatPercent(budget.bestOverallPercent)} · target ${formatPercent(report.effectiveOverallTarget)}',
+                      style: sans(13, p.warn, weight: FontWeight.w600),
+                    ),
+                  ],
+                  if (budget.subjects.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Hairline(),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() => _expanded = !_expanded),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.accent,
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                        ),
+                        icon: Icon(
+                          _expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 19,
+                        ),
+                        label: Text(
+                          _expanded
+                              ? 'Hide subject breakdown'
+                              : 'See subject breakdown',
+                          style: sans(13, p.accent, weight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                    if (_expanded)
+                      for (final s in budget.subjects)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 2,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                s.name,
+                                style: sans(13, p.ink, weight: FontWeight.w600),
+                              ),
+                              Text(
+                                s.needed > s.open
+                                    ? 'Best ${formatPercent(s.bestPercent)} · target ${formatPercent(s.target)}'
+                                    : 'Attend ${s.needed} of ${s.open}',
+                                style: sans(
+                                  13,
+                                  s.needed > s.open ? p.warn : p.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    if (_expanded &&
+                        budget.reachable &&
+                        budget.minimum > budget.subjectMinimum)
+                      Text(
+                        'Plus ${budget.minimum - budget.subjectMinimum} more in any subject for your overall target.',
+                        style: sans(13, p.muted, height: 1.4),
+                      ),
+                  ],
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

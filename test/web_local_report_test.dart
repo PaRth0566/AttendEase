@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:attend_ease/models/subject.dart';
 import 'package:attend_ease/router/web_routes.dart';
 import 'package:attend_ease/screens/web/web_account_navigation.dart';
-import 'package:attend_ease/screens/web/web_app_shell.dart' show WebPageScaffold;
+import 'package:attend_ease/screens/web/web_app_shell.dart'
+    show WebPageScaffold, WebSwipeTabs;
 import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_day_planner.dart';
@@ -34,6 +35,7 @@ import 'package:attend_ease/theme/theme_provider.dart';
 import 'package:attend_ease/utils/attendance_absence.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/screens/web/website_theme.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -953,6 +955,74 @@ void main() {
       expect(cells.first.left, closeTo(tester.getRect(strip).left, 0.5));
       expect(cells.last.right, closeTo(tester.getRect(strip).right, 0.5));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the mouse wheel glides and adds up its notches', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/dashboard');
+      final page = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      Future<void> notch(double by) => tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: const Offset(700, 500),
+          scrollDelta: Offset(0, by),
+        ),
+      );
+      await notch(100);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(page.pixels, inExclusiveRange(0, 60));
+      await notch(100);
+      var last = page.pixels;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(page.pixels, greaterThan(last - 0.01));
+        last = page.pixels;
+      }
+      await tester.pumpAndSettle();
+      expect(page.pixels, closeTo(200, 1));
+      // Fine movement from a trackpad goes straight through.
+      await notch(-12);
+      expect(page.pixels, closeTo(188, 1));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the other tabs are made ready while the first is read', (
+      tester,
+    ) async {
+      WebSwipeTabs.warmUp = true;
+      addTearDown(() => WebSwipeTabs.warmUp = false);
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/dashboard');
+      final calendar = find.byType(WebCalendarPage, skipOffstage: false);
+      final timetable = find.byType(WebTimetablePage, skipOffstage: false);
+      expect(calendar, findsNothing);
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(calendar, findsOneWidget);
+      expect(timetable, findsNothing, reason: 'one page at a time');
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(timetable, findsOneWidget);
+      expect(find.byType(WebDashboardPage), findsOneWidget);
+      expect(find.byType(WebCalendarPage), findsNothing);
+    });
+
+    testWidgets('changing tab eases the new page in', (tester) async {
+      await WebReportStore.instance.save(sampleReport());
+      await pumpAt(tester, '/web/dashboard');
+      final rest = tester.getTopLeft(find.byType(WebPageScaffold)).dx;
+      router.go('/web/calendar');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final page = find.descendant(
+        of: find.byType(WebCalendarPage),
+        matching: find.byType(WebPageScaffold),
+      );
+      expect(tester.getTopLeft(page).dx, greaterThan(rest));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(page).dx, rest);
     });
 
     testWidgets('phone: horizontal swipes follow the order of the tabs', (tester) async {

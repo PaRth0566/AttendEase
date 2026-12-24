@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/web_report_store.dart';
@@ -7,7 +11,9 @@ import '../../theme/app_breakpoints.dart';
 import 'android_app_prompt.dart';
 import 'web_account_navigation.dart';
 import 'web_glass.dart';
+import 'web_page_column.dart';
 import 'web_rendering.dart';
+import 'web_smooth_scroll.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
 
@@ -158,6 +164,34 @@ class _WebAppShellState extends State<WebAppShell> {
   }
 }
 
+/// Which tabs may build their page. A page costs a good part of a second on a
+/// slow phone the first time, and it used to be paid at the moment of the tap.
+class _TabGate extends InheritedWidget {
+  const _TabGate({required this.open, required super.child});
+
+  final Set<int> open;
+
+  @override
+  bool updateShouldNotify(_TabGate old) => old.open.length != open.length;
+}
+
+/// The page of tab [index], held back until the tab is opened or its turn to be
+/// made ready comes up.
+class WebTab extends StatelessWidget {
+  const WebTab({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final gate = context.dependOnInheritedWidgetOfExactType<_TabGate>();
+    return gate == null || gate.open.contains(index)
+        ? child
+        : const SizedBox.expand();
+  }
+}
+
 /// Keeps each branch mounted and moves adjacent pages along with the drag.
 class WebSwipeTabs extends StatefulWidget {
   const WebSwipeTabs({
@@ -169,30 +203,99 @@ class WebSwipeTabs extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
   final List<Widget> children;
 
+  /// Make the other tabs ready while the visitor reads the first one.
+  @visibleForTesting
+  static bool warmUp = kIsWeb;
+
   @override
   State<WebSwipeTabs> createState() => _WebSwipeTabsState();
 }
 
 class _WebSwipeTabsState extends State<WebSwipeTabs>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final _offset = AnimationController.unbounded(vsync: this);
-  final _openedTabs = <int>{};
-  bool _settling = false;
+  late final _enter = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 300),
+  );
+  late final _enterEase = CurvedAnimation(
+    parent: _enter,
+    curve: Curves.easeOutCubic,
+  );
+  double _enterFrom = 0;
+  Set<int> _openedTabs = {};
+  Timer? _warming;
+
+  /// A tab being drawn once, too faint to see, so the graphics card has its
+  /// letters and shapes ready before anyone opens it.
+  int? _drawing;
+  bool _settling = false, _swiped = false;
 
   int get _index => widget.navigationShell.currentIndex;
   int get _direction =>
       Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
   @override
+  void initState() {
+    super.initState();
+    if (WebSwipeTabs.warmUp) {
+      _warming = Timer(const Duration(milliseconds: 1400), _warm);
+    }
+  }
+
+  /// One page at a time, and never while something is moving.
+  void _warm() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.transientCallbackCount > 0) {
+      _warming = Timer(const Duration(milliseconds: 350), _warm);
+      return;
+    }
+    for (var i = 0; i < widget.children.length; i++) {
+      if (_openedTabs.contains(i)) continue;
+      setState(() => _openedTabs = {..._openedTabs, i});
+      _warming = Timer(const Duration(milliseconds: 250), () => _draw(i));
+      return;
+    }
+  }
+
+  void _draw(int tab) {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.transientCallbackCount > 0) {
+      _warming = Timer(const Duration(milliseconds: 350), () => _draw(tab));
+      return;
+    }
+    if (tab != _index) {
+      setState(() => _drawing = tab);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _drawing = null);
+      });
+    }
+    _warming = Timer(const Duration(milliseconds: 500), _warm);
+  }
+
+  @override
   void didUpdateWidget(WebSwipeTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.navigationShell.currentIndex != _index) {
-      _offset.value = 0;
+    final from = oldWidget.navigationShell.currentIndex;
+    if (from == _index) return;
+    _offset.value = 0;
+    // A swipe has already carried the page here.
+    if (_swiped ||
+        WebRendering.duration(context, _enter.duration!) == Duration.zero) {
+      _enter.value = 1;
+    } else {
+      _enterFrom = _index > from ? 26 : -26;
+      _enter.forward(from: 0);
     }
+    _swiped = false;
   }
 
   @override
   void dispose() {
+    _warming?.cancel();
+    _enterEase.dispose();
+    _enter.dispose();
     _offset.dispose();
     super.dispose();
   }
@@ -236,6 +339,7 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
           )
           .orCancel;
       if (mounted && commit && _index == index) {
+        _swiped = showPreview;
         widget.navigationShell.goBranch(adjacent);
       }
     } on TickerCanceled {
@@ -250,67 +354,91 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
     final narrow = AppBreakpoints.isWebMobile(context);
     final direction = _direction;
     final lightweight = WebRendering.lightweightOf(context);
-    _openedTabs.add(_index);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final pages = AnimatedBuilder(
-          animation: _offset,
-          builder: (context, _) {
-            final offset = _offset.value;
-            final adjacent = _index - offset.sign.toInt();
-            // An unopened tab has no page to paint during the swipe.
-            final preview =
-                narrow &&
-                !lightweight &&
-                offset != 0 &&
-                _openedTabs.contains(adjacent);
-            return ClipRect(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  for (final (index, page) in widget.children.indexed)
-                    Offstage(
-                      offstage:
-                          index != _index && (!preview || index != adjacent),
-                      child: TickerMode(
-                        enabled: index == _index,
-                        child: IgnorePointer(
-                          ignoring: index != _index || _offset.value != 0,
-                          child: ExcludeSemantics(
-                            excluding: index != _index,
-                            child: Transform.translate(
-                              offset: Offset(
-                                preview
-                                    ? (index - _index + offset) *
-                                          width *
-                                          direction
-                                    : 0,
-                                0,
+    if (!_openedTabs.contains(_index)) _openedTabs = {..._openedTabs, _index};
+    return _TabGate(
+      open: _openedTabs,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final pages = AnimatedBuilder(
+            animation: Listenable.merge([_offset, _enterEase]),
+            builder: (context, _) {
+              final offset = _offset.value;
+              final adjacent = _index - offset.sign.toInt();
+              // An unopened tab has no page to paint during the swipe.
+              final preview =
+                  narrow &&
+                  !lightweight &&
+                  offset != 0 &&
+                  _openedTabs.contains(adjacent);
+              return ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final (index, page) in widget.children.indexed)
+                      Offstage(
+                        offstage:
+                            index != _index &&
+                            index != _drawing &&
+                            (!preview || index != adjacent),
+                        child: TickerMode(
+                          enabled: index == _index,
+                          child: IgnorePointer(
+                            ignoring: index != _index || _offset.value != 0,
+                            child: ExcludeSemantics(
+                              excluding: index != _index,
+                              child: Opacity(
+                                opacity: index == _drawing ? 0.004 : 1,
+                                child: Transform.translate(
+                                  offset: Offset(
+                                    preview
+                                        ? (index - _index + offset) *
+                                              width *
+                                              direction
+                                        : index == _index
+                                        ? _enterFrom *
+                                              (1 - _enterEase.value) *
+                                              direction
+                                        : 0,
+                                    0,
+                                  ),
+                                  child: RepaintBoundary(child: page),
+                                ),
                               ),
-                              child: RepaintBoundary(child: page),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            );
-          },
-        );
-        if (!narrow) return pages;
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          excludeFromSemantics: true,
-          dragStartBehavior: DragStartBehavior.down,
-          onHorizontalDragUpdate: (details) => _drag(details.delta.dx, width),
-          onHorizontalDragEnd: (details) =>
-              _finish(velocity: details.primaryVelocity ?? 0),
-          onHorizontalDragCancel: () => _finish(cancelled: true),
-          child: pages,
-        );
-      },
+                    // The new page fades in from under a veil of the same paper.
+                    // Fading the page itself would redraw it into a second,
+                    // full-screen picture on every frame.
+                    if (_enterEase.value < 1)
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: GlassPaper(
+                            WebPalette.of(context),
+                            opacity: 1 - _enterEase.value,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          );
+          if (!narrow) return pages;
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            dragStartBehavior: DragStartBehavior.down,
+            onHorizontalDragUpdate: (details) => _drag(details.delta.dx, width),
+            onHorizontalDragEnd: (details) =>
+                _finish(velocity: details.primaryVelocity ?? 0),
+            onHorizontalDragCancel: () => _finish(cancelled: true),
+            child: pages,
+          );
+        },
+      ),
     );
   }
 }
@@ -377,12 +505,11 @@ class _WideHeader extends StatelessWidget {
             height: 42,
             widths: widths,
             semanticLabels: [for (final dest in _dests) dest.label],
-            itemBuilder: (context, i, emphasis) => Center(
-              child: Text(
+            itemBuilder: (context, i, {required lit}) => Center(
+              child: GlassLabel(
                 _dests[i].label,
-                maxLines: 1,
-                softWrap: false,
-                style: _label(Color.lerp(p.muted, p.accent, emphasis)!),
+                lit: lit,
+                style: _label(lit ? p.accent : p.muted),
               ),
             ),
           ),
@@ -518,24 +645,23 @@ class WebPageScaffold extends StatelessWidget {
     final narrow = AppBreakpoints.isWebMobile(context);
     final g = _gutter(context);
     final inset = MediaQuery.paddingOf(context);
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        g,
-        inset.top + (narrow ? 18 : 35),
-        g,
-        inset.bottom + (narrow ? 24 : 42) + bottomExtra,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final child in children) RepaintBoundary(child: child),
-            ],
+    return WebSmoothScroll(
+      builder: (context, controller) => SingleChildScrollView(
+        // Phones keep the page's own controller, which pull to refresh uses.
+        controller: narrow ? null : controller,
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          g,
+          inset.top + (narrow ? 18 : 35),
+          g,
+          inset.bottom + (narrow ? 24 : 42) + bottomExtra,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: WebPageColumn(children: children),
           ),
         ),
       ),

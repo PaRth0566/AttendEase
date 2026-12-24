@@ -383,73 +383,87 @@ class _DayListState extends State<_DayList> {
           ),
         ),
         const SizedBox(height: 12),
-        for (final c in visibleDays) ...[
-          WebPanel(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      DateFormat('EEEE').format(_timetableDay(c.weekday)),
-                      style: display(18, p.ink, weight: FontWeight.w700),
-                    ),
-                    if (c.weekday == today)
-                      Text(
-                        'Today',
-                        style: sans(12, p.accent, weight: FontWeight.w600),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                for (final l in c.lectures) ...[
-                  const Hairline(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width:
-                              76 *
-                              (MediaQuery.textScalerOf(context).scale(12.5) /
-                                      12.5)
-                                  .clamp(1.0, 1.6),
-                          child: Text(
-                            l.time.isEmpty ? '—' : shortTime(l.time),
-                            style: sans(
-                              12.5,
-                              p.muted,
-                              tabular: true,
-                              height: 1.5,
-                            ),
+        GlassReveal(
+          id: _selected,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final c in visibleDays) ...[
+                WebPanel(
+                  padding: const EdgeInsets.all(15),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            DateFormat('EEEE').format(_timetableDay(c.weekday)),
+                            style: display(18, p.ink, weight: FontWeight.w700),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.report.subjectName(l.subjectId),
-                            style: sans(
-                              14,
-                              p.ink,
-                              weight: FontWeight.w500,
-                              height: 1.35,
+                          if (c.weekday == today)
+                            Text(
+                              'Today',
+                              style: sans(
+                                12,
+                                p.accent,
+                                weight: FontWeight.w600,
+                              ),
                             ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      for (final l in c.lectures) ...[
+                        const Hairline(),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width:
+                                    76 *
+                                    (MediaQuery.textScalerOf(
+                                              context,
+                                            ).scale(12.5) /
+                                            12.5)
+                                        .clamp(1.0, 1.6),
+                                child: Text(
+                                  l.time.isEmpty ? '—' : shortTime(l.time),
+                                  style: sans(
+                                    12.5,
+                                    p.muted,
+                                    tabular: true,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  widget.report.subjectName(l.subjectId),
+                                  style: sans(
+                                    14,
+                                    p.ink,
+                                    weight: FontWeight.w500,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
+                const SizedBox(height: 10),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 10),
-        ],
+        ),
       ],
     );
   }
