@@ -35,7 +35,6 @@ import '../../widgets/terms_notice.dart';
 import '../dashboard/attendance_forecast_screen.dart';
 import '../root/tab_page_state.dart';
 import '../web/web_account_navigation.dart';
-import 'design_lab_screen.dart'; // TEMPORARY, never commit
 import '../../theme/app_theme.dart';
 import '../../theme/glass_surface.dart';
 
@@ -603,19 +602,6 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                       spacing: AppDimens.space24,
                       children: [
                         _heroCard(),
-                        // TEMPORARY, never commit.
-                        _ProfileSection(
-                          title: 'For testing',
-                          children: [
-                            _ProfileRow(
-                              icon: Icons.palette_outlined,
-                              title: 'Design test',
-                              subtitle: 'Try the new buttons and tooltips',
-                              onTap: () =>
-                                  openFromCard(context, const DesignLabScreen()),
-                            ),
-                          ],
-                        ),
                         _ProfileSection(
                           title: 'Get your attendance',
                           children: [

@@ -31,13 +31,13 @@ class AppPageTransition {
     Widget child,
   ) {
     if (MediaQuery.of(context).disableAnimations) return child;
-    // Both curves start and end at rest. The old easeOutCubic/easeInCubic pair
-    // left at (and arrived back at) full velocity, which is what made pushing
-    // and popping read as abrupt.
+    // Emphasized easing in both directions. The old easeOutCubic/easeInCubic
+    // pair left at (and arrived back at) full velocity, which is what made
+    // pushing and popping read as abrupt.
     final curved = CurvedAnimation(
       parent: animation,
       curve: AppMotion.morph,
-      reverseCurve: AppMotion.settleReverse,
+      reverseCurve: AppMotion.morph,
     );
     // Fade only. The 4%-of-height upward slide that used to wrap this is
     // removed app-wide; the emphasized curve is what carries the motion now.
@@ -55,14 +55,9 @@ class AppPageTransition {
       key: state.pageKey,
       child: child,
       transitionDuration: AppMotion.morphContainer,
-      reverseTransitionDuration: AppMotion.morphContainerClose,
+      reverseTransitionDuration: AppMotion.morphContainer,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        final origin = ContainerTransformOrigin.claim(
-          state.pageKey,
-          opening:
-              animation.status == AnimationStatus.forward ||
-              animation.status == AnimationStatus.dismissed,
-        );
+        final origin = ContainerTransformOrigin.claim(state.pageKey);
         if (origin == null) return buildTransition(context, animation, child);
         return ContainerTransformTransition(
           animation: animation,
@@ -87,7 +82,7 @@ class AppPageTransition {
         final curved = CurvedAnimation(
           parent: animation,
           curve: AppMotion.morph,
-          reverseCurve: AppMotion.settleReverse,
+          reverseCurve: AppMotion.morph,
         );
         return FadeTransition(
           opacity: curved,

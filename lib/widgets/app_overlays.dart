@@ -89,7 +89,7 @@ Future<T?> showAppDialog<T>({
       final curved = CurvedAnimation(
         parent: animation,
         curve: AppMotion.morph,
-        reverseCurve: AppMotion.settleReverse,
+        reverseCurve: AppMotion.morph,
       );
       return Stack(
         fit: StackFit.expand,
