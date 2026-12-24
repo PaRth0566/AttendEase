@@ -127,21 +127,21 @@ class _WebFaqPageState extends State<WebFaqPage> {
                 },
               ),
         filled: true,
-        fillColor: p.sunken,
+        fillColor: p.glass,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.rule),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.rule),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide(color: p.ruleStrong),
         ),
       ),
@@ -165,13 +165,9 @@ class _WebFaqItem extends StatelessWidget {
     final p = WebPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: p.sunken,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: p.rule),
-        ),
-        clipBehavior: Clip.antiAlias,
+      child: GlassSurface(
+        radius: BorderRadius.circular(18),
+        clip: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

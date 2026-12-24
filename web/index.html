@@ -162,7 +162,7 @@
       place-content: center;
       justify-items: center;
       gap: 16px;
-      background: var(--bg-color);
+      background: var(--light), var(--bg-color);
       font-size: 25px;
       letter-spacing: -0.4px;
       z-index: 2;
@@ -205,10 +205,10 @@
 
     /* Someone returning to their report sees the shape of their dashboard. */
     .skeleton { display: none; }
-    [data-skeleton] #startup-loader:not([hidden]) { place-content: start center; padding: 86px 20px 0; }
+    [data-skeleton] #startup-loader:not([hidden]) { place-content: start center; padding: 104px 20px 0; }
     [data-skeleton] #startup-loader > :not(.skeleton) { display: none; }
     [data-skeleton] .skeleton { display: grid; gap: 16px; width: min(1080px, calc(100vw - 40px)); }
-    .skeleton i { display: block; border-radius: 14px; background: var(--sunken); }
+    .skeleton i { display: block; border-radius: 22px; background: var(--pane); }
 
     #startup-error:not([hidden]) {
       position: fixed;
@@ -216,7 +216,7 @@
       display: grid;
       place-content: center;
       padding: 24px;
-      background: var(--bg-color);
+      background: var(--light), var(--bg-color);
       text-align: center;
       z-index: 1;
     }
@@ -225,9 +225,9 @@
       justify-self: center;
       padding: 10px 18px;
       border: 1px solid var(--line);
-      border-radius: 8px;
+      border-radius: 999px;
       color: var(--ink-color);
-      background: var(--surface);
+      background: var(--control);
       font: inherit;
       cursor: pointer;
     }
@@ -252,7 +252,7 @@
   </section>
   <main id="landing">
     <header>
-      <div class="wrap">
+      <div class="wrap glass-bar">
         <div class="brand"><img src="icons/favicon-32.png" width="28" height="28" alt=""><div>Attend<span>Ease</span></div></div>
         <a class="nav" href="/web/faq" data-open>FAQ</a>
         <button class="nav" type="button" data-toggle-theme hidden>
@@ -268,17 +268,17 @@
         <h1>Know which lectures you can miss</h1>
         <p>Import your SVKM SAP attendance report. AttendEase works out how many lectures you can skip in each subject and what a day off will cost you.</p>
         <div class="actions">
-          <label class="button file">
+          <label class="button file glass-edge">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
             Import attendance PDF
             <input type="file" accept="application/pdf,.pdf" aria-label="Import attendance PDF">
           </label>
-          <a class="button" href="https://sdc-sppap1.svkm.ac.in:50001/irj/portal" target="_blank" rel="noopener">Get your report from SAP</a>
+          <a class="button glass-edge" href="https://sdc-sppap1.svkm.ac.in:50001/irj/portal" target="_blank" rel="noopener">Get your report from SAP</a>
         </div>
         <p class="problem" role="alert"></p>
         <p class="note">No account needed. SAP PDFs are read in this browser and never uploaded. By importing, you accept the <a href="/web/terms" data-open>Terms and Conditions</a>.</p>
       </div>
-      <div class="demo">
+      <div class="demo glass">
         <h2 style="font-size:1.3rem">What if you skip on Monday?</h2>
         <p>Sample data. Tick the lectures you’d miss.</p>
         <fieldset aria-label="Sample Monday lectures">
@@ -297,9 +297,9 @@
       <div class="wrap">
         <h2>Ready in three steps</h2>
         <ol class="steps">
-          <li><h3>Download your report</h3><p>Sign in to the SAP portal and save the detailed attendance report as a PDF.</p></li>
-          <li><h3>Import it here</h3><p>Every lecture is read in a few seconds. Your timetable is worked out for you.</p></li>
-          <li><h3>Plan your days</h3><p>See your safe skips, try a day off before you take it, and follow your term to the end.</p></li>
+          <li class="glass"><h3>Download your report</h3><p>Sign in to the SAP portal and save the detailed attendance report as a PDF.</p></li>
+          <li class="glass"><h3>Import it here</h3><p>Every lecture is read in a few seconds. Your timetable is worked out for you.</p></li>
+          <li class="glass"><h3>Plan your days</h3><p>See your safe skips, try a day off before you take it, and follow your term to the end.</p></li>
         </ol>
       </div>
     </section>
@@ -307,7 +307,7 @@
     <section class="band">
       <div class="wrap">
         <h2>The questions it answers</h2>
-        <dl class="answers">
+        <dl class="answers glass">
           <div><dt>How many lectures can I skip?</dt><dd>A count for each subject and overall, based on the target you set.</dd></div>
           <div><dt>Can I take Friday off?</dt><dd>Pick a day, some dates or a whole week and see where every subject lands.</dd></div>
           <div><dt>Where will I finish the term?</dt><dd>A forecast if you attend everything, keep your current pace, or skip what you planned.</dd></div>
@@ -317,12 +317,14 @@
     </section>
 
     <section class="band">
-      <div class="wrap android">
+      <div class="wrap">
+        <div class="android glass">
         <div>
           <h2>On Android?</h2>
           <p>The app can fetch your SAP report every night, so your numbers are up to date when you wake up.</p>
         </div>
-        <a class="button" href="https://play.google.com/store/apps/details?id=com.parthm.attendease" target="_blank" rel="noopener">Get it on Google Play</a>
+        <a class="button glass-edge" href="https://play.google.com/store/apps/details?id=com.parthm.attendease" target="_blank" rel="noopener">Get it on Google Play</a>
+        </div>
       </div>
     </section>
 

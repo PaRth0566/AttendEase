@@ -12,6 +12,7 @@ import 'package:attend_ease/screens/web/web_calendar_page.dart';
 import 'package:attend_ease/screens/web/web_dashboard_page.dart';
 import 'package:attend_ease/screens/web/web_day_planner.dart';
 import 'package:attend_ease/screens/web/web_faq_page.dart';
+import 'package:attend_ease/screens/web/web_glass_optics.dart';
 import 'package:attend_ease/screens/web/web_home_demo.dart'
     show WebSamplePlanner;
 import 'package:attend_ease/screens/web/web_home_page.dart';
@@ -741,7 +742,8 @@ void main() {
         findsOneWidget,
       );
       final networks = find.text('Computer Networks');
-      await tester.ensureVisible(networks);
+      // Clear of the bar floating over the top of the page.
+      Scrollable.ensureVisible(tester.element(networks), alignment: 0.5);
       await tester.pumpAndSettle();
       await tester.tap(networks);
       await tester.pumpAndSettle();
@@ -879,14 +881,16 @@ void main() {
       );
       expect(bounds.width, closeTo(size.width * 0.82, 0.01));
       expect(bounds.center.dx, closeTo(size.width / 2, 0.01));
-      expect(bounds.bottom, size.height);
+      // Floats clear of the edge, so its rim and shadow show all round.
+      expect(bounds.bottom, size.height - 10);
       expect(
         tester.getRect(find.byType(WebPageScaffold)).bottom,
         size.height,
       );
       final dashboardTab = find.byKey(const ValueKey('Dashboard'));
       expect(tester.getRect(dashboardTab).bottom, lessThan(bounds.bottom));
-      expect(find.byType(BackdropFilter), findsNothing);
+      // The dock and the top bar are the only panes that blur.
+      expect(find.byType(GlassBackdropFilter), findsNWidgets(2));
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
       expect(find.byType(WebCalendarPage), findsOneWidget);
@@ -927,7 +931,7 @@ void main() {
             });
 
         expect(bounds.width, closeTo((width * 0.82).clamp(0, 420), 0.01));
-        expect(bounds.bottom, height);
+        expect(bounds.bottom, height - 10);
         expect(bounds.height, 60);
         expect(hitsPage(bounds.topCenter - const Offset(0, 1)), isTrue);
         expect(hitsPage(bounds.centerLeft - const Offset(1, 0)), isTrue);
@@ -1266,7 +1270,8 @@ void main() {
       expect(slide(), Offset.zero);
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -400));
       await tester.pumpAndSettle();
-      expect(slide(), const Offset(0, -1));
+      // Past its own height, so its shadow leaves the screen as well.
+      expect(slide().dy, lessThan(-1));
       await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, 120));
       await tester.pumpAndSettle();
       expect(slide(), Offset.zero);
@@ -1410,7 +1415,7 @@ void main() {
             expect(grid.top, greaterThan(forecast.bottom));
           }
           if (size.width == 320 && mode == ThemeMode.light) {
-            await tester.ensureVisible(heatmap);
+            Scrollable.ensureVisible(tester.element(heatmap), alignment: 0.5);
             await tester.pumpAndSettle();
             await tester.tapAt(tester.getTopLeft(heatmap) + const Offset(44, 31));
             await tester.pumpAndSettle();

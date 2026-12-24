@@ -240,13 +240,8 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     if (!widget.embedded) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: p.raised,
-          border: Border.all(color: p.rule),
-          borderRadius: BorderRadius.circular(16),
-        ),
+      return WebPanel(
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -420,15 +415,15 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           child: CustomPaint(
             foregroundPainter: WebDashedBorder(
               color: active ? p.accent : p.ruleStrong,
-              radius: 12,
+              radius: 16,
             ),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               constraints: BoxConstraints(minHeight: narrow ? 145 : 174),
               padding: EdgeInsets.all(narrow ? 14 : 19),
               decoration: BoxDecoration(
-                color: active ? p.accentSoft : p.paper,
-                borderRadius: BorderRadius.circular(12),
+                color: active ? p.accentSoft : p.sunken,
+                borderRadius: BorderRadius.circular(16),
               ),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),

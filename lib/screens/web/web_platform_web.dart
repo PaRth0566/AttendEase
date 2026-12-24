@@ -103,6 +103,10 @@ bool prefersLightweightWebEffects() =>
     web.document.documentElement?.getAttribute('data-attendease-effects') ==
     'lightweight';
 
+/// Asked for in the system's accessibility settings.
+bool prefersReducedTransparency() =>
+    web.window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+
 VoidCallback watchWebEffects(VoidCallback onChanged) {
   final listener = ((web.Event _) => onChanged()).toJS;
   web.window.addEventListener('attendease-effects-changed', listener);

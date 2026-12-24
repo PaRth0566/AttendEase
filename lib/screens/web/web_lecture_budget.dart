@@ -227,22 +227,24 @@ class _WebLectureBudgetState extends State<WebLectureBudget> {
     final report = widget.report;
     final budget = _budget;
     final pad = webNarrow(context) ? 18.0 : 24.0;
-    final controls = WebControlGrid(
-      minItemWidth: 72,
-      maxColumns: 3,
-      children: [
-        for (final n in [10, 20])
+    final controls = GlassFlow(
+      child: WebControlGrid(
+        minItemWidth: 72,
+        maxColumns: 3,
+        children: [
+          for (final n in [10, 20])
+            WebChoiceChip(
+              label: 'Next $n',
+              selected: !_usingCustom && _horizon == n,
+              onSelected: (_) => _selectHorizon(n),
+            ),
           WebChoiceChip(
-            label: 'Next $n',
-            selected: !_usingCustom && _horizon == n,
-            onSelected: (_) => _selectHorizon(n),
+            label: 'Custom',
+            selected: _usingCustom,
+            onSelected: (_) => _pickHorizon(),
           ),
-        WebChoiceChip(
-          label: 'Custom',
-          selected: _usingCustom,
-          onSelected: (_) => _pickHorizon(),
-        ),
-      ],
+        ],
+      ),
     );
     final dates = DateFormat('d MMM');
     final fullDate = DateFormat('d MMM yyyy');

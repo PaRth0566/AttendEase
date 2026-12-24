@@ -122,7 +122,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
 
     final page = WebPageScaffold(
       maxWidth: _editing ? 760 : 1240,
-      bottomExtra: _editing ? _barHeight : 0,
+      bottomExtra: _editing ? _barHeight + 12 : 0,
       children: [
         WebScreenHeading(
           title: _editing ? 'Edit timetable' : 'Timetable',
@@ -180,18 +180,19 @@ class _TimetableBodyState extends State<_TimetableBody> {
       children: [
         page,
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: MediaQuery.paddingOf(context).bottom,
-          child: WebBlurBar(
-            edge: AxisDirection.up,
-            child: SizedBox(
-              height: _barHeight,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
+          left: 12,
+          right: 12,
+          bottom: MediaQuery.paddingOf(context).bottom + 12,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: GlassSurface(
+                depth: GlassDepth.bar,
+                radius: BorderRadius.circular(_barHeight / 2),
+                child: SizedBox(
+                  height: _barHeight,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Row(
                       children: [
                         WebButton(label: 'Save timetable', onPressed: _save),
@@ -359,20 +360,27 @@ class _DayListState extends State<_DayList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IntrinsicWidth(child: filterChip(null, 'All days')),
-        ),
-        const SizedBox(height: 8),
-        WebControlGrid(
-          minItemWidth: 44,
-          children: [
-            for (final day in columns)
-              filterChip(
-                day.weekday,
-                DateFormat('EEE').format(_timetableDay(day.weekday)),
+        GlassFlow(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IntrinsicWidth(child: filterChip(null, 'All days')),
               ),
-          ],
+              const SizedBox(height: 8),
+              WebControlGrid(
+                minItemWidth: 44,
+                children: [
+                  for (final day in columns)
+                    filterChip(
+                      day.weekday,
+                      DateFormat('EEE').format(_timetableDay(day.weekday)),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         for (final c in visibleDays) ...[
@@ -553,14 +561,14 @@ class _EditorState extends State<_Editor> {
       final slot = _draft[wd]![i];
       final timeBtn = InkWell(
         onTap: () => _pickTime(wd, i),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
           width: 92,
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border.all(color: p.ruleStrong),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             slot.time.isEmpty ? 'Set time' : shortTime(slot.time),

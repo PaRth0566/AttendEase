@@ -27,12 +27,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:attend_ease/screens/web/web_glass.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/glass_nav_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 // =======================================================================
 // ADAPT THIS BLOCK TO THE PROJECT, THEN DELETE THE `throw` LINES
@@ -44,136 +44,33 @@ const int kTabCount = 3;
 /// Must return the app's real light ThemeData, not a hand-rolled one.
 ThemeData buildLightThemeUnderTest() => AppTheme.lightTheme;
 
-/// Returns the app's real bottom navbar — the same `GlassTabBar.bottom`
-/// RootScreen builds, with the light-web treatment RootScreen applies to it:
-/// the opaque white capsule pad behind the glass and the glow disabled. The
-/// widget test cannot see `kIsWeb` as true on the host, so the light-web path
-/// is forced here explicitly; that is exactly the surface this bug is about.
-///
-/// The bar is wrapped in the same `AdaptiveLiquidGlassLayer` +
-/// `LiquidGlassWidgets.wrap` context it lives in inside the app, so it has the
-/// glass scope it needs to paint.
+/// The web app's real bottom bar, the one RootScreen builds in a browser.
 Widget buildNavBarUnderTest({
   required int selectedIndex,
   required ValueChanged<int> onTap,
 }) {
-  return LiquidGlassWidgets.wrap(
-    child: AdaptiveLiquidGlassLayer(
-      settings: GlassNavTheme.webLightSettings(),
-      quality: GlassQuality.standard,
-      child: _OpaqueWebNavBar(
-        selectedIndex: selectedIndex,
-        onTap: onTap,
-      ),
-    ),
+  const icons = [
+    (Icons.dashboard_outlined, Icons.dashboard_rounded),
+    (Icons.calendar_month_outlined, Icons.calendar_month_rounded),
+    (Icons.person_outline_rounded, Icons.person_rounded),
+  ];
+  return GlassDock(
+    height: GlassNavTheme.barHeight,
+    labels: const ['Dashboard', 'Calendar', 'Profile'],
+    selectedIndex: selectedIndex,
+    onSelect: onTap,
+    iconBuilder: (i, {required filled}) =>
+        Icon(filled ? icons[i].$2 : icons[i].$1),
   );
-}
-
-
-/// The navbar exactly as RootScreen assembles it for the light web build: the
-/// opaque `#FFFFFF` capsule pad behind the glass, the glow disabled, everything
-/// else the shipping configuration. Kept in step with
-/// `lib/screens/root/root_screen.dart`.
-class _OpaqueWebNavBar extends StatelessWidget {
-  const _OpaqueWebNavBar({required this.selectedIndex, required this.onTap});
-
-  final int selectedIndex;
-  final ValueChanged<int> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    const Brightness brightness = Brightness.light;
-    final GlassTabBar tabBar = GlassTabBar.bottom(
-      selectedIndex: selectedIndex,
-      onTabSelected: onTap,
-      settings: GlassNavTheme.webLightSettings(),
-      barHeight: GlassNavTheme.barHeight,
-      barBorderRadius: GlassNavTheme.barRadius,
-      horizontalPadding: GlassNavTheme.horizontalInset,
-      verticalPadding: GlassNavTheme.verticalInset,
-      iconSize: GlassNavTheme.iconSize,
-      indicatorColor: GlassNavTheme.lightIndicatorFill,
-      indicatorSettings: GlassNavTheme.travellingPill(brightness),
-      enableBlend: false,
-      indicatorPinchStrength: 0,
-      magnification: 1.0,
-      pressScale: 1.0,
-      interactionBehavior: GlassInteractionBehavior.none,
-      // Light web pins the pill to its resting chip; the travelling glass lens
-      // has no shader to render with there and paints as an opaque slab.
-      staticIndicator: true,
-      // The web renderer has no Impeller shader, so `AdaptiveGlass` never takes
-      // its premium path there (`canUsePremiumShader` is `!kIsWeb && …`). Pinning
-      // the quality here puts the host on the same non-shader path the browser
-      // gets, which is the whole point of this test — on the premium path the
-      // capsule's rim refracts the backdrop from *outside* the bar, which is
-      // correct glass behaviour on the app and simply does not happen on web.
-      quality: GlassQuality.standard,
-      selectedIconColor: GlassNavTheme.selectedIcon(brightness),
-      selectedLabelColor: GlassNavTheme.selectedLabel(brightness),
-      unselectedIconColor: GlassNavTheme.unselectedContent(brightness),
-      unselectedLabelColor: GlassNavTheme.unselectedContent(brightness),
-      labelFontSize: GlassNavTheme.labelSize,
-      selectedLabelStyle: GlassNavTheme.labelStyle(selected: true),
-      unselectedLabelStyle: GlassNavTheme.labelStyle(selected: false),
-      tabs: const <GlassTab>[
-        GlassTab(
-          icon: Icon(Icons.dashboard_outlined),
-          activeIcon: Icon(Icons.dashboard_rounded),
-          label: 'DASHBOARD',
-        ),
-        GlassTab(
-          icon: Icon(Icons.calendar_month_outlined),
-          activeIcon: Icon(Icons.calendar_month_rounded),
-          label: 'CALENDAR',
-        ),
-        GlassTab(
-          icon: Icon(Icons.person_outline_rounded),
-          activeIcon: Icon(Icons.person_rounded),
-          label: 'PROFILE',
-        ),
-      ],
-    );
-
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: GlassNavTheme.horizontalInset,
-              vertical: GlassNavTheme.verticalInset,
-            ),
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(GlassNavTheme.barRadius),
-                  border: Border.all(color: const Color(0x14000000)),
-                  boxShadow: const <BoxShadow>[
-                    BoxShadow(
-                      color: Color(0x1A000000),
-                      blurRadius: 18,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        tabBar,
-      ],
-    );
-  }
 }
 
 // =======================================================================
 // THRESHOLDS
 // =======================================================================
 
-/// Solid black is painted behind the bar. Any of it visible through the bar
-/// surface means the surface is translucent.
-const Color kSentinel = Color(0xFF000000);
+/// What the bar floats over: the pale page. The glass lets it through, so
+/// anything dark inside the bar was painted by the bar itself.
+const Color kSentinel = Color(0xFFF7F6F2);
 
 /// Relative luminance floor for glyph-free probe regions. #DBEAFE sits at
 /// about 0.83; the black indicator seen in the bug sat at 0.01 and the
@@ -303,10 +200,7 @@ Future<_Shot> _capture(WidgetTester tester) async {
 // GEOMETRY
 // =======================================================================
 
-/// The painted bar, found by looking for everything inside the navbar
-/// widget's box that is not the black sentinel behind it. This is narrower
-/// than the widget box whenever the bar has outer margin, which is exactly
-/// what we want to probe.
+/// The painted bar: every light pixel inside the navbar widget's box.
 Rect _visibleBarRect(_Shot shot, Rect navBox) {
   int minX = 1 << 30, minY = 1 << 30, maxX = -1, maxY = -1;
   for (int y = navBox.top.floor(); y < navBox.bottom.ceil(); y++) {
@@ -323,7 +217,7 @@ Rect _visibleBarRect(_Shot shot, Rect navBox) {
     maxX >= 0 && maxY >= 0,
     isTrue,
     reason: 'The whole navbar rasterized dark. Nothing light was found inside '
-        '$navBox, which means the bar is painting black over the sentinel.',
+        '$navBox, which means the bar is painting black over the page.',
   );
   return Rect.fromLTRB(
     minX.toDouble(),
@@ -355,8 +249,7 @@ Rect _slotRect(Rect bar, int i) {
 }
 
 /// Regions that cannot contain an icon or a label glyph, so any dark pixel
-/// found in them is either a bad indicator fill or the sentinel bleeding
-/// through a translucent surface.
+/// found in them is a bad indicator fill.
 List<MapEntry<String, Rect>> _probes(Rect bar) {
   final double ci = _cornerInset(bar);
   final double topBand = math.max(5.0, bar.height * 0.13);
@@ -418,9 +311,8 @@ void _assertBarIsLight(_Shot shot, Rect bar, String when) {
       reason: 'Dark pixel inside the ${probe.key} ($when).\n'
           '  darkest: ${_describePixel(shot, wx, wy)}\n'
           '  This region holds no icon and no label, so a dark pixel here is '
-          'either the selected-tab indicator resolving to a black-based '
-          'colour, or the black sentinel behind the bar showing through a '
-          'translucent surface. Bar rect: $bar',
+          'the selected-tab indicator resolving to a black-based colour. '
+          'Bar rect: $bar',
     );
   }
 

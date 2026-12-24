@@ -6,6 +6,7 @@ import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'android_app_prompt.dart';
 import 'web_account_navigation.dart';
+import 'web_glass.dart';
 import 'web_rendering.dart';
 import 'web_ui.dart';
 import 'web_upload_panel.dart';
@@ -24,13 +25,10 @@ const _dests = [
   _Dest('Profile', Icons.person_outline, Icons.person),
 ];
 
-const double _deskBarHeight = 65;
-const double _phoneBarHeight = 57;
-
 /// Frame around the post-upload screens.
 ///
-/// Wide windows get a ruled header with text tabs. Phones get a sliding top
-/// bar and a floating bottom navigation dock.
+/// Every bar is a pane of glass floating over the page. Wide windows get one
+/// with the tabs in it. Phones get a sliding top bar and a bottom dock.
 class WebAppShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -110,49 +108,52 @@ class _WebAppShellState extends State<WebAppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
     final index = widget.navigationShell.currentIndex;
 
     if (!AppBreakpoints.isWebMobile(context)) {
-      return Scaffold(
-        backgroundColor: p.paper,
-        extendBodyBehindAppBar: true,
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(_deskBarHeight),
-          child: _WideHeader(index: index, onSelect: _go),
+      return GlassBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBodyBehindAppBar: true,
+          appBar: PreferredSize(
+            preferredSize: WebNavBar.sizeOf(context),
+            child: _WideHeader(index: index, onSelect: _go),
+          ),
+          // Every page's text is selectable and copyable, as on the home page.
+          body: SelectionArea(child: widget.navigationShell),
         ),
-        // Every page's text is selectable and copyable, as on the home page.
-        body: SelectionArea(child: widget.navigationShell),
       );
     }
 
-    return Scaffold(
-      backgroundColor: p.paper,
-      extendBody: true,
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(_phoneBarHeight),
-        child: ValueListenableBuilder(
-          valueListenable: _barVisible,
-          child: _PhoneTopBar(onBrandTap: () => _go(0)),
-          builder: (context, visible, child) => AnimatedSlide(
-            offset: visible ? Offset.zero : const Offset(0, -1),
-            duration: WebRendering.duration(
-              context,
-              const Duration(milliseconds: 220),
+    return GlassBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        extendBodyBehindAppBar: true,
+        appBar: PreferredSize(
+          preferredSize: WebNavBar.sizeOf(context),
+          child: ValueListenableBuilder(
+            valueListenable: _barVisible,
+            child: _PhoneTopBar(onBrandTap: () => _go(0)),
+            builder: (context, visible, child) => AnimatedSlide(
+              offset: visible ? Offset.zero : const Offset(0, -1.4),
+              duration: WebRendering.duration(
+                context,
+                const Duration(milliseconds: 220),
+              ),
+              curve: Curves.easeOutCubic,
+              child: child,
             ),
-            curve: Curves.easeOutCubic,
-            child: child,
           ),
         ),
+        body: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: widget.navigationShell,
+        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : _PhoneTabBar(index: index, onSelect: _go),
       ),
-      body: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: widget.navigationShell,
-      ),
-      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-          ? null
-          : _PhoneTabBar(index: index, onSelect: _go),
     );
   }
 }
@@ -328,10 +329,23 @@ class _WideHeader extends StatelessWidget {
   final ValueChanged<int> onSelect;
   const _WideHeader({required this.index, required this.onSelect});
 
+  static TextStyle _label(Color color) =>
+      sans(14, color, weight: FontWeight.w600);
+
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final desktop = AppBreakpoints.isWebDesktop(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final widths = [
+      for (final dest in _dests)
+        (TextPainter(
+              text: TextSpan(text: dest.label, style: _label(p.ink)),
+              textDirection: TextDirection.ltr,
+              textScaler: scaler,
+            )..layout()).width.ceilToDouble() +
+            (desktop ? 34 : 24),
+    ];
     final name = ListenableBuilder(
       listenable: WebReportStore.instance,
       builder: (context, _) {
@@ -341,112 +355,78 @@ class _WideHeader extends StatelessWidget {
           titleCase(r.studentName),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.end,
           style: sans(13, p.muted),
         );
       },
     );
 
-    return WebBlurBar(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: _gutter(context)),
-        child: SizedBox(
-          height: _deskBarHeight - 1,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(child: WebWordmark(onTap: () => onSelect(0))),
-                  SizedBox(width: desktop ? 36 : 22),
-                  for (var i = 0; i < _dests.length; i++) ...[
-                    if (i > 0) SizedBox(width: desktop ? 24 : 15),
-                    _TextTab(
-                      label: _dests[i].label,
-                      selected: i == index,
-                      onTap: () => onSelect(i),
-                    ),
-                  ],
-                  if (desktop) ...[
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: name,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                  ] else
-                    const Spacer(),
-                  Center(
-                    child: WebButton.secondary(
-                      label: 'New report',
-                      compact: true,
-                      onPressed: () => _uploadNew(context),
-                    ),
+    return WebNavBar(
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: WebWordmark(onTap: () => onSelect(0)),
+            ),
+          ),
+          GlassTabs(
+            count: _dests.length,
+            selectedIndex: index,
+            onSelect: onSelect,
+            height: 42,
+            widths: widths,
+            semanticLabels: [for (final dest in _dests) dest.label],
+            itemBuilder: (context, i, emphasis) => Center(
+              child: Text(
+                _dests[i].label,
+                maxLines: 1,
+                softWrap: false,
+                style: _label(Color.lerp(p.muted, p.accent, emphasis)!),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (desktop) ...[
+                  const SizedBox(width: 12),
+                  Flexible(child: name),
+                  const SizedBox(width: 12),
+                  WebButton.secondary(
+                    label: 'New report',
+                    compact: true,
+                    onPressed: () => _uploadNew(context),
                   ),
-                  const SizedBox(width: 4),
-                  const Center(child: WebThemeToggle()),
-                  const Center(child: WebAccountButton()),
-                ],
-              ),
+                  const SizedBox(width: 2),
+                ] else
+                  const _NewReportIcon(),
+                const WebThemeToggle(),
+                const WebAccountButton(),
+              ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _TextTab extends StatefulWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _TextTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+class _NewReportIcon extends StatelessWidget {
+  const _NewReportIcon();
 
   @override
-  State<_TextTab> createState() => _TextTabState();
-}
-
-class _TextTabState extends State<_TextTab> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final sel = widget.selected;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: InkWell(
-        onTap: widget.onTap,
-        child: Container(
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: sel ? p.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Text(
-            widget.label,
-            style: sans(
-              14,
-              sel ? p.accent : (_hover ? p.ink : p.muted),
-              weight: sel ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => GlassPress(
+    swell: 0.14,
+    child: AppTooltipIconButton(
+      glass: true,
+      tooltip: 'New report',
+      onPressed: () => _uploadNew(context),
+      style: IconButton.styleFrom(foregroundColor: WebPalette.of(context).ink),
+      icon: const Icon(Icons.upload_file_outlined, size: 21),
+    ),
+  );
 }
 
 // ── Phone ───────────────────────────────────────────────────────────────────
@@ -457,39 +437,21 @@ class _PhoneTopBar extends StatelessWidget {
   final VoidCallback onBrandTap;
 
   @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return WebBlurBar(
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: _phoneBarHeight - 1,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 20, right: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: WebWordmark(onTap: onBrandTap),
-                  ),
-                ),
-                AppTooltipIconButton(
-                  glass: true,
-                  tooltip: 'New report',
-                  onPressed: () => _uploadNew(context),
-                  style: IconButton.styleFrom(foregroundColor: p.ink),
-                  icon: const Icon(Icons.upload_file_outlined, size: 21),
-                ),
-                const WebThemeToggle(),
-                const WebAccountButton(),
-              ],
-            ),
+  Widget build(BuildContext context) => WebNavBar(
+    child: Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: WebWordmark(onTap: onBrandTap),
           ),
         ),
-      ),
-    );
-  }
+        const _NewReportIcon(),
+        const WebThemeToggle(),
+        const WebAccountButton(),
+      ],
+    ),
+  );
 }
 
 class _PhoneTabBar extends StatelessWidget {
@@ -497,135 +459,34 @@ class _PhoneTabBar extends StatelessWidget {
   final ValueChanged<int> onSelect;
   const _PhoneTabBar({required this.index, required this.onSelect});
 
+  /// Air under the dock, so its edge and shadow show all the way round.
+  static const double _gap = 10;
+
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final motion = WebRendering.duration(
-      context,
-      const Duration(milliseconds: 240),
-    );
-    const capsule = StadiumBorder();
-    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
     final media = MediaQuery.of(context);
     final availableWidth = media.size.width - media.padding.horizontal;
 
-    return SafeArea(
+    return GlassScrollEdge(
       top: false,
-      bottom: false,
-      child: Align(
-        heightFactor: 1,
-        alignment: Alignment.bottomCenter,
-        child: SizedBox(
-          width: (availableWidth * 0.82).clamp(0.0, 420.0),
-          child: Material(
-            key: const ValueKey('web-phone-nav-dock'),
-            color: p.raised,
-            shape: capsule.copyWith(side: BorderSide(color: p.ruleStrong)),
-            clipBehavior: Clip.antiAlias,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: SizedBox(
-                  height: 52,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: FractionallySizedBox(
-                            alignment: AlignmentDirectional.centerStart,
-                            widthFactor: 1 / _dests.length,
-                            heightFactor: 1,
-                            child: AnimatedSlide(
-                              duration: motion,
-                              curve: Curves.easeOutCubic,
-                              offset: Offset(index.toDouble() * direction, 0),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    color: p.accentSoft,
-                                    shape: capsule,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          for (var i = 0; i < _dests.length; i++)
-                            Expanded(
-                              child: _PhoneTab(
-                                key: ValueKey(_dests[i].label),
-                                dest: _dests[i],
-                                selected: i == index,
-                                onTap: () => onSelect(i),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: _gap),
+          child: Align(
+            heightFactor: 1,
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: (availableWidth * 0.82).clamp(0.0, 420.0),
+              child: GlassDock(
+                dockKey: const ValueKey('web-phone-nav-dock'),
+                labels: [for (final dest in _dests) dest.label],
+                selectedIndex: index,
+                onSelect: onSelect,
+                iconBuilder: (i, {required filled}) =>
+                    Icon(filled ? _dests[i].activeIcon : _dests[i].icon),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PhoneTab extends StatelessWidget {
-  const _PhoneTab({
-    super.key,
-    required this.dest,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _Dest dest;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final color = selected ? p.accent : p.muted;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: dest.label,
-      onTap: onTap,
-      child: ExcludeSemantics(
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: SizedBox.expand(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  selected ? dest.activeIcon : dest.icon,
-                  size: 20,
-                  color: color,
-                ),
-                const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      dest.label,
-                      style: sans(11, color, weight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ],
             ),
           ),
         ),

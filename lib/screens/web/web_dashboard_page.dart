@@ -848,16 +848,11 @@ class _LedgerRow extends StatelessWidget {
     }
 
     final inset = narrow ? 14.0 : 17.0;
-    final radius = BorderRadius.circular(16);
-    return Material(
-      color: p.raised,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(
-          color: open ? Color.lerp(p.rule, p.accent, 0.32)! : p.rule,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
+    const radius = WebPanel.radius;
+    return GlassSurface(
+      radius: radius,
+      accent: open ? p.accent.withValues(alpha: 0.4) : null,
+      clip: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -866,9 +861,9 @@ class _LedgerRow extends StatelessWidget {
             expanded: open,
             child: InkWell(
               borderRadius: open
-                  ? const BorderRadius.vertical(top: Radius.circular(16))
+                  ? const BorderRadius.vertical(top: Radius.circular(22))
                   : radius,
-              hoverColor: p.accentSoft.withValues(alpha: 0.55),
+              hoverColor: p.sunken,
               onTap: onTap,
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: inset, vertical: 14),
@@ -1005,8 +1000,8 @@ class _SubjectDetail extends StatelessWidget {
     final advice = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: p.paper,
-        borderRadius: BorderRadius.circular(12),
+        color: p.sunken,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

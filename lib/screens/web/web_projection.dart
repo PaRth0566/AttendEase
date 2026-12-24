@@ -190,7 +190,7 @@ class _WebProjectionState extends State<WebProjection> {
         if (subjects.isNotEmpty) scopePicker,
         _Labeled(
           label: 'What if I miss lectures?',
-          child: _Segmented(
+          child: GlassSegments(
             options: const [
               'Skip slots or days',
               'Miss a number',
@@ -594,9 +594,9 @@ class _Dropdown extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 36, maxWidth: 260),
       padding: const EdgeInsets.only(left: 10, right: 4),
       decoration: BoxDecoration(
-        color: p.raised,
+        color: p.glass,
         border: Border.all(color: p.rule),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
@@ -605,7 +605,7 @@ class _Dropdown extends StatelessWidget {
           isExpanded: true,
           focusColor: Colors.transparent,
           dropdownColor: p.raised,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(14),
           icon: Icon(Icons.expand_more, size: 18, color: p.muted),
           style: sans(13, p.ink),
           items: [
@@ -624,97 +624,6 @@ class _Dropdown extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-class _Segmented extends StatelessWidget {
-  final List<String> options;
-  final int selected;
-  final ValueChanged<int> onSelect;
-  const _Segmented({
-    required this.options,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  /// The width of every option side by side on one line. Labels are measured
-  /// in the selected weight, so choosing another one never changes the layout.
-  double _rowWidth(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style.merge(
-      sans(13, Colors.black, weight: FontWeight.w600),
-    );
-    final labels = options.fold(0.0, (width, label) {
-      return width +
-          TextPainter.computeWidth(
-            text: TextSpan(text: label, style: style),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          ).ceilToDouble();
-    });
-    // Each option's side padding, the gaps between them, and the outer padding.
-    return labels + options.length * 24 + (options.length - 1) * 2 + 6;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < _rowWidth(context);
-        final segments = [
-          for (final (i, label) in options.indexed)
-            Semantics(
-              button: true,
-              selected: i == selected,
-              child: Material(
-                color: i == selected ? p.raised : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => onSelect(i),
-                  child: Container(
-                    constraints: BoxConstraints(minHeight: compact ? 44 : 36),
-                    alignment: Alignment.center,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: compact ? 3 : 12,
-                      vertical: 5,
-                    ),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: sans(
-                        compact ? 12 : 13,
-                        i == selected ? p.ink : p.muted,
-                        weight: i == selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ];
-        final row = Row(
-          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 2,
-          children: compact
-              ? [for (final segment in segments) Expanded(child: segment)]
-              : segments,
-        );
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: p.sunken,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: IntrinsicHeight(child: row),
-          ),
-        );
-      },
     );
   }
 }
@@ -988,7 +897,7 @@ class _ProjectionPainter extends CustomPainter {
     final fx = g.x(pr.from);
     canvas.drawRect(
       Rect.fromLTRB(fx, plot.top, plot.right, plot.bottom),
-      Paint()..color = p.sunken.withValues(alpha: 0.6),
+      Paint()..color = p.sunken,
     );
 
     final rulePaint = Paint()

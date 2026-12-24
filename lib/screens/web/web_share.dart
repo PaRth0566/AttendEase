@@ -66,34 +66,34 @@ class WebWhatsAppShareButton extends StatelessWidget {
     final ink = outlined
         ? (p.dark ? const Color(0xFF79E3AB) : const Color(0xFF17643C))
         : const Color(0xFF111B21);
-    return TextButton.icon(
-      onPressed: () => _share(context),
-      style: TextButton.styleFrom(
-        backgroundColor: outlined ? p.raised : const Color(0xFF25D366),
-        foregroundColor: ink,
-        overlayColor: ink,
-        side: outlined ? BorderSide(color: p.ruleStrong) : null,
-        minimumSize: const Size(0, 44),
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 16,
-          vertical: 10,
+    return GlassPress(
+      child: TextButton.icon(
+        onPressed: () => _share(context),
+        style: TextButton.styleFrom(
+          backgroundColor: outlined ? p.glass : const Color(0xFF25D366),
+          foregroundColor: ink,
+          overlayColor: ink,
+          side: outlined ? BorderSide(color: p.rule) : null,
+          minimumSize: const Size(0, 44),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 12 : 16,
+            vertical: 10,
+          ),
+          shape: const StadiumBorder(),
+          textStyle: sans(13.5, ink, weight: FontWeight.w700),
         ),
-        shape: outlined
-            ? const StadiumBorder()
-            : RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: sans(13.5, ink, weight: FontWeight.w700),
-      ),
-      icon: SvgPicture.string(
-        _whatsAppLogo,
-        width: compact ? 17 : 19,
-        height: compact ? 17 : 19,
-        colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
-        excludeFromSemantics: true,
-      ),
-      label: Text(
-        compact ? 'Share' : 'Share on WhatsApp',
-        semanticsLabel: 'Share on WhatsApp',
-        textAlign: TextAlign.center,
+        icon: SvgPicture.string(
+          _whatsAppLogo,
+          width: compact ? 17 : 19,
+          height: compact ? 17 : 19,
+          colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+          excludeFromSemantics: true,
+        ),
+        label: Text(
+          compact ? 'Share' : 'Share on WhatsApp',
+          semanticsLabel: 'Share on WhatsApp',
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }

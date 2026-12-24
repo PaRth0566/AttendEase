@@ -2,30 +2,88 @@
   color-scheme: light;
   --page: #f7f6f2;
   --surface: #ffffff;
-  --sunken: #ecece7;
-  --line: #dadbd4;
-  --strong: #aaada5;
+  --sunken: rgb(35 37 31 / .055);
+  --line: rgb(35 37 31 / .12);
+  --strong: rgb(35 37 31 / .34);
   --ink: #20231f;
-  --muted: #545952;
+  --muted: #4e534c;
   --accent: #254ccd;
-  --danger: #ab352d;
-  --ok: #236b4b;
+  --danger: #a1302a;
+  --ok: #1c5f41;
   --on-accent: #ffffff;
+
+  /* Glass. The Flutter pages draw the same recipe in web_glass.dart. */
+  --light: linear-gradient(#f7f6f2, #eae9e4);
+  --control: rgb(255 255 255 / .7);
+  --pane: linear-gradient(135deg, rgb(255 255 255 / .76), rgb(255 255 255 / .52));
+  --pane-rim: linear-gradient(135deg, #fff, rgb(255 255 255 / .55), rgb(255 255 255 / .9));
+  --pane-shadow: 0 0 0 1px rgb(35 37 31 / .05), 0 12px 30px rgb(35 37 31 / .09);
+  --bar: linear-gradient(135deg, rgb(255 255 255 / .7), rgb(255 255 255 / .54));
+  --bar-rim: linear-gradient(135deg, #fff, rgb(255 255 255 / .5), #fff);
+  --bar-shadow: 0 0 0 1px rgb(35 37 31 / .07), 0 14px 34px rgb(35 37 31 / .16),
+    0 2px 6px rgb(35 37 31 / .08), inset 0 0 5px rgb(255 255 255 / .75);
+  --control-rim: linear-gradient(135deg, rgb(255 255 255 / .55), rgb(255 255 255 / .1), rgb(255 255 255 / .35));
 }
 
 :root[data-mode="dark"] {
   color-scheme: dark;
   --page: #15171b;
   --surface: #202328;
-  --sunken: #2a2d34;
-  --line: #393d45;
-  --strong: #5b606b;
+  --sunken: rgb(255 255 255 / .07);
+  --line: rgb(255 255 255 / .13);
+  --strong: rgb(255 255 255 / .32);
   --ink: #f3f2ee;
-  --muted: #b6b9c1;
+  --muted: #bcbfc7;
   --accent: #a2b6ff;
   --danger: #ffa198;
   --ok: #88dcab;
   --on-accent: #172447;
+
+  --light: linear-gradient(#15171b, #0e0f12);
+  --control: rgb(255 255 255 / .09);
+  --pane: linear-gradient(135deg, rgb(255 255 255 / .105), rgb(255 255 255 / .045));
+  --pane-rim: linear-gradient(135deg, rgb(255 255 255 / .3), rgb(255 255 255 / .09), rgb(255 255 255 / .17));
+  --pane-shadow: 0 0 0 1px rgb(0 0 0 / .22), 0 12px 30px rgb(0 0 0 / .28);
+  --bar: linear-gradient(135deg, rgb(44 47 54 / .62), rgb(27 29 34 / .58));
+  --bar-rim: linear-gradient(135deg, rgb(255 255 255 / .46), rgb(255 255 255 / .1), rgb(255 255 255 / .3));
+  --bar-shadow: 0 0 0 1px rgb(0 0 0 / .32), 0 14px 34px rgb(0 0 0 / .42),
+    0 2px 6px rgb(0 0 0 / .3), inset 0 0 5px rgb(255 255 255 / .13);
+  --control-rim: linear-gradient(135deg, rgb(255 255 255 / .3), rgb(255 255 255 / .05), rgb(255 255 255 / .18));
+}
+
+/* A pane resting on the page, and a bar floating over what scrolls. Only the
+   bar blurs: behind a pane there is nothing but smooth light. */
+.glass, .glass-bar { position: relative; }
+.glass { background: var(--pane); box-shadow: var(--pane-shadow); }
+.glass-bar {
+  background: var(--bar);
+  box-shadow: var(--bar-shadow);
+  -webkit-backdrop-filter: blur(16px) saturate(1.75);
+  backdrop-filter: blur(16px) saturate(1.75);
+}
+/* The rim: a one pixel ring that is brightest where the light lands. */
+.glass::after, .glass-bar::after, .glass-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--pane-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.glass-bar::after { background: var(--bar-rim); }
+.glass-edge { position: relative; }
+.glass-edge::after { background: var(--control-rim); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-bar {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .is-theme-revealing::view-transition-group(root),
@@ -55,4 +113,13 @@
 .is-theme-revealing::view-transition-new(theme-toggle) {
   animation-duration: 300ms;
   animation-timing-function: ease-in-out;
+}
+
+/* Glass gives under the finger and wobbles back, as GlassPress does. */
+.glass-edge { transition: scale .18s ease-out; }
+@media (prefers-reduced-motion: no-preference) {
+  .glass-edge {
+    transition: scale .75s linear(0, .32 6%, .93 14%, 1.28 22%, 1.36 27%, 1.2 34%, .95 43%, .87 50%, .93 58%, 1.02 67%, 1.05 74%, 1.01 84%, .99 92%, 1);
+  }
+  .glass-edge:active { scale: 1.035 1.06; transition: scale .16s cubic-bezier(.2, 1.6, .4, 1); }
 }

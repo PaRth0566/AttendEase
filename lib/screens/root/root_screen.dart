@@ -25,6 +25,7 @@ import '../../widgets/sync_conflict_dialog.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
+import '../web/web_glass.dart';
 import 'tab_page_state.dart';
 
 class RootScreen extends StatefulWidget {
@@ -631,16 +632,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final Brightness brightness = theme.brightness;
-    // The bar's glass is translucent by design, and on web the glass shader is
-    // dropped — so a light-theme web build seats the bar on an opaque white
-    // capsule (see `opaqueWebBar` below). Over that capsule the shared
-    // material's wide bevel band paints as a grey ring just inside the
-    // capsule's edge, so the light-web build takes a hairline-rim variant of
-    // the same material. App builds and the web dark theme keep the shared one.
-    final bool opaqueWebBar = kIsWeb && brightness == Brightness.light;
-    final glassSettings = opaqueWebBar
-        ? GlassNavTheme.webLightSettings()
-        : GlassNavTheme.settings(brightness);
+    final glassSettings = GlassNavTheme.settings(brightness);
     final Color unselectedContent = GlassNavTheme.unselectedContent(brightness);
 
     return PopScope(
@@ -727,22 +719,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
               final double systemNavInset = MediaQuery.viewPaddingOf(
                 context,
               ).bottom;
-              // The bar's glass is translucent by design, and on web the glass
-              // shader is dropped — so a light-theme web build shows the page
-              // straight through the bar (bug item 5) and, being additive-white
-              // over a light page, the pill and labels lose their contrast. The
-              // fix is an opaque, shape-matched white pad *behind* the glass, so
-              // the same tuned glass composites over white instead of over live
-              // page content. It is light-web-only: the package's own backer
-              // (`LiquidGlassSettings.backerColor`) is skipped on the grouped
-              // path the bar uses, so the pad is placed here at the point of
-              // use rather than in the shared settings.
-              //
-              // App builds and the web dark theme are untouched: there the glass
-              // shader runs (app) or the dark bar earns its edge off a dark page
-              // (web dark), so no pad is inserted and the subtree is unchanged.
-              // `opaqueWebBar` is computed once in `build`, above, because the
-              // bar's material is chosen from it too.
+              // The package's glass needs a shader the browser cannot run, so
+              // the web build has its own bar, cut from the same glass as the
+              // website's. It keeps this one's footprint, which the tour, the
+              // calendar's "Add record" pill and the snackbars measure from.
+              if (kIsWeb) {
+                return _frame(context, systemNavInset, _webDock(pagePosition));
+              }
               final GlassTabBar tabBar = GlassTabBar.bottom(
                 selectedIndex: _currentIndex,
                 // Maps page position 0…2 onto the pill's alignment space -1…1 —
@@ -768,13 +751,11 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                 // so the selected tab stays visible throughout the slide.
                 indicatorColor: brightness == Brightness.dark
                     ? Colors.white.withValues(alpha: 0.12)
-                    : opaqueWebBar
-                    ? GlassNavTheme.lightIndicatorFill
                     : GlassNavTheme.selectionTint(brightness),
                 indicatorSettings: brightness == Brightness.dark
                     ? null
                     : GlassNavTheme.travellingPill(brightness),
-                retainIndicatorTint: !kIsWeb && brightness == Brightness.light,
+                retainIndicatorTint: brightness == Brightness.light,
                 // High-quality masking is the pill's most expensive frame by far:
                 // it clips two full-bar-width icon layers through
                 // `Clip.antiAliasWithSaveLayer` and rebuilds two jelly clip paths
@@ -819,45 +800,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                 magnification: 1.0,
                 pressScale: 1.0,
 
-                // The tap glow, disabled on light web (bug item 4).
-                //
-                // Press feedback is a `GlassGlow` — an additive radial glare
-                // that follows the pointer and clears on pointer-up/cancel.
-                // On a touch web build there is no `PointerExit` to fall back
-                // on, and a tap that ends without a clean up event leaves the
-                // glare latched: the grey disc that stayed painted, off-centre,
-                // after the finger lifted. `none` removes the glow sensor
-                // entirely (`hasGlow` is false, so the wrapper is skipped), so
-                // there is nothing left to latch; the pill already carries the
-                // selection. App builds and web dark keep the full iOS-26
-                // interaction — the latch was only ever the light-web case the
-                // bug was filed against.
-                interactionBehavior: opaqueWebBar
-                    ? GlassInteractionBehavior.none
-                    : GlassInteractionBehavior.full,
-
-                // The pill keeps its resting chip for the whole gesture, on
-                // light web only.
-                //
-                // The package paints the pill in two passes that trade places
-                // on the jelly spring: the chip (`indicatorColor` above) while
-                // it is parked, and a glass lens (`indicatorSettings`) while it
-                // travels. Which one is on screen depends on how the pill was
-                // moved — a page slide leaves the spring at rest and keeps the
-                // chip, a drag *on the bar* raises it and hands over to the
-                // lens. On Impeller the two match, so the swap is invisible.
-                //
-                // On web there is no glass shader, so the lens falls back to
-                // painting a flat body of its own tint at full alpha: dragging
-                // the pill along the bar turned it into an opaque light-blue
-                // slab that covered its own icon and label, while the same pill
-                // slid correctly when the *page* was swiped. That asymmetry is
-                // the whole bug. Pinning the chip removes the second pass, so
-                // both gestures render the one appearance that was already
-                // right. Geometry is untouched — the pill still stretches and
-                // travels on the same spring.
-                staticIndicator: opaqueWebBar,
-
                 selectedIconColor: GlassNavTheme.selectedIcon(brightness),
                 selectedLabelColor: GlassNavTheme.selectedLabel(brightness),
                 unselectedIconColor: unselectedContent,
@@ -897,132 +839,106 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
                 ],
               );
 
-              // The opaque white pad, light-web-only. A shape-matched
-              // `#FFFFFF` fill clipped to the capsule, with a soft shadow and a
-              // 1px hairline (`Color(0x14000000)`) so the seated bar reads as a
-              // deliberate surface rather than bare see-through glass. It sits
-              // *behind* the bar in a Stack, so the bar's tuned glass now
-              // composites over solid white instead of over live page content.
-              //
-              // Inset to match the capsule: the bar's glass sits
-              // [GlassNavTheme.horizontalInset] / [GlassNavTheme.verticalInset]
-              // inside its own widget box (that is where `horizontalPadding` /
-              // `verticalPadding` above place it), so a pad inset by the same
-              // amounts lands exactly under the capsule and never pokes past its
-              // rounded ends, at every width.
-              final Widget barContent = opaqueWebBar
-                  ? Stack(
-                      children: <Widget>[
-                        Positioned.fill(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: GlassNavTheme.horizontalInset,
-                              vertical: GlassNavTheme.verticalInset,
-                            ),
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(
-                                    GlassNavTheme.barRadius,
-                                  ),
-                                  border: Border.all(
-                                    color: const Color(0x14000000),
-                                  ),
-                                  boxShadow: const <BoxShadow>[
-                                    BoxShadow(
-                                      color: Color(0x1A000000),
-                                      blurRadius: 18,
-                                      offset: Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        tabBar,
-                      ],
-                    )
-                  : tabBar;
-
-              final Widget navBar = Padding(
-                key: const Key('bottom_nav_bar'),
-                padding: EdgeInsets.only(bottom: systemNavInset),
-                // The tour target is a marker *inside* the padded bar, sized to
-                // the capsule, not the bar's whole strip.
-                //
-                // The step used to wrap this Padding, so the spotlight — and the
-                // tooltip pinned above it — measured the strip: the capsule's own
-                // [GlassNavTheme.verticalInset] of empty space above it, plus the
-                // system nav inset below. On gesture navigation that bottom inset
-                // is ~0, which put the entire error on the top edge: the cutout
-                // reached above the pill and the card floated a full inset higher
-                // than the bar it describes. The marker below is placed exactly
-                // where the glass paints, so the arrow lands
-                // [Showcase.targetTooltipGap] above the capsule itself.
-                child: Stack(
-                  fit: StackFit.passthrough,
-                  children: [
-                    barContent,
-                    Positioned(
-                      top: GlassNavTheme.verticalInset,
-                      left: GlassNavTheme.horizontalInset,
-                      right: GlassNavTheme.horizontalInset,
-                      height: GlassNavTheme.barHeight,
-                      child: AppTour.step(
-                        context,
-                        key: AppTour.navBar,
-                        targetRadius: GlassNavTheme.barHeight / 2,
-                        above: true,
-                        title: 'Move around the app',
-                        description:
-                            'Switch between your Dashboard, Calendar and Profile here.',
-                        child: IgnorePointer(
-                          child: SizedBox(
-                            key: AppTour.navBarTarget,
-                            width: double.infinity,
-                            height: GlassNavTheme.barHeight,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-
-              // Cap the bar to the content column on a desktop browser.
-              //
-              // Every signed-in web user lands on `/app/*` — the mobile UI in a
-              // desktop viewport — and `horizontalPadding` above is a fixed
-              // design inset measured from the screen edges. At 1568px that
-              // stretched the capsule nearly edge to edge and flung DASHBOARD
-              // and PROFILE into opposite corners, while the screens inside it
-              // stayed capped at 600/700. Matching [AppDimens.maxContentWide]
-              // keeps the bar under the content it belongs to.
-              //
-              // `Align(heightFactor: 1)` rather than `Center`: Scaffold lays a
-              // `bottomNavigationBar` out against a *bounded* full-height
-              // constraint, so a bare Center would expand to the whole viewport
-              // height, be reported as the bar's height, and leave the body no
-              // room at all. heightFactor pins the height to the child's own
-              // while the width still fills — and centres horizontally, which
-              // is the only axis this needs to touch.
-              //
-              // Below the cap this is a no-op, so every phone layout is
-              // unchanged.
-              return Align(
-                heightFactor: 1,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: AppDimens.maxContentWide,
-                  ),
-                  child: navBar,
-                ),
-              );
+              return _frame(context, systemNavInset, tabBar);
             },
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _webDock(double pagePosition) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: GlassNavTheme.horizontalInset,
+      vertical: GlassNavTheme.verticalInset,
+    ),
+    child: GlassDock(
+      height: GlassNavTheme.barHeight,
+      labels: const ['Dashboard', 'Calendar', 'Profile'],
+      selectedIndex: _currentIndex,
+      position: pagePosition.clamp(0.0, 2.0),
+      onSelect: (index) {
+        Haptics.selection();
+        _onTabSelected(index);
+      },
+      iconBuilder: _navIcon,
+    ),
+  );
+
+  /// Places [bar] at the foot of the screen, with the tour's marker over it.
+  Widget _frame(BuildContext context, double systemNavInset, Widget bar) {
+    final Widget navBar = Padding(
+      key: const Key('bottom_nav_bar'),
+      padding: EdgeInsets.only(bottom: systemNavInset),
+      // The tour target is a marker *inside* the padded bar, sized to
+      // the capsule, not the bar's whole strip.
+      //
+      // The step used to wrap this Padding, so the spotlight — and the
+      // tooltip pinned above it — measured the strip: the capsule's own
+      // [GlassNavTheme.verticalInset] of empty space above it, plus the
+      // system nav inset below. On gesture navigation that bottom inset
+      // is ~0, which put the entire error on the top edge: the cutout
+      // reached above the pill and the card floated a full inset higher
+      // than the bar it describes. The marker below is placed exactly
+      // where the glass paints, so the arrow lands
+      // [Showcase.targetTooltipGap] above the capsule itself.
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          bar,
+          Positioned(
+            top: GlassNavTheme.verticalInset,
+            left: GlassNavTheme.horizontalInset,
+            right: GlassNavTheme.horizontalInset,
+            height: GlassNavTheme.barHeight,
+            child: AppTour.step(
+              context,
+              key: AppTour.navBar,
+              targetRadius: GlassNavTheme.barHeight / 2,
+              above: true,
+              title: 'Move around the app',
+              description:
+                  'Switch between your Dashboard, Calendar and Profile here.',
+              child: IgnorePointer(
+                child: SizedBox(
+                  key: AppTour.navBarTarget,
+                  width: double.infinity,
+                  height: GlassNavTheme.barHeight,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    // Cap the bar to the content column on a desktop browser.
+    //
+    // Every signed-in web user lands on `/app/*` — the mobile UI in a
+    // desktop viewport — and `horizontalPadding` above is a fixed
+    // design inset measured from the screen edges. At 1568px that
+    // stretched the capsule nearly edge to edge and flung DASHBOARD
+    // and PROFILE into opposite corners, while the screens inside it
+    // stayed capped at 600/700. Matching [AppDimens.maxContentWide]
+    // keeps the bar under the content it belongs to.
+    //
+    // `Align(heightFactor: 1)` rather than `Center`: Scaffold lays a
+    // `bottomNavigationBar` out against a *bounded* full-height
+    // constraint, so a bare Center would expand to the whole viewport
+    // height, be reported as the bar's height, and leave the body no
+    // room at all. heightFactor pins the height to the child's own
+    // while the width still fills — and centres horizontally, which
+    // is the only axis this needs to touch.
+    //
+    // Below the cap this is a no-op, so every phone layout is
+    // unchanged.
+    return Align(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppDimens.maxContentWide,
+        ),
+        child: navBar,
       ),
     );
   }

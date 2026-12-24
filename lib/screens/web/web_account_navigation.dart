@@ -32,30 +32,32 @@ class WebAccountButton extends StatelessWidget {
       stream: auth?.authStateChanges(),
       builder: (context, snapshot) {
         final signedIn = snapshot.data != null;
-        return TextButton(
-          style: TextButton.styleFrom(
-            foregroundColor: p.ink,
-            minimumSize: const Size(0, 44),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            textStyle: sans(14, p.ink, weight: FontWeight.w600),
-          ),
-          onPressed: () async {
-            final session = kIsWeb ? await WebAccountSession.ready : auth;
-            if (!context.mounted) return;
-            if (kIsWeb && session == null) {
-              showWebToast(
-                context,
-                'Could not connect to sign in. Reload and try again.',
+        return GlassPress(
+          child: TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: p.ink,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              textStyle: sans(14, p.ink, weight: FontWeight.w600),
+            ),
+            onPressed: () async {
+              final session = kIsWeb ? await WebAccountSession.ready : auth;
+              if (!context.mounted) return;
+              if (kIsWeb && session == null) {
+                showWebToast(
+                  context,
+                  'Could not connect to sign in. Reload and try again.',
+                );
+                return;
+              }
+              context.go(
+                session?.currentUser == null
+                    ? '/login'
+                    : WebRoutes.accountDashboard,
               );
-              return;
-            }
-            context.go(
-              session?.currentUser == null
-                  ? '/login'
-                  : WebRoutes.accountDashboard,
-            );
-          },
-          child: Text(signedIn ? 'Web app' : 'Log in'),
+            },
+            child: Text(signedIn ? 'Web app' : 'Log in'),
+          ),
         );
       },
     );

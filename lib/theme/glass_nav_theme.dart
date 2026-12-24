@@ -136,37 +136,6 @@ class GlassNavTheme {
     );
   }
 
-  /// The bar's material for the **light theme on web**, over the opaque white
-  /// capsule the web build seats it on.
-  ///
-  /// Identical to [settings] except that the rim is a hairline and the blur is
-  /// off — the two things a wide, blurring glass does wrong once it is sitting
-  /// on an opaque backer instead of on live page content.
-  ///
-  /// `thickness` is the width of the shader's inner bevel band, and 20 is tuned
-  /// for a dark, translucent bar where a wide bevel reads as depth. 2 keeps the
-  /// same specular rim and iridescent fringe drawn as a hairline, which is what
-  /// bug item 5 asks the light bar's edge to be.
-  ///
-  /// `blur` goes to 0 because on web there is no glass shader — `AdaptiveGlass`
-  /// falls back to a `BackdropFilter` clipped to the bar's shape, and a blur
-  /// reads its source from the layer *underneath*, which near the capsule's edge
-  /// is whatever is beside the bar rather than the capsule. At sigma 20 that
-  /// smeared the page inward as a grey ramp about 24px wide just inside the
-  /// edge, measured falling to `rgb(184,184,184)` (luminance 0.53) against a
-  /// black backdrop — the "bar has a dirty inner outline" half of the light-web
-  /// bar looking wrong. Over an opaque capsule the blur has nothing legitimate
-  /// left to do: everything it is meant to obscure is already hidden by the
-  /// backer, so all it can contribute is the bleed.
-  ///
-  /// Light-web-only by construction. It is a separate value rather than an edit
-  /// to [settings] because [settings] is shared with the app build and with the
-  /// dark theme, where the wide bevel and the blur are correct and are what the
-  /// app ships.
-  static LiquidGlassSettings webLightSettings() {
-    return settings(Brightness.light).copyWith(thickness: 2, blur: 0);
-  }
-
   /// Tint of the selected tab's pill.
   ///
   /// Glass-on-glass needs a real step in brightness to be findable at all, but
@@ -216,9 +185,6 @@ class GlassNavTheme {
       glassColor: selectionTint(brightness).withValues(alpha: 1.0),
     );
   }
-
-  /// Opaque selection fill for the light web bar's shader-free fallback.
-  static const Color lightIndicatorFill = Color(0xFFDBEAFE);
 
   /// A lightly tinted lens for light mode, over the persistent selection tint.
   static LiquidGlassSettings travellingPill(Brightness brightness) {

@@ -130,11 +130,7 @@ class _CalendarBodyState extends State<_CalendarBody> {
             ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay));
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-            child: _DayPanel(
-              day: day,
-              lectures: lectures,
-              report: r,
-            ),
+            child: _DayPanel(day: day, lectures: lectures, report: r),
           );
         },
       ),
@@ -186,29 +182,10 @@ class _CalendarBodyState extends State<_CalendarBody> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: p.sunken,
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ViewTab(
-                  label: 'Month',
-                  selected: _view == _View.month,
-                  onTap: () => setState(() => _view = _View.month),
-                ),
-                _ViewTab(
-                  label: 'Register',
-                  selected: _view == _View.register,
-                  onTap: () => setState(() => _view = _View.register),
-                ),
-              ],
-            ),
-          ),
+        GlassSegments(
+          options: const ['Month', 'Register'],
+          selected: _view.index,
+          onSelect: (i) => setState(() => _view = _View.values[i]),
         ),
         WebButton.secondary(
           label: 'Today',
@@ -313,55 +290,22 @@ class _Arrow extends StatelessWidget {
     final narrow = webNarrow(context);
     final button = InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      customBorder: const CircleBorder(),
       child: Container(
         width: narrow ? 40 : 34,
         height: narrow ? 40 : 34,
         decoration: BoxDecoration(
-          border: Border.all(color: onTap == null ? p.rule : p.ruleStrong),
-          borderRadius: BorderRadius.circular(10),
+          color: p.glass,
+          border: Border.all(color: p.rule),
+          shape: BoxShape.circle,
         ),
         child: Icon(icon, size: 20, color: onTap == null ? p.rule : p.ink),
       ),
     );
-    return AppTooltip(glass: true, message: tooltip, child: button);
-  }
-}
-
-class _ViewTab extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _ViewTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return Semantics(
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? p.raised : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            label,
-            style: sans(
-              13,
-              selected ? p.accent : p.muted,
-              weight: selected ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
+    return AppTooltip(
+      glass: true,
+      message: tooltip,
+      child: GlassPress(swell: 0.12, enabled: onTap != null, child: button),
     );
   }
 }
@@ -416,40 +360,43 @@ class _MonthGrid extends StatelessWidget {
               ),
           ],
         ),
-        Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: p.ruleStrong),
-              left: BorderSide(color: p.rule),
+        GlassFlow(
+          radius: 10,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: p.ruleStrong),
+                left: BorderSide(color: p.rule),
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              for (var w = 0; w < weeks; w++)
-                Row(
-                  children: [
-                    for (var c = 0; c < 7; c++)
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final d = DateTime(
-                              month.year,
-                              month.month,
-                              firstCellDay + w * 7 + c,
-                            );
-                            return _Cell(
-                              date: d,
-                              inMonth: d.month == month.month,
-                              selected: _dateOnly(d) == selected,
-                              lectures: byDay[_key(d)] ?? const [],
-                              onTap: () => onSelect(d),
-                            );
-                          },
+            child: Column(
+              children: [
+                for (var w = 0; w < weeks; w++)
+                  Row(
+                    children: [
+                      for (var c = 0; c < 7; c++)
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              final d = DateTime(
+                                month.year,
+                                month.month,
+                                firstCellDay + w * 7 + c,
+                              );
+                              return _Cell(
+                                date: d,
+                                inMonth: d.month == month.month,
+                                selected: _dateOnly(d) == selected,
+                                lectures: byDay[_key(d)] ?? const [],
+                                onTap: () => onSelect(d),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-            ],
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -494,78 +441,82 @@ class _CellState extends State<_Cell> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Container(
-          height: narrow ? 62 : 96,
-          padding: EdgeInsets.all(narrow ? 5 : 8),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? p.accentSoft
-                : (_hover ? p.sunken : Colors.transparent),
-            border: Border(
-              right: BorderSide(color: p.rule),
-              bottom: BorderSide(color: p.rule),
-            ),
-          ),
-          foregroundDecoration: widget.selected
-              ? BoxDecoration(border: Border.all(color: p.accent, width: 1.5))
-              : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.only(bottom: 1),
-                    decoration: isToday
-                        ? BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: p.ink, width: 2),
-                            ),
-                          )
-                        : null,
-                    child: Text(
-                      '${widget.date.day}',
-                      style: display(
-                        narrow ? 16 : 18,
-                        !widget.inMonth
-                            ? p.rule
-                            : (ls.isEmpty ? p.faint : p.ink),
-                        weight: FontWeight.w600,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (absent > 0 && !narrow)
-                    Text(
-                      '$absent absent',
-                      style: sans(10.5, p.bad, weight: FontWeight.w600),
-                    ),
-                ],
+        child: GlassFlowTarget(
+          selected: widget.selected,
+          color: p.accent,
+          builder: (context, {required filled}) => Container(
+            height: narrow ? 62 : 96,
+            padding: EdgeInsets.all(narrow ? 5 : 8),
+            decoration: BoxDecoration(
+              color: filled
+                  ? p.accentSoft
+                  : (_hover ? p.sunken : Colors.transparent),
+              border: Border(
+                right: BorderSide(color: p.rule),
+                bottom: BorderSide(color: p.rule),
               ),
-              const Spacer(),
-              if (ls.isNotEmpty && widget.inMonth)
-                Wrap(
-                  spacing: 1,
-                  runSpacing: 1,
+            ),
+            foregroundDecoration: filled
+                ? BoxDecoration(border: Border.all(color: p.accent, width: 1.5))
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    for (final l in ls.take(maxMarks))
-                      WebMark(
-                        status: l.status,
-                        size: narrow ? 12 : 15,
-                        simulated: l.simulated,
-                      ),
-                    if (ls.length > maxMarks)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 2),
-                        child: Text(
-                          '+${ls.length - maxMarks}',
-                          style: sans(10, p.muted, weight: FontWeight.w600),
+                    Container(
+                      padding: const EdgeInsets.only(bottom: 1),
+                      decoration: isToday
+                          ? BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(color: p.ink, width: 2),
+                              ),
+                            )
+                          : null,
+                      child: Text(
+                        '${widget.date.day}',
+                        style: display(
+                          narrow ? 16 : 18,
+                          !widget.inMonth
+                              ? p.rule
+                              : (ls.isEmpty ? p.faint : p.ink),
+                          weight: FontWeight.w600,
+                          height: 1,
                         ),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (absent > 0 && !narrow)
+                      Text(
+                        '$absent absent',
+                        style: sans(10.5, p.bad, weight: FontWeight.w600),
                       ),
                   ],
                 ),
-            ],
+                const Spacer(),
+                if (ls.isNotEmpty && widget.inMonth)
+                  Wrap(
+                    spacing: 1,
+                    runSpacing: 1,
+                    children: [
+                      for (final l in ls.take(maxMarks))
+                        WebMark(
+                          status: l.status,
+                          size: narrow ? 12 : 15,
+                          simulated: l.simulated,
+                        ),
+                      if (ls.length > maxMarks)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 2),
+                          child: Text(
+                            '+${ls.length - maxMarks}',
+                            style: sans(10, p.muted, weight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1041,27 +992,34 @@ class _Toggle extends StatelessWidget {
     Widget btn(String status) {
       final active = lecture.status == status;
       final c = p.statusColor(status);
-      final button = InkWell(
-        onTap: active
-            ? null
-            : () => finishWebReportEdit(
-                context,
-                WebReportStore.instance.setLectureStatus(lecture, status),
+      final button = GlassFlowTarget(
+        selected: active,
+        color: c,
+        builder: (context, {required filled}) => GlassPress(
+          swell: 0.12,
+          child: InkWell(
+            onTap: active
+                ? null
+                : () => finishWebReportEdit(
+                    context,
+                    WebReportStore.instance.setLectureStatus(lecture, status),
+                  ),
+            borderRadius: BorderRadius.circular(9),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: narrow ? 42 : 30,
+              height: narrow ? 40 : 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: filled ? c.withValues(alpha: 0.12) : Colors.transparent,
+                border: Border.all(color: filled ? c : p.rule),
+                borderRadius: BorderRadius.circular(9),
               ),
-        borderRadius: BorderRadius.circular(4),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          width: narrow ? 42 : 30,
-          height: narrow ? 40 : 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? c.withValues(alpha: 0.12) : Colors.transparent,
-            border: Border.all(color: active ? c : p.rule),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            status,
-            style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+              child: Text(
+                status,
+                style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+              ),
+            ),
           ),
         ),
       );
@@ -1072,13 +1030,16 @@ class _Toggle extends StatelessWidget {
       );
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        btn('P'),
-        SizedBox(width: narrow ? 6 : 4),
-        btn('A'),
-      ],
+    return GlassFlow(
+      radius: 9,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          btn('P'),
+          SizedBox(width: narrow ? 6 : 4),
+          btn('A'),
+        ],
+      ),
     );
   }
 }
@@ -1092,10 +1053,7 @@ class _SimulationPanel extends StatelessWidget {
   final DateTime day;
   final WebReport report;
 
-  const _SimulationPanel({
-    required this.day,
-    required this.report,
-  });
+  const _SimulationPanel({required this.day, required this.report});
 
   @override
   Widget build(BuildContext context) {
@@ -1198,27 +1156,34 @@ class _SimRow extends StatelessWidget {
     Widget btn(String status) {
       final active = marked?.status == status;
       final c = p.statusColor(status);
-      final button = InkWell(
-        // Tapping the lit button again takes the lecture back out of the
-        // simulation.
-        onTap: () => finishWebReportEdit(
-          context,
-          WebReportStore.instance.simulate(slot, active ? null : status),
-        ),
-        borderRadius: BorderRadius.circular(4),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          width: narrow ? 42 : 30,
-          height: narrow ? 40 : 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? c.withValues(alpha: 0.10) : Colors.transparent,
-            border: Border.all(color: active ? c : p.rule),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            status,
-            style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+      final button = GlassFlowTarget(
+        selected: active,
+        color: c,
+        builder: (context, {required filled}) => GlassPress(
+          swell: 0.12,
+          child: InkWell(
+            // Tapping the lit button again takes the lecture back out of the
+            // simulation.
+            onTap: () => finishWebReportEdit(
+              context,
+              WebReportStore.instance.simulate(slot, active ? null : status),
+            ),
+            borderRadius: BorderRadius.circular(9),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: narrow ? 42 : 30,
+              height: narrow ? 40 : 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: filled ? c.withValues(alpha: 0.10) : Colors.transparent,
+                border: Border.all(color: filled ? c : p.rule),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                status,
+                style: sans(13, active ? c : p.faint, weight: FontWeight.w700),
+              ),
+            ),
           ),
         ),
       );
@@ -1255,9 +1220,17 @@ class _SimRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          btn('P'),
-          SizedBox(width: narrow ? 6 : 4),
-          btn('A'),
+          GlassFlow(
+            radius: 9,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                btn('P'),
+                SizedBox(width: narrow ? 6 : 4),
+                btn('A'),
+              ],
+            ),
+          ),
         ],
       ),
     );

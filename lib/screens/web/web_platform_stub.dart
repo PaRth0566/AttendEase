@@ -33,3 +33,5 @@ class WebModalHistory {
   WebModalHistory(VoidCallback closeModal);
   void dispose() {}
 }
+
+bool prefersReducedTransparency() => false;

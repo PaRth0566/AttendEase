@@ -342,20 +342,17 @@ class WebStandouts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
     return LayoutBuilder(
       builder: (context, c) {
         final cols = c.maxWidth >= 860
             ? math.min(3, items.length)
             : (c.maxWidth >= 560 ? math.min(2, items.length) : 1);
-        Widget card(Standout s) => Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
-          decoration: BoxDecoration(
-            color: p.raised,
-            border: Border.all(color: p.rule),
-            borderRadius: BorderRadius.circular(8),
+        Widget card(Standout s) => GlassSurface(
+          radius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 18, 14),
+            child: _Takeaway(tone: s.tone, phrase: s.phrase),
           ),
-          child: _Takeaway(tone: s.tone, phrase: s.phrase),
         );
         final rows = <List<Standout>>[
           for (var i = 0; i < items.length; i += cols)

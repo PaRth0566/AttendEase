@@ -17,89 +17,85 @@ class WebHomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final gutter = AppBreakpoints.webGutter(context);
-    return Scaffold(
-      backgroundColor: p.paper,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: WebBlurBar(
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1120),
-                  child: SizedBox(
-                    height: 63,
-                    child: Row(
-                      children: [
-                        const Expanded(child: WebWordmark()),
-                        if (!AppBreakpoints.isWebMobile(context))
-                          TextButton(
-                            onPressed: () => context.go('/web/faq'),
-                            child: Text('FAQ', style: sans(14, p.muted)),
-                          ),
-                        const WebThemeToggle(),
-                        const WebAccountButton(),
-                      ],
+    return GlassBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: true,
+        appBar: PreferredSize(
+          preferredSize: WebNavBar.sizeOf(context),
+          child: WebNavBar(
+            child: Row(
+              children: [
+                const Expanded(child: WebWordmark()),
+                if (!AppBreakpoints.isWebMobile(context))
+                  TextButton(
+                    onPressed: () => context.go('/web/faq'),
+                    child: Text(
+                      'FAQ',
+                      style: sans(14, p.ink, weight: FontWeight.w600),
                     ),
                   ),
-                ),
-              ),
+                const WebThemeToggle(),
+                const WebAccountButton(),
+              ],
             ),
           ),
         ),
-      ),
-      body: LayoutBuilder(
-        builder: (context, viewport) {
-          final wide = viewport.maxWidth - gutter * 2 >= 820;
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: gutter),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate(
-                    [
-                      _homeSection(
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: wide ? 52 : 26,
+        body: LayoutBuilder(
+          builder: (context, viewport) {
+            final wide = viewport.maxWidth - gutter * 2 >= 820;
+            return CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    left: gutter,
+                    right: gutter,
+                    top: MediaQuery.paddingOf(context).top,
+                  ),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate(
+                      [
+                        _homeSection(
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: wide ? 52 : 26,
+                            ),
+                            child: wide
+                                ? const Row(
+                                    children: [
+                                      Expanded(child: _Intro(wide: true)),
+                                      SizedBox(width: 56),
+                                      Expanded(child: WebSamplePlanner()),
+                                    ],
+                                  )
+                                : const _Intro(wide: false),
                           ),
-                          child: wide
-                              ? const Row(
-                                  children: [
-                                    Expanded(child: _Intro(wide: true)),
-                                    SizedBox(width: 56),
-                                    Expanded(child: WebSamplePlanner()),
-                                  ],
-                                )
-                              : const _Intro(wide: false),
                         ),
-                      ),
-                      if (!wide)
+                        if (!wide)
+                          _homeSection(
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4, bottom: 26),
+                              child: WebSamplePlanner(),
+                            ),
+                          ),
+                        _homeSection(const WebHomeInsights()),
                         _homeSection(
                           const Padding(
-                            padding: EdgeInsets.only(top: 4, bottom: 26),
-                            child: WebSamplePlanner(),
+                            padding: EdgeInsets.only(top: 36),
+                            child: _Footer(),
                           ),
                         ),
-                      _homeSection(const WebHomeInsights()),
-                      _homeSection(
-                        const Padding(
-                          padding: EdgeInsets.only(top: 36),
-                          child: _Footer(),
-                        ),
-                      ),
-                    ],
-                    addAutomaticKeepAlives: false,
-                    addRepaintBoundaries: false,
-                    addSemanticIndexes: false,
+                      ],
+                      addAutomaticKeepAlives: false,
+                      addRepaintBoundaries: false,
+                      addSemanticIndexes: false,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

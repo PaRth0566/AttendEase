@@ -9,10 +9,20 @@ import '../../theme/theme_provider.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/app_tooltip.dart';
+import 'web_glass.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
 import 'web_rendering.dart';
 
+export 'web_glass.dart'
+    show
+        GlassBackdrop,
+        GlassDepth,
+        GlassFlow,
+        GlassFlowTarget,
+        GlassPress,
+        GlassSegments,
+        GlassSurface;
 export 'web_palette.dart';
 export '../../widgets/app_tooltip.dart';
 
@@ -276,31 +286,48 @@ class WebChoiceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final text = Text(label, textAlign: TextAlign.center);
-    return ChoiceChip(
-      label: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 28),
-        child: Align(
-          heightFactor: 1,
-          child: fitLabel
-              ? FittedBox(fit: BoxFit.scaleDown, child: text)
-              : text,
+    return GlassFlowTarget(
+      selected: selected,
+      color: p.accent,
+      builder: (context, {required filled}) => GlassPress(
+        child: Theme(
+          // The glass answers the press; Material's ripple would only muddy it.
+          data: Theme.of(context).copyWith(
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+          ),
+          child: ChoiceChip(
+            label: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 28),
+              child: Align(
+                heightFactor: 1,
+                child: fitLabel
+                    ? FittedBox(fit: BoxFit.scaleDown, child: text)
+                    : text,
+              ),
+            ),
+            selected: selected,
+            showCheckmark: false,
+            labelStyle: sans(
+              13,
+              selected ? p.accent : p.ink,
+              weight: FontWeight.w600,
+            ),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+            visualDensity: VisualDensity.standard,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            // Pinned, or the chip fades through a theme colour between the two.
+            color: WidgetStatePropertyAll(filled ? p.accentSoft : p.glass),
+            backgroundColor: p.glass,
+            selectedColor: filled ? p.accentSoft : p.glass,
+            shape: const StadiumBorder(),
+            side: BorderSide(color: filled ? p.accent : p.rule),
+            onSelected: onSelected,
+          ),
         ),
       ),
-      selected: selected,
-      showCheckmark: false,
-      labelStyle: sans(
-        13,
-        selected ? p.accent : p.ink,
-        weight: FontWeight.w600,
-      ),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
-      visualDensity: VisualDensity.standard,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      backgroundColor: p.raised,
-      selectedColor: p.accentSoft,
-      side: BorderSide(color: selected ? p.accent : p.rule),
-      onSelected: onSelected,
     );
   }
 }
@@ -338,30 +365,60 @@ class WebDashedBorder extends CustomPainter {
       old.color != color || old.radius != radius;
 }
 
-/// Opaque navigation surface; scrolling text stays clear of its controls.
-/// [edge] picks which side carries the hairline.
-class WebBlurBar extends StatelessWidget {
-  final Widget child;
-  final AxisDirection edge;
+/// The floating glass bar at the top of every page. Its contents line up with
+/// the page underneath, whose column is [contentWidth] wide.
+class WebNavBar extends StatelessWidget {
+  const WebNavBar({super.key, required this.child, this.contentWidth = 1120});
 
-  const WebBlurBar({
-    super.key,
-    required this.child,
-    this.edge = AxisDirection.down,
-  });
+  final Widget child;
+  final double contentWidth;
+
+  static const double _wide = 60;
+  static const double _narrow = 52;
+
+  /// Room the bar takes, with the gap above it.
+  static Size sizeOf(BuildContext context) =>
+      Size.fromHeight(webNarrow(context) ? _narrow + 8 : _wide + 12);
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    final rule = BorderSide(color: p.rule);
-    return Container(
-      decoration: BoxDecoration(
-        color: p.raised,
-        border: edge == AxisDirection.down
-            ? Border(bottom: rule)
-            : Border(top: rule),
+    final narrow = webNarrow(context);
+    final height = narrow ? _narrow : _wide;
+    final inset = narrow ? 12.0 : 20.0;
+    return GlassScrollEdge(
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            top: narrow ? 8 : 12,
+            left: AppBreakpoints.webGutter(context) - inset,
+            right: AppBreakpoints.webGutter(context) - inset,
+          ),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: contentWidth + inset * 2),
+              child: GlassSurface(
+                depth: GlassDepth.bar,
+                radius: BorderRadius.circular(height / 2),
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  child: SizedBox(
+                    height: height,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: inset,
+                        right: narrow ? 6 : 10,
+                      ),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      child: child,
     );
   }
 }
@@ -565,54 +622,63 @@ class WebButton extends StatelessWidget {
     final p = WebPalette.of(context);
     final (Color bg, Color fg, Color? border) = switch (_kind) {
       _BtnKind.primary => (p.accent, p.onAccent, null),
-      _BtnKind.secondary => (p.raised, p.ink, p.ruleStrong),
+      _BtnKind.secondary => (p.glass, p.ink, p.rule),
       _BtnKind.danger => (p.bad, p.dark ? p.paper : Colors.white, null),
     };
-    return TextButton(
-      onPressed: onPressed,
-      style: ButtonStyle(
-        padding: WidgetStatePropertyAll(
-          compact
-              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9)
-              : const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-        ),
-        minimumSize: WidgetStatePropertyAll(Size(0, compact ? 38 : 44)),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (s) =>
-              s.contains(WidgetState.disabled) ? bg.withValues(alpha: 0.4) : bg,
-        ),
-        foregroundColor: WidgetStatePropertyAll(fg),
-        overlayColor: WidgetStatePropertyAll(
-          (_kind == _BtnKind.secondary ? p.ink : p.paper).withValues(
-            alpha: 0.08,
+    return GlassPress(
+      enabled: onPressed != null,
+      child: TextButton(
+        onPressed: onPressed,
+        style: ButtonStyle(
+          padding: WidgetStatePropertyAll(
+            compact
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9)
+                : const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+          ),
+          minimumSize: WidgetStatePropertyAll(Size(0, compact ? 38 : 44)),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.disabled)
+                ? bg.withValues(alpha: bg.a * 0.4)
+                : bg,
+          ),
+          backgroundBuilder: (context, states, child) => GlassEdge(
+            strength: states.contains(WidgetState.disabled)
+                ? 0.3
+                : (p.dark && _kind == _BtnKind.secondary ? 0.45 : 0.8),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          foregroundColor: WidgetStatePropertyAll(fg),
+          overlayColor: WidgetStatePropertyAll(
+            (_kind == _BtnKind.secondary ? p.ink : p.paper).withValues(
+              alpha: 0.08,
+            ),
+          ),
+          shape: WidgetStatePropertyAll(
+            StadiumBorder(
+              side: border == null
+                  ? BorderSide.none
+                  : BorderSide(color: border),
+            ),
+          ),
+          textStyle: WidgetStatePropertyAll(
+            sans(compact ? 13.5 : 14.5, fg, weight: FontWeight.w600),
           ),
         ),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: border == null
-                ? BorderSide.none
-                : BorderSide(color: border, width: 1.2),
-          ),
-        ),
-        textStyle: WidgetStatePropertyAll(
-          sans(compact ? 13.5 : 14.5, fg, weight: FontWeight.w600),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (leading != null) ...[
-            leading!,
-            const SizedBox(width: 9),
-          ] else if (icon != null) ...[
-            Icon(icon, size: compact ? 16 : 18),
-            const SizedBox(width: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (leading != null) ...[
+              leading!,
+              const SizedBox(width: 9),
+            ] else if (icon != null) ...[
+              Icon(icon, size: compact ? 16 : 18),
+              const SizedBox(width: 9),
+            ],
+            Flexible(child: Text(label, textAlign: TextAlign.center)),
+            if (trailing != null) ...[const SizedBox(width: 7), trailing!],
           ],
-          Flexible(child: Text(label, textAlign: TextAlign.center)),
-          if (trailing != null) ...[const SizedBox(width: 7), trailing!],
-        ],
+        ),
       ),
     );
   }
@@ -895,8 +961,10 @@ class _DottedBox extends CustomPainter {
   bool shouldRepaint(_DottedBox old) => old.color != color;
 }
 
-/// A slightly lifted sheet with a hairline edge. Used sparingly.
+/// A pane of glass resting on the page.
 class WebPanel extends StatelessWidget {
+  static const radius = BorderRadius.all(Radius.circular(22));
+
   final Widget child;
   final EdgeInsetsGeometry padding;
   const WebPanel({
@@ -907,13 +975,8 @@ class WebPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = WebPalette.of(context);
-    return Material(
-      color: p.raised,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: p.rule),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return GlassSurface(
+      radius: radius,
       child: Padding(padding: padding, child: child),
     );
   }
@@ -976,28 +1039,31 @@ class WebThemeToggle extends StatelessWidget {
       context,
       const Duration(milliseconds: 150),
     );
-    return AppTooltipIconButton(
-      glass: true,
-      tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
-      onPressed: () => themeProvider.setThemeMode(
-        themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark,
-      ),
-      style: IconButton.styleFrom(
-        minimumSize: const Size.square(44),
-        foregroundColor: p.ink,
-        hoverColor: p.sunken,
-        focusColor: p.accentSoft,
-      ),
-      icon: SizedBox.square(
-        dimension: 20,
-        child: AnimatedSwitcher(
-          duration: motion,
-          switchInCurve: Curves.easeInOutCubic,
-          switchOutCurve: Curves.easeInOutCubic,
-          child: Icon(
-            p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-            key: ValueKey(p.dark),
-            size: 20,
+    return GlassPress(
+      swell: 0.14,
+      child: AppTooltipIconButton(
+        glass: true,
+        tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
+        onPressed: () => themeProvider.setThemeMode(
+          themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark,
+        ),
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(44),
+          foregroundColor: p.ink,
+          hoverColor: p.sunken,
+          focusColor: p.accentSoft,
+        ),
+        icon: SizedBox.square(
+          dimension: 20,
+          child: AnimatedSwitcher(
+            duration: motion,
+            switchInCurve: Curves.easeInOutCubic,
+            switchOutCurve: Curves.easeInOutCubic,
+            child: Icon(
+              p.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              key: ValueKey(p.dark),
+              size: 20,
+            ),
           ),
         ),
       ),
@@ -1110,7 +1176,7 @@ class WebPercentField extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide(color: c, width: w),
     );
     return TextField(
@@ -1130,7 +1196,7 @@ class WebPercentField extends StatelessWidget {
         suffixText: '%',
         suffixStyle: sans(14, p.muted),
         filled: true,
-        fillColor: p.raised,
+        fillColor: p.glass,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 10,
           vertical: 10,
@@ -1146,12 +1212,13 @@ class WebPercentField extends StatelessWidget {
 
 // ── Overlays ────────────────────────────────────────────────────────────────
 
+const _sheetRadius = BorderRadius.vertical(top: Radius.circular(28));
+
 /// A sheet that rises from the bottom, for phone-width windows.
 Future<T?> showWebSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
 }) async {
-  final p = WebPalette.of(context);
   final rootNav = Navigator.of(context, rootNavigator: true);
 
   late final WebModalHistory history;
@@ -1170,35 +1237,38 @@ Future<T?> showWebSheet<T>({
       isScrollControlled: true,
       useSafeArea: true,
       elevation: 0,
-      backgroundColor: p.raised,
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        side: BorderSide(color: p.ruleStrong),
-      ),
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      shape: const RoundedRectangleBorder(borderRadius: _sheetRadius),
       builder: (ctx) {
         final cp = WebPalette.of(ctx);
-        return Padding(
-          // Lift above the on-screen keyboard when a field has focus.
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  margin: const EdgeInsets.only(top: 10),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: cp.ruleStrong,
-                    borderRadius: BorderRadius.circular(2),
+        return GlassSurface(
+          depth: GlassDepth.sheet,
+          radius: _sheetRadius,
+          child: Padding(
+            // Lift above the on-screen keyboard when a field has focus.
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: cp.ruleStrong,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              // Text in sheets is selectable, like the pages behind them.
-              Flexible(child: SelectionArea(child: builder(ctx))),
-            ],
+                // Text in sheets is selectable, like the pages behind them.
+                Flexible(child: SelectionArea(child: builder(ctx))),
+              ],
+            ),
           ),
         );
       },
@@ -1207,6 +1277,8 @@ Future<T?> showWebSheet<T>({
     history.dispose();
   }
 }
+
+const _dialogRadius = BorderRadius.all(Radius.circular(26));
 
 /// A centred dialog on wide windows; a bottom sheet on phones, where a sheet
 /// is reachable with a thumb and never fights the on-screen keyboard.
@@ -1228,26 +1300,52 @@ Future<T?> showWebDialog<T>({
   });
 
   try {
-    return await showDialog<T>(
+    final themes = InheritedTheme.capture(from: context, to: rootNav.context);
+    // showDialog fades the whole route, which would hide the blur until the
+    // fade ended. Here the glass itself comes in instead.
+    return await showGeneralDialog<T>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) {
-        final p = WebPalette.of(ctx);
-        return Dialog(
-          backgroundColor: p.raised,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          insetPadding: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: p.ruleStrong),
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      transitionDuration: WebRendering.duration(
+        context,
+        const Duration(milliseconds: 360),
+      ),
+      transitionBuilder: (context, animation, _, child) => ScaleTransition(
+        // Springs a touch past full size, then settles.
+        scale: Tween(begin: 0.90, end: 1.0).animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: const Cubic(0.2, 1.5, 0.45, 1),
+            reverseCurve: Curves.easeInCubic,
           ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: SelectionArea(child: builder(ctx)),
+        ),
+        child: child,
+      ),
+      pageBuilder: (ctx, animation, _) => themes.wrap(
+        SafeArea(
+          child: Dialog(
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            insetPadding: const EdgeInsets.all(16),
+            shape: const RoundedRectangleBorder(borderRadius: _dialogRadius),
+            child: GlassSurface(
+              depth: GlassDepth.sheet,
+              radius: _dialogRadius,
+              reveal: CurvedAnimation(
+                parent: animation,
+                curve: const Interval(0, 0.6, curve: Curves.easeOut),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: SelectionArea(child: Builder(builder: builder)),
+              ),
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   } finally {
     history.dispose();
@@ -1318,6 +1416,8 @@ Future<bool> finishWebReportEdit(
   return saved;
 }
 
+const _toastRadius = BorderRadius.all(Radius.circular(18));
+
 void showWebToast(BuildContext context, String message) {
   final p = WebPalette.of(context);
   ScaffoldMessenger.maybeOf(context)
@@ -1327,9 +1427,21 @@ void showWebToast(BuildContext context, String message) {
         behavior: SnackBarBehavior.floating,
         width: 360,
         elevation: 0,
-        backgroundColor: p.ink,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        content: Text(message, style: sans(14, p.onInk)),
+        backgroundColor: Colors.transparent,
+        padding: EdgeInsets.zero,
+        clipBehavior: Clip.none,
+        shape: const RoundedRectangleBorder(borderRadius: _toastRadius),
+        content: GlassSurface(
+          depth: GlassDepth.sheet,
+          radius: _toastRadius,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            child: Text(
+              message,
+              style: sans(14, p.ink, weight: FontWeight.w600),
+            ),
+          ),
+        ),
       ),
     );
 }

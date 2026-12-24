@@ -690,7 +690,7 @@ class _ProfileActionRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
-      hoverColor: p.accentSoft.withValues(alpha: 0.5),
+      hoverColor: p.sunken,
       child: content,
     );
   }

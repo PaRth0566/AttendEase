@@ -85,20 +85,25 @@ class _WebsiteThemeState extends State<WebsiteTheme> {
   }
 
   ThemeData _websitePalette(ThemeData theme, WebPalette palette) {
+    // Material paints these on menus and pickers, which are solid.
+    final soft = Color.alphaBlend(palette.accentSoft, palette.raised);
     return theme.copyWith(
       colorScheme: theme.colorScheme.copyWith(
         primary: palette.accent,
         onPrimary: palette.onAccent,
         secondary: palette.accent,
         onSecondary: palette.onAccent,
-        primaryContainer: palette.accentSoft,
+        primaryContainer: soft,
         onPrimaryContainer: palette.accent,
-        secondaryContainer: palette.accentSoft,
+        secondaryContainer: soft,
         onSecondaryContainer: palette.accent,
         surface: palette.raised,
         onSurface: palette.ink,
         onSurfaceVariant: palette.muted,
-        surfaceContainerHighest: palette.sunken,
+        surfaceContainerHighest: Color.alphaBlend(
+          palette.sunken,
+          palette.raised,
+        ),
         outline: palette.ruleStrong,
         outlineVariant: palette.rule,
         error: palette.bad,

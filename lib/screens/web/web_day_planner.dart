@@ -231,69 +231,71 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            WebControlGrid(
-              minItemWidth: 108,
-              singleRow: true,
-              children: [
-                for (final (mode, label) in const [
-                  (null, 'One day'),
-                  (ForecastAbsenceMode.specific, 'Specific dates'),
-                  (ForecastAbsenceMode.range, 'Date range'),
-                ])
-                  WebChoiceChip(
-                    label: label,
-                    selected: _mode == mode,
-                    fitLabel: true,
-                    onSelected: (_) => setState(() => _mode = mode),
-                  ),
-              ],
+            GlassFlow(
+              child: WebControlGrid(
+                minItemWidth: 108,
+                singleRow: true,
+                children: [
+                  for (final (mode, label) in const [
+                    (null, 'One day'),
+                    (ForecastAbsenceMode.specific, 'Specific dates'),
+                    (ForecastAbsenceMode.range, 'Date range'),
+                  ])
+                    WebChoiceChip(
+                      label: label,
+                      selected: _mode == mode,
+                      fitLabel: true,
+                      onSelected: (_) => setState(() => _mode = mode),
+                    ),
+                ],
+              ),
             ),
             SizedBox(height: _mode == null ? 8 : 16),
             if (_mode != null)
               _buildAbsencePlan(context, report, first)
             else ...[
-              WebControlGrid(
-                minItemWidth: 108,
-                maxColumns: 5,
-                children: [
-                  for (final day in days)
-                    WebChoiceChip(
-                      label: DateFormat('EEE d MMM').format(day),
-                      selected: day == date,
-                      onSelected: (_) {
-                        if (date != day) _select(day);
-                      },
-                    ),
-                  OutlinedButton(
-                    onPressed: () => _pick(first, last, date),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.accent,
-                      backgroundColor: p.raised,
-                      side: BorderSide(color: p.ruleStrong),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+              GlassFlow(
+                child: WebControlGrid(
+                  minItemWidth: 108,
+                  maxColumns: 5,
+                  children: [
+                    for (final day in days)
+                      WebChoiceChip(
+                        label: DateFormat('EEE d MMM').format(day),
+                        selected: day == date,
+                        onSelected: (_) {
+                          if (date != day) _select(day);
+                        },
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 46),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.standard,
-                      textStyle: sans(13, p.accent, weight: FontWeight.w600),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: 5,
-                      children: [
-                        Icon(Icons.calendar_month_outlined, size: 15),
-                        Flexible(
-                          child: Text(
-                            'Pick a date',
-                            textAlign: TextAlign.center,
+                    OutlinedButton(
+                      onPressed: () => _pick(first, last, date),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.accent,
+                        backgroundColor: p.glass,
+                        side: BorderSide(color: p.ruleStrong),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 46),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.standard,
+                        textStyle: sans(13, p.accent, weight: FontWeight.w600),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 5,
+                        children: [
+                          Icon(Icons.calendar_month_outlined, size: 15),
+                          Flexible(
+                            child: Text(
+                              'Pick a date',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
               Text(
@@ -504,8 +506,8 @@ class _PlanResults extends StatelessWidget {
     final tone = below ? WebTone.bad : (atLimit ? WebTone.warn : WebTone.good);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.paper,
-        borderRadius: BorderRadius.circular(12),
+        color: p.sunken,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: p.rule),
       ),
       child: Padding(

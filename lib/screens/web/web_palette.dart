@@ -26,24 +26,36 @@ class WebPalette extends ThemeExtension<WebPalette> {
     _ => Color.lerp(light, dark, _darkness)!,
   };
 
+  double mix(double light, double dark) => light + (dark - light) * _darkness;
+
   Color get paper => blend(const Color(0xFFF7F6F2), const Color(0xFF15171B));
+
+  /// The page is a little darker toward its foot.
+  Color get paperFoot =>
+      blend(const Color(0xFFEAE9E4), const Color(0xFF0E0F12));
+
+  /// Solid, for menus and anything else that has to hide what is under it.
   Color get raised => blend(Colors.white, const Color(0xFF202328));
-  Color get sunken => blend(const Color(0xFFECECE7), const Color(0xFF2A2D34));
-  Color get rule => blend(const Color(0xFFDADBD4), const Color(0xFF393D45));
+
+  // Everything drawn on glass is see-through, so it takes on the light behind.
+  /// A control's own fill: buttons, chips and fields.
+  Color get glass => blend(const Color(0xB3FFFFFF), const Color(0x17FFFFFF));
+  Color get sunken => blend(const Color(0x0E23251F), const Color(0x12FFFFFF));
+  Color get rule => blend(const Color(0x1F23251F), const Color(0x21FFFFFF));
   Color get ruleStrong =>
-      blend(const Color(0xFFAAADA5), const Color(0xFF5B606B));
+      blend(const Color(0x5723251F), const Color(0x52FFFFFF));
   Color get ink => blend(const Color(0xFF20231F), const Color(0xFFF3F2EE));
-  Color get muted => blend(const Color(0xFF545952), const Color(0xFFB6B9C1));
-  Color get faint => blend(const Color(0xFF646961), const Color(0xFFA3A7B0));
+  Color get muted => blend(const Color(0xFF4E534C), const Color(0xFFBCBFC7));
+  Color get faint => blend(const Color(0xFF5A5F57), const Color(0xFFABAFB8));
   Color get accent => blend(const Color(0xFF254CCD), const Color(0xFFA2B6FF));
   Color get onAccent => blend(Colors.white, const Color(0xFF172447));
   Color get accentSoft =>
-      blend(const Color(0xFFE9EDFC), const Color(0xFF2A344C));
+      blend(const Color(0x1A254CCD), const Color(0x29A2B6FF));
   Color get onInk => paper;
 
-  Color get good => blend(const Color(0xFF236B4B), const Color(0xFF88DCAB));
-  Color get bad => blend(const Color(0xFFAB352D), const Color(0xFFFFA198));
-  Color get warn => blend(const Color(0xFF815209), const Color(0xFFF4C675));
+  Color get good => blend(const Color(0xFF1C5F41), const Color(0xFF88DCAB));
+  Color get bad => blend(const Color(0xFFA1302A), const Color(0xFFFFA198));
+  Color get warn => blend(const Color(0xFF744907), const Color(0xFFF4C675));
   Color get link => accent;
   Color get linkHover => ink;
 
