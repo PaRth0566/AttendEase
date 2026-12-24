@@ -14,6 +14,7 @@ import '../database/db_helper.dart'; // Ensure this path matches your project!
 import 'attendance_preferences_service.dart';
 import 'auth_service.dart';
 import 'scheduled_fetch_service.dart';
+import 'timetable_service.dart';
 import 'web_report_store.dart';
 import '../utils/db_utils.dart';
 
@@ -88,6 +89,7 @@ class CloudSyncService {
         key.startsWith('semester_end_') ||
         key.startsWith('junior_term_start_') ||
         key.startsWith('junior_term_end_') ||
+        key.startsWith(TimetableService.memoryKeyPrefix) ||
         key.startsWith(forecastTermEndPrefix);
   }
 

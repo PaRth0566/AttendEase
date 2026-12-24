@@ -20,6 +20,8 @@ import '../../utils/forecast_plan.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_absence_controls.dart';
 import '../../widgets/attendance_line_chart.dart';
+import '../../widgets/callout_box.dart';
+import '../../widgets/timetable_questions.dart';
 import '../../theme/glass_surface.dart';
 
 const attendanceForecastLabel = 'Attendance Forecast';
@@ -266,8 +268,8 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
         icon: Icons.calendar_view_week_rounded,
         title: 'Add your weekly timetable',
         message:
-            'The forecast counts the lectures you have left. Tell it which '
-            'ones you have each day.',
+            'The forecast counts the lectures you have left. Upload a photo '
+            'of your timetable, or pick your lectures for each day.',
         action: 'Add timetable',
         onPressed: () => context.push('/app/profile/timetable'),
       );
@@ -325,10 +327,22 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
             end: end,
           );
 
-    return Column(
+    final page = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppDimens.space16,
       children: [
+        if (forecast.stillLearning)
+          CalloutBox(
+            kind: CalloutKind.info,
+            icon: Icons.school_outlined,
+            title: 'Still learning your timetable',
+            message:
+                'It\'s early in the semester, so these numbers will shift as '
+                'lectures settle. Add a photo of your timetable to get them '
+                'right now.',
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/app/profile/timetable'),
+          ),
         _HeroCard(
           key: _heroKey,
           subjects: forecast.subjects,
@@ -382,6 +396,14 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
             label: const Text('Numbers look off? Check your timetable'),
           ),
         ),
+      ],
+    );
+    return Column(
+      children: [
+        const TimetableQuestionsCard(
+          padding: EdgeInsets.only(bottom: AppDimens.space16),
+        ),
+        page,
       ],
     );
   }

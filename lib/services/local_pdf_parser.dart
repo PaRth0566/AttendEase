@@ -1,17 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'pdf_text_reader.dart'
     if (dart.library.js_interop) 'pdf_text_reader_web.dart' as pdf;
-
-/// One recurring lecture in an inferred weekly timetable.
-typedef InferredSlot = ({String subject, String time, int minute});
-
-/// One lecture seen in a weekday's period on one date.
-class _SlotSighting {
-  final String subject;
-  final String time;
-  final int minute;
-  const _SlotSighting(this.subject, this.time, this.minute);
-}
+import 'timetable_learner.dart';
 
 /// Locally parses an attendance PDF and returns structured data.
 ///
@@ -21,8 +11,7 @@ class _SlotSighting {
 /// text to find the Sr No. and Course Name.
 class LocalPdfParser {
   /// Matches the same course across rows and repeated imports.
-  static String subjectNameKey(String name) =>
-      name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  static String subjectNameKey(String name) => subjectKey(name);
 
   static Future<Map<String, dynamic>> extractAttendanceFromPdf(
     Uint8List bytes,
@@ -540,90 +529,13 @@ class LocalPdfParser {
 
   // ── Weekly timetable reconstruction ─────────────────────────────────────
   //
-  // Reconstructs the CURRENT recurring weekly timetable from raw attendance
-  // rows. It works slot by slot — a weekday and a start time — because that
-  // is what a timetable is, and because the two things that muddy the data
-  // both act on slots:
-  //
-  //   * a substitution: the scheduled lecture is cancelled and another
-  //     faculty takes the period, so one week the slot carries a different
-  //     subject. Real reports show this often, sometimes twice in a month.
-  //   * a timetable change: the slot moves, appears, disappears, or changes
-  //     subject for good.
-  //
-  // For each weekday, looking at the dates that held any lecture:
-  //   1. a slot is current when it ran on ≥ 2 of the last 3 dates (and on
-  //      ≥ 2 dates in all), or when it ran on the latest date with a subject
-  //      that recurs on that weekday — a slot the timetable just moved to;
-  //   2. a subject that has moved is no candidate for its old slot: on the
-  //      latest date it is taught elsewhere, as many times as it usually is.
-  //      Had it been taught fewer times, its old slot was only cancelled;
-  //   3. of the candidates, the slot holds the subject of the last 2 dates
-  //      when they agree — a change that has stuck — and otherwise the
-  //      majority over the last 6, so occasional substitutes are outvoted;
-  //   4. its lecture count (two batches in one period) is the usual count
-  //      over the last 6.
-  // NU rows are included on purpose: an NU still means a lecture occurred.
-  // NC rows are excluded because no lecture took place.
+  // See [TimetableLearner], which the app also runs with everything it has on
+  // record. These two read one report on its own, and list only what
+  // repetition has proven.
   //
   // `records` items use the same shape produced by the parser:
   //   {'date': 'yyyy-MM-dd' (optionally with a '_n' suffix), 'subject': ...,
   //    'time': '9:20:01 AM', 'status': 'P'|'A'|'NU'|'NC'}
-
-  /// Three matching sequences among the five latest distinct teaching dates
-  /// confirm a weekday. Median start times discount occasional delays.
-  static Map<int, List<InferredSlot>> confirmedWeeklySlots(
-    List<Map<String, String>> records,
-  ) {
-    final days = <int, Map<String, List<InferredSlot>>>{};
-    for (final row in records) {
-      final date = (row['date'] ?? '').split('_').first;
-      final weekday = DateTime.tryParse(date)?.weekday;
-      final subject = row['subject']?.trim() ?? '';
-      final time = row['time']?.trim() ?? '';
-      if (weekday == null ||
-          subject.isEmpty ||
-          time.isEmpty ||
-          row['status'] == 'NC') {
-        continue;
-      }
-      ((days[weekday] ??= {})[date] ??= []).add((
-        subject: subject,
-        time: time,
-        minute: _timeToMinutes(time),
-      ));
-    }
-    final confirmed = <int, List<InferredSlot>>{};
-    for (final day in days.entries) {
-      final dates = day.value.keys.toList()..sort();
-      final recent = [for (final d in dates.reversed.take(5)) day.value[d]!];
-      final sequences = <List<String>>[];
-      for (final slots in recent) {
-        slots.sort((a, b) {
-          final byTime = a.minute.compareTo(b.minute);
-          if (byTime != 0) return byTime;
-          return subjectNameKey(a.subject).compareTo(subjectNameKey(b.subject));
-        });
-        sequences.add([for (final slot in slots) subjectNameKey(slot.subject)]);
-      }
-      for (final sequence in sequences) {
-        final matches = [
-          for (var i = 0; i < recent.length; i++)
-            if (listEquals(sequence, sequences[i])) recent[i],
-        ];
-        if (matches.length < 3) continue;
-        final typical = <InferredSlot>[];
-        for (var i = 0; i < sequence.length; i++) {
-          final sightings = [for (final match in matches) match[i]]
-            ..sort((a, b) => a.minute.compareTo(b.minute));
-          typical.add(sightings[sightings.length ~/ 2]);
-        }
-        confirmed[day.key] = typical;
-        break;
-      }
-    }
-    return confirmed;
-  }
 
   /// Weekday (`'1'` = Monday) → subjects in the order they are taught.
   static Map<String, List<String>> inferWeeklyTimetable(
@@ -637,148 +549,7 @@ class LocalPdfParser {
   /// with the start time as the report last wrote it.
   static Map<int, List<InferredSlot>> inferWeeklySlots(
     List<Map<String, String>> records,
-  ) {
-    // weekday -> date -> bucket -> lectures in that period
-    final byDay = <int, Map<String, Map<int, List<_SlotSighting>>>>{};
-    for (final r in records) {
-      if (r['status'] == 'NC') continue;
-      final subject = (r['subject'] ?? '').trim();
-      if (subject.isEmpty) continue;
-      final baseDate = (r['date'] ?? '').split('_').first;
-      final dt = DateTime.tryParse(baseDate);
-      if (dt == null) continue;
-      final time = (r['time'] ?? '').trim();
-      final minute = _timeToMinutes(time);
-      // Periods drift by a minute or two ("10:20:01", "10:21:00"); the
-      // nearest five minutes is the period.
-      final bucket = (minute + 2) ~/ 5 * 5;
-      ((byDay[dt.weekday] ??= {})[baseDate] ??= {})
-          .putIfAbsent(bucket, () => [])
-          .add(_SlotSighting(subject, time, minute));
-    }
-
-    final out = <int, List<InferredSlot>>{};
-    for (final day in byDay.keys.toList()..sort()) {
-      final dates = byDay[day]!;
-      final sorted = dates.keys.toList()..sort();
-      final recent3 = sorted.sublist(sorted.length <= 3 ? 0 : sorted.length - 3);
-      final last6 = sorted.sublist(sorted.length <= 6 ? 0 : sorted.length - 6);
-      final needRecent = recent3.length < 2 ? recent3.length : 2;
-
-      final latest = sorted.last;
-
-      List<String> subjectsAt(String d, int b) =>
-          [for (final s in dates[d]![b] ?? const <_SlotSighting>[]) s.subject]
-            ..sort();
-      int taughtOn(String d, String subject) => [
-        for (final ls in dates[d]!.values)
-          for (final s in ls)
-            if (s.subject == subject) s,
-      ].length;
-      // A subject recurs on this weekday when it ran on ≥ 2 of the last 3.
-      bool recurs(String subject) =>
-          recent3.where((d) => taughtOn(d, subject) > 0).length >= 2;
-      // How many lectures of a subject this weekday usually holds.
-      int usual(String subject) {
-        final tally = <int, int>{};
-        for (final d in recent3) {
-          final n = taughtOn(d, subject);
-          if (n > 0) tally[n] = (tally[n] ?? 0) + 1;
-        }
-        if (tally.isEmpty) return 0;
-        return tally.entries
-            .reduce((a, b) => b.value > a.value || (b.value == a.value && b.key > a.key) ? b : a)
-            .key;
-      }
-
-      final buckets = {for (final d in recent3) ...dates[d]!.keys};
-      final slots = <InferredSlot>[];
-      for (final b in buckets) {
-        final held = [for (final d in sorted) if (dates[d]![b] != null) d];
-        final heldRecent = recent3.where((d) => dates[d]![b] != null).length;
-        final steady = held.length >= 2 && heldRecent >= needRecent;
-        final justMoved =
-            dates[latest]![b] != null && subjectsAt(latest, b).every(recurs);
-        if (!steady && !justMoved) continue;
-
-        final window = [for (final d in last6) if (dates[d]![b] != null) d];
-        // Subjects that moved away: taught elsewhere on the latest date, as
-        // often as usual, and not here.
-        bool movedAway(String subject) =>
-            !subjectsAt(latest, b).contains(subject) &&
-            taughtOn(latest, subject) >= usual(subject) &&
-            usual(subject) > 0;
-        final candidates = {
-          for (final d in window)
-            for (final s in subjectsAt(d, b))
-              if (!movedAway(s)) s,
-        };
-        if (candidates.isEmpty) continue; // everything here has moved on
-
-        // Lectures in this period: the usual count, ties to the latest.
-        final countTally = <int, int>{};
-        for (final d in window) {
-          final n = dates[d]![b]!.length;
-          countTally[n] = (countTally[n] ?? 0) + 1;
-        }
-        var count = dates[window.last]![b]!.length;
-        for (final e in countTally.entries) {
-          if (e.value > countTally[count]!) count = e.key;
-        }
-        count = count.clamp(1, candidates.length > 8 ? 8 : candidates.length);
-
-        final List<String> chosen;
-        final lastTwo = window.length >= 2
-            ? [subjectsAt(window.last, b), subjectsAt(window[window.length - 2], b)]
-            : null;
-        if (lastTwo != null &&
-            listEquals(lastTwo[0], lastTwo[1]) &&
-            lastTwo[0].every(candidates.contains)) {
-          // The last two weeks agree: the slot is what it is now.
-          chosen = lastTwo[0];
-        } else {
-          // Weeks disagree: majority over the window outvotes substitutes.
-          // Ties go to whichever subject was seen most recently.
-          final tally = <String, int>{};
-          final lastSeen = <String, int>{};
-          for (final (i, d) in window.indexed) {
-            for (final s in subjectsAt(d, b)) {
-              if (!candidates.contains(s)) continue;
-              tally[s] = (tally[s] ?? 0) + 1;
-              lastSeen[s] = i;
-            }
-          }
-          chosen = (tally.keys.toList()
-                ..sort((x, y) {
-                  final c = tally[y]!.compareTo(tally[x]!);
-                  return c != 0 ? c : lastSeen[y]!.compareTo(lastSeen[x]!);
-                }))
-              .take(count)
-              .toList();
-        }
-
-        for (final subject in chosen.take(count)) {
-          // The time as the report last wrote it for this subject here.
-          _SlotSighting? latestSeen;
-          for (final d in sorted.reversed) {
-            for (final s in dates[d]![b] ?? const <_SlotSighting>[]) {
-              if (s.subject == subject) latestSeen ??= s;
-            }
-            if (latestSeen != null) break;
-          }
-          slots.add((
-            subject: subject,
-            time: latestSeen?.time ?? '',
-            minute: latestSeen?.minute ?? b,
-          ));
-        }
-      }
-      if (slots.isEmpty) continue;
-      slots.sort((a, b) => a.minute.compareTo(b.minute));
-      out[day] = slots;
-    }
-    return out;
-  }
+  ) => TimetableLearner.settledSlots(records);
 
   // ── Date normalisation ────────────────────────────────────────────────
 
@@ -840,24 +611,5 @@ class LocalPdfParser {
           '${dt.day.toString().padLeft(2, '0')}';
     }
     return null;
-  }
-
-  static int _timeToMinutes(String timeStr) {
-    try {
-      final parts = timeStr.trim().split(RegExp(r'\s+'));
-      if (parts.isEmpty) return 0;
-      final timeParts = parts[0].split(':');
-      if (timeParts.isEmpty) return 0;
-      int hours = int.parse(timeParts[0]);
-      int minutes = timeParts.length > 1 ? int.parse(timeParts[1]) : 0;
-      if (parts.length > 1) {
-        final ampm = parts[1].toUpperCase();
-        if (ampm.contains('PM') && hours < 12) hours += 12;
-        if (ampm.contains('AM') && hours == 12) hours = 0;
-      }
-      return hours * 60 + minutes;
-    } catch (e) {
-      return 0;
-    }
   }
 }

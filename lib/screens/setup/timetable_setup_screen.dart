@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, listEquals;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,12 +7,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../database/subject_dao.dart';
 import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
-import '../../models/timetable_entry.dart';
 import '../../router/app_router.dart';
+import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/setup_page.dart';
+import '../../widgets/timetable_questions.dart';
+import 'timetable_upload_screen.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_surface.dart';
 
@@ -42,13 +47,29 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   String _term = 'FYJC';
   List<Subject> _allSubjects = [];
   List<Subject> _daySubjects = [];
+
+  /// The day as it is stored, to tell an edit from a look.
+  List<int?> _storedDay = const [];
   Subject? _selectedSubject;
   bool _switchingDay = false;
 
   @override
   void initState() {
     super.initState();
+    AppRefreshBus.instance.addListener(_onTimetableChanged);
     _initData();
+  }
+
+  @override
+  void dispose() {
+    AppRefreshBus.instance.removeListener(_onTimetableChanged);
+    super.dispose();
+  }
+
+  /// An answered question changes the day on show. An edit in progress stays.
+  void _onTimetableChanged() {
+    final edited = !listEquals([for (final s in _daySubjects) s.id], _storedDay);
+    if (!_switchingDay && !edited) _loadDay();
   }
 
   Future<void> _initData() async {
@@ -86,23 +107,18 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
           )
           .where((s) => s.name != 'Unknown')
           .toList();
+      _storedDay = [for (final s in _daySubjects) s.id];
     });
   }
 
   Future<void> _saveDay() async {
-    // Clean approach: delete all entries for this day+semester, then re-insert.
-    // This eliminates subtle ordering bugs from the old index-based comparison.
-    await _timetableDao.deleteEntriesForDay(_selectedDay, _activeSemester);
-
-    for (int i = 0; i < _daySubjects.length; i++) {
-      await _timetableDao.insertEntry(
-        TimetableEntry(
-          dayOfWeek: _selectedDay,
-          subjectId: _daySubjects[i].id!,
-          lectureOrder: i + 1,
-        ),
-      );
-    }
+    final day = [for (final s in _daySubjects) s.id];
+    if (listEquals(day, _storedDay)) return;
+    // Remembered as the student's own, so the next report doesn't undo it.
+    await const TimetableService().saveEditedDays(_activeSemester, {
+      _selectedDay: [for (final s in _daySubjects) s.name],
+    });
+    _storedDay = day;
   }
 
   Future<void> _finishSetup() async {
@@ -157,6 +173,21 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
     }
   }
 
+  static bool get _canUpload =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _upload() async {
+    if (_switchingDay) return;
+    _switchingDay = true;
+    try {
+      await _saveDay();
+      if (!mounted) return;
+      if (await uploadTimetable(context) && mounted) await _loadDay();
+    } finally {
+      _switchingDay = false;
+    }
+  }
+
   void _addLecture() {
     final subject = _selectedSubject;
     if (subject == null || _switchingDay) return;
@@ -183,6 +214,18 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.isEditMode)
+            const TimetableQuestionsCard(
+              padding: EdgeInsets.only(bottom: AppDimens.space16),
+            ),
+          if (_canUpload) ...[
+            OutlinedButton.icon(
+              onPressed: _upload,
+              icon: const Icon(Icons.add_a_photo_outlined, size: 20),
+              label: const Text('Upload a photo or PDF of it'),
+            ),
+            const SizedBox(height: AppDimens.space16),
+          ],
           _dayPicker(theme),
           const SizedBox(height: AppDimens.space16),
           _addField(theme),

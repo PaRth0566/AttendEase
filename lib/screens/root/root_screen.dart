@@ -23,6 +23,7 @@ import '../../widgets/battery_notices.dart';
 import '../../widgets/glass_nav_bar.dart';
 import '../../widgets/missed_fetch_prompt.dart';
 import '../../widgets/sync_conflict_dialog.dart';
+import '../../widgets/timetable_questions.dart';
 import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
@@ -177,6 +178,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
           await _tellNightlyTimeMoved();
         }
         await _askAboutMissedFetch();
+        await _askAboutTimetable();
       });
       // Opening the app refreshes attendance from SAP when it has gone stale
       // (see AutoRefreshService.refreshIfStale — it decides whether to run).
@@ -213,6 +215,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // Only over the tabs themselves; otherwise it waits for the next time.
     if (Navigator.of(context, rootNavigator: true).canPop()) return;
     await MissedFetchPrompt.maybeShow(context);
+  }
+
+  /// While SAP's records leave the timetable undecided, asks the student.
+  Future<void> _askAboutTimetable() async {
+    if (!mounted || _tourSegment != -1) return;
+    if (Navigator.of(context, rootNavigator: true).canPop()) return;
+    await TimetablePrompt.maybeShow(context);
   }
 
   /// Re-reads every mounted tab's data.
@@ -436,7 +445,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     await prefs.reload();
     final after = await AttendanceReportSyncService.lastUpdatedAt();
     if (after != null && after != before) AppRefreshBus.instance.refreshAll();
-    unawaited(_askAboutMissedFetch());
+    unawaited(_askAboutMissedFetch().then((_) => _askAboutTimetable()));
     await const AutoRefreshService().refreshIfStale();
   }
 

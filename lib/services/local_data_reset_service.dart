@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../database/db_helper.dart';
+import 'timetable_service.dart';
 
 /// Erases the academic data one report's worth of setup left behind, so a report
 /// from a different course can be imported into a clean app.
@@ -40,6 +41,7 @@ class LocalDataResetService {
       key.startsWith('junior_term_end') ||
       key.startsWith('forecast_term_end_') ||
       key.startsWith('forecast_timetable_') ||
+      key.startsWith(TimetableService.memoryKeyPrefix) ||
       key.startsWith('report_fingerprint_');
 
   /// Drops every subject, timetable entry, attendance record and imported-date

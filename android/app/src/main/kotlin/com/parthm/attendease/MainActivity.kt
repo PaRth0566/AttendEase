@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
      */
     private var pendingPdf: Map<String, Any?>? = null
     private var dartListeningForPdfs = false
+    private var timetableOcr: TimetableOcr? = null
     private val pdfReader = Executors.newSingleThreadExecutor()
 
     /**
@@ -63,6 +64,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        timetableOcr?.close()
         pdfReader.shutdownNow()
         super.onDestroy()
     }
@@ -239,6 +241,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // Reading an uploaded timetable (see TimetableOcr.kt).
+        timetableOcr = TimetableOcr(applicationContext).also {
+            it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        }
 
         // The nightly SAP fetch's alarm (see NightlyFetch.kt).
         NightlyChannel.attach(flutterEngine.dartExecutor.binaryMessenger, applicationContext)

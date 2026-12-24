@@ -149,7 +149,6 @@ class AttendanceReportSyncService {
     int? expectedSemester,
     bool updateProfile = true,
     bool skipIfUnchanged = false,
-    bool learnTimetable = false,
     bool backup = true,
   }) async {
     onStage?.call(ReportSyncStage.reading);
@@ -175,7 +174,6 @@ class AttendanceReportSyncService {
       expectedSemester: expectedSemester,
       updateProfile: updateProfile,
       skipIfUnchanged: skipIfUnchanged,
-      learnTimetable: learnTimetable,
     );
     if (applied == null) return null;
 
@@ -269,7 +267,6 @@ class AttendanceReportSyncService {
     int? expectedSemester,
     bool updateProfile = true,
     bool skipIfUnchanged = false,
-    bool learnTimetable = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final activeSemester = prefs.getInt('semester') ?? 1;
@@ -336,9 +333,9 @@ class AttendanceReportSyncService {
     // [reportFingerprint]), and the semester bounds follow it as an import
     // would. The data check covers a reset, which leaves the old fingerprint
     // behind.
-    final fingerprint = learnTimetable
-        ? 'schedule-v1:${reportFingerprint(data)}'
-        : reportFingerprint(data);
+    // The prefix names the way timetables are learned: a new one has to go over
+    // the report once more even when its lectures haven't changed.
+    final fingerprint = 'schedule-v2:${reportFingerprint(data)}';
     final fingerprintKey = '$_fingerprintKeyPrefix$targetSemester';
     if (skipIfUnchanged &&
         prefs.getString(fingerprintKey) == fingerprint &&
@@ -378,7 +375,6 @@ class AttendanceReportSyncService {
       data: data,
       semester: targetSemester,
       replaceAllAcademicData: mismatch != null,
-      learnTimetable: learnTimetable,
     );
 
     await prefs.setInt('semester', targetSemester);

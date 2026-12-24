@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
+import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
@@ -30,6 +31,7 @@ import '../../widgets/dashboard_actions.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/sync_conflict_dialog.dart';
+import '../../widgets/timetable_questions.dart';
 import '../web/web_account_navigation.dart';
 import 'attendance_forecast_screen.dart';
 import '../../theme/glass_surface.dart';
@@ -242,7 +244,12 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
             for (final s in _subjects)
               if (s.id != null) s.id!: s.name,
           };
+          // The same timetable the forecast counts with, so the two agree.
+          final weekly = await TimetableDao().getWeeklyTimetable(
+            _activeSemester,
+          );
           _weekSkipPlan = computeWeekSkipPlan(
+            weeklySchedule: weekly.isEmpty ? null : weekly,
             subjectStats: _attendanceStats,
             subjectRequired: {
               for (final s in _subjects)
@@ -584,6 +591,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (!kIsWeb && widget.overrideSubjects == null)
+                      const TimetableQuestionsCard(
+                        padding: EdgeInsets.only(bottom: AppDimens.space12),
+                      ),
                     // ── Overall attendance card ──────────────────────────
                     // First step of the app-wide tour (see AppTour).
                     AppTour.step(

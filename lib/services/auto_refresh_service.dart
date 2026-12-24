@@ -587,7 +587,6 @@ class AutoRefreshService {
         report.bytes,
         confirmReplace: confirmReplace,
         expectedSemester: report.semester,
-        learnTimetable: true,
         skipIfUnchanged: true,
         backup: false,
       );
@@ -614,7 +613,6 @@ class AutoRefreshService {
             old.bytes,
             expectedSemester: previous,
             updateProfile: false,
-            learnTimetable: true,
             skipIfUnchanged: true,
             backup: false,
           );

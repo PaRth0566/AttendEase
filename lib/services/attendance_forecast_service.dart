@@ -12,7 +12,8 @@ import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
 import 'attendance_preferences_service.dart';
 import 'cloud_sync_service.dart';
-import 'local_pdf_parser.dart';
+import 'timetable_learner.dart';
+import 'timetable_service.dart';
 
 class AttendanceForecast implements ProjectionSchedule {
   AttendanceForecast({
@@ -23,6 +24,7 @@ class AttendanceForecast implements ProjectionSchedule {
     required this.lectures,
     required this.weeklySlots,
     required this.termEndDay,
+    this.stillLearning = false,
   });
 
   final int semester;
@@ -31,6 +33,9 @@ class AttendanceForecast implements ProjectionSchedule {
   final List<Subject> subjects;
   final Map<int, List<TimetableSlot>> weeklySlots;
   final DateTime? termEndDay;
+
+  /// The semester is too young for its reports alone to give a sure timetable.
+  final bool stillLearning;
 
   @override
   final List<ProjectionLecture> lectures;
@@ -82,7 +87,7 @@ class AttendanceForecastService {
         AttendancePreferencesService.defaultOverall;
     final termEnd = prefs.getString(_termEndKey(semester)) ?? '';
     final db = await DBHelper.instance.database;
-    final (subjects, history, weekly) = await db.transaction((txn) async {
+    final (subjects, history, weekly, records) = await db.transaction((txn) async {
       return (
         await SubjectDao().getSubjectsBySemester(semester, executor: txn),
         await AttendanceDao().getAttendanceHistoryForSemester(
@@ -90,9 +95,14 @@ class AttendanceForecastService {
           executor: txn,
         ),
         await TimetableDao().getWeeklyTimetable(semester, executor: txn),
+        await TimetableService.recordedLectures(txn, semester),
       );
     });
 
+    final learned = TimetableLearner.learn(
+      records,
+      memory: TimetableService.memoryOf(prefs, semester),
+    );
     final lectures = [
       for (final entry in history.entries)
         for (final row in entry.value)
@@ -110,7 +120,8 @@ class AttendanceForecastService {
       overallTarget: isJunior ? 75 : target,
       subjects: subjects,
       lectures: lectures,
-      weeklySlots: _timedAppTimetable(subjects, lectures, weekly),
+      weeklySlots: _timedAppTimetable(subjects, learned, weekly),
+      stillLearning: learned.stillLearning,
       termEndDay: DateTime.tryParse(termEnd),
     );
   }
@@ -119,31 +130,18 @@ class AttendanceForecastService {
   /// start times for matching slots, which the app timetable does not store.
   Map<int, List<TimetableSlot>> _timedAppTimetable(
     List<Subject> subjects,
-    List<ProjectionLecture> lectures,
+    LearnedTimetable learned,
     Map<int, List<int>> weekly,
   ) {
     if (weekly.isEmpty) return const {};
-    final names = {for (final subject in subjects) subject.id: subject.name};
-    final ids = {for (final subject in subjects) subject.name: subject.id!};
-    final records = <Map<String, String>>[
-      for (final lecture in lectures)
-        if (names[lecture.subjectId] case final name?)
-          {
-            'subject': name,
-            'date': lecture.date,
-            'time': lecture.time,
-            'status': lecture.status,
-          },
-    ];
-    final inferred = {
-      ...LocalPdfParser.inferWeeklySlots(records),
-      ...LocalPdfParser.confirmedWeeklySlots(records),
+    final ids = {
+      for (final subject in subjects) subjectKey(subject.name): subject.id!,
     };
     final detected = {
-      for (final entry in inferred.entries)
+      for (final entry in learned.days.entries)
         entry.key: [
           for (final slot in entry.value)
-            if (ids[slot.subject] case final id?) TimetableSlot(id, slot.time),
+            if (ids[subjectKey(slot.subject)] case final id?) TimetableSlot(id, slot.time),
         ],
     };
     return {

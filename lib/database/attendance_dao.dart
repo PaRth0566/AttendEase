@@ -657,6 +657,23 @@ class AttendanceDao {
     }
   }
 
+  /// Rebuilds the NC rows after the timetable they were worked out from has
+  /// changed. The report's own NC rows stay.
+  Future<void> refreshNotConductedWith(DatabaseExecutor txn, int semester) async {
+    await txn.rawDelete(
+      '''
+      DELETE FROM attendance_records
+      WHERE source = 'schedule' AND status = 'NC' AND timetable_entry_id IN (
+        SELECT t.id FROM timetable t
+        INNER JOIN subjects s ON t.subject_id = s.id
+        WHERE s.semester = ?
+      )
+      ''',
+      [semester],
+    );
+    await reconcileNotConductedLecturesWith(txn, semester);
+  }
+
   // ================================
   // FETCH ATTENDANCE STATUSES FOR A SPECIFIC DATE RANGE (CALENDAR HEATMAP)
   // ================================

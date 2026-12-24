@@ -69,6 +69,10 @@ const faqSections = <FaqSection>[
       'The lecture budget shows how many of the next 10, next 20, or a custom number of lectures you need to attend. It checks subject minimums when they apply. Update your timetable, targets and term end date to make the projection reflect your schedule.',
     ),
     FaqItem(
+      'How does Android know my timetable?',
+      'It works your timetable out from the lectures SAP records and updates it with every fetch or import. In the first weeks of a semester that is still a guess, so open Profile → Weekly timetable and upload a photo or PDF of your timetable to get it right straight away. The photo is read on your phone and isn’t uploaded anywhere. If SAP shows different lectures in the same slot, the app asks you which one is right.',
+    ),
+    FaqItem(
       'Why does my percentage differ from SAP?',
       'AttendEase uses your latest imported report and any edits you made. SAP might have newer attendance or apply rules that the planner cannot infer. Import a fresh report and verify the result against the official portal.',
     ),

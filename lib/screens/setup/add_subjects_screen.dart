@@ -8,6 +8,7 @@ import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/setup_page.dart';
@@ -151,6 +152,15 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
     for (final id in _deletedSubjectIds) {
       await _subjectDao.deleteSubject(id);
     }
+
+    final before = {
+      for (final s in await _subjectDao.getSubjectsBySemester(_activeSemester))
+        s.id: s.name,
+    };
+    await const TimetableService().renameSubjects(_activeSemester, {
+      for (final s in _subjects)
+        if (before[s.id] case final old? when old != s.name) old: s.name,
+    });
 
     for (final subject in _subjects) {
       if (subject.id == null) {

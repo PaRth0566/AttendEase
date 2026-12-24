@@ -49,7 +49,7 @@ void main() {
   }
 
   test(
-    'SAP learns a later practical and new order after repeated Saturdays',
+    'every import relearns the day: a later practical, a new order, a drop',
     () async {
       final ids = await seedSemester();
       final service = PdfAttendanceImportService();
@@ -65,7 +65,6 @@ void main() {
         }
         await service.replaceSemesterFromParsedPdf(
           semester: 1,
-          learnTimetable: true,
           updateSemesterBounds: false,
           data: {
             'subjects': ['DBMS', '.NET'],
@@ -80,16 +79,15 @@ void main() {
 
       expect(await fetch('2026-07-04', ['DBMS']), [ids.dbmsId]);
       final regular = ['.NET', 'DBMS'];
-      expect(await fetch('2026-07-11', regular), [ids.dbmsId]);
-      expect(await fetch('2026-07-18', regular), [ids.dbmsId]);
+      // The semester is two weeks old, so the new lecture goes straight on.
       final learned = [ids.netId, ids.dbmsId];
+      expect(await fetch('2026-07-11', regular), learned);
+      expect(await fetch('2026-07-18', regular), learned);
       expect(await fetch('2026-07-25', regular), learned);
-      expect(await fetch('2026-08-01', regular.reversed.toList()), learned);
-      expect(await fetch('2026-08-08', regular.reversed.toList()), learned);
-      expect(
-        await fetch('2026-08-15', regular.reversed.toList()),
-        learned.reversed.toList(),
-      );
+      final swapped = learned.reversed.toList();
+      expect(await fetch('2026-08-01', regular.reversed.toList()), swapped);
+      expect(await fetch('2026-08-08', regular.reversed.toList()), swapped);
+      expect(await fetch('2026-08-15', regular.reversed.toList()), swapped);
       final forecast = await const AttendanceForecastService().load();
       final saturday = forecast.weeklySlots[DateTime.saturday]!;
       expect(saturday.map((slot) => slot.subjectId), learned.reversed);
@@ -108,8 +106,9 @@ void main() {
         status: 'A',
         source: 'manual',
       );
-      await fetch('2026-08-22', ['DBMS']);
-      await fetch('2026-08-29', ['DBMS']);
+      // Two weeks off could be a teacher on leave; three takes it off.
+      expect(await fetch('2026-08-22', ['DBMS']), swapped);
+      expect(await fetch('2026-08-29', ['DBMS']), swapped);
       expect(await fetch('2026-09-05', ['DBMS']), [ids.dbmsId]);
       final history = await AttendanceDao().getAttendanceHistoryForSubject(
         ids.netId,

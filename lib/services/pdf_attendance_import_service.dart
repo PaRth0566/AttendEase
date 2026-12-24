@@ -10,6 +10,8 @@ import '../models/subject.dart';
 import '../models/timetable_entry.dart';
 import 'local_pdf_parser.dart';
 import 'local_data_reset_service.dart';
+import 'timetable_memory.dart';
+import 'timetable_service.dart';
 
 class PdfAttendanceImportResult {
   final int semester;
@@ -56,11 +58,10 @@ class PdfAttendanceImportService {
     required int semester,
     bool updateSemesterBounds = true,
     bool replaceAllAcademicData = false,
-    bool learnTimetable = false,
   }) async {
     final db = await DBHelper.instance.database;
     final prefs = await SharedPreferences.getInstance();
-    final result = await db.transaction((txn) async {
+    final (:result, :memory) = await db.transaction((txn) async {
       if (replaceAllAcademicData) {
         await LocalDataResetService.clearAcademicRows(txn);
       }
@@ -69,9 +70,10 @@ class PdfAttendanceImportService {
         data,
         semester,
         prefs,
-        learnTimetable,
+        // Notes about the old course's timetable say nothing about this one.
+        replaceAllAcademicData ? const TimetableMemory() : null,
       );
-      if (replaceAllAcademicData && imported.recordsImported == 0) {
+      if (replaceAllAcademicData && imported.result.recordsImported == 0) {
         throw const FormatException(
           'The replacement report contains no usable attendance records.',
         );
@@ -82,18 +84,20 @@ class PdfAttendanceImportService {
     if (replaceAllAcademicData) {
       await LocalDataResetService.clearReportPreferences(prefs);
     }
+    await TimetableService.saveMemory(prefs, semester, memory);
     if (updateSemesterBounds) {
       await PdfAttendanceImportService.updateSemesterBounds(data, semester);
     }
     return result;
   }
 
-  Future<PdfAttendanceImportResult> _importReport(
+  Future<({PdfAttendanceImportResult result, TimetableMemory memory})>
+  _importReport(
     DatabaseExecutor db,
     Map<String, dynamic> data,
     int semester,
     SharedPreferences prefs,
-    bool learnTimetable,
+    TimetableMemory? memory,
   ) async {
     // Reports can introduce subjects after onboarding. Those subjects must use
     // the minimum selected in Attendance Preferences; a fixed 75% here made
@@ -277,44 +281,33 @@ class PdfAttendanceImportService {
       }
     }
 
-    // A manual upload seeds an empty plan. SAP also refines established days.
-    final recurring = await _timetableDao.getWeeklyTimetable(
+    // The timetable follows everything on record, on every import, so it keeps
+    // up while the college is still settling it. A report without lecture times
+    // teaches nothing; its own inferred week then seeds an empty timetable.
+    final before = await _timetableDao.getWeeklyTimetable(
       semester,
       executor: db,
     );
-    final hadPlannedTimetable = recurring.isNotEmpty;
-    final timetableEntriesImported = !hadPlannedTimetable
+    final learned = await TimetableService.relearn(
+      db,
+      semester,
+      prefs,
+      memory: memory,
+    );
+    final after = await _timetableDao.getWeeklyTimetable(
+      semester,
+      executor: db,
+    );
+    final timetableEntriesImported = after.isEmpty
         ? await _insertInferredTimetable(
             db,
             data: data,
             subjectNameToId: subjectNameToId,
           )
+        : before.isEmpty
+        ? after.values.fold(0, (sum, day) => sum + day.length)
         : 0;
-    if (learnTimetable) {
-      final learned = LocalPdfParser.confirmedWeeklySlots([
-        for (final row in records.whereType<Map>())
-          {
-            for (final k in ['date', 'subject', 'time', 'status'])
-              k: row[k]?.toString() ?? '',
-          },
-      ]);
-      final current = hadPlannedTimetable
-          ? recurring
-          : await _timetableDao.getWeeklyTimetable(semester, executor: db);
-      for (final day in learned.entries) {
-        final ids = day.value
-            .map((slot) => subjectNameToId[nameKey(slot.subject)])
-            .toList();
-        if (ids.contains(null) || listEquals(current[day.key], ids)) continue;
-        await _timetableDao.replaceLearnedDay(
-          db,
-          semester,
-          day.key,
-          ids.cast<int>(),
-        );
-      }
-    }
-    // Reconcile in both cases. This used to run only when a planned timetable
+    // Reconcile on a first upload too. This used to run only when a planned timetable
     // already existed, which meant a *first* upload produced no NC rows at all:
     // the timetable it needs to compare against is the one inferred immediately
     // above, so there was nothing to reconcile before that line and nobody
@@ -323,14 +316,17 @@ class PdfAttendanceImportService {
     // "Not Conducted" slots that make the gap legible.
     await _attendanceDao.reconcileNotConductedLecturesWith(db, semester);
 
-    return PdfAttendanceImportResult(
-      semester: semester,
-      // Subjects newly created by *this* import, not every subject the semester
-      // now holds — a re-import of the same report creates none, and reporting
-      // the full count made it read as if it had re-added them all.
-      subjectsImported: subjectsCreated,
-      recordsImported: recordsImported,
-      timetableEntriesImported: timetableEntriesImported,
+    return (
+      memory: learned.memory,
+      result: PdfAttendanceImportResult(
+        semester: semester,
+        // Subjects newly created by *this* import, not every subject the semester
+        // now holds — a re-import of the same report creates none, and reporting
+        // the full count made it read as if it had re-added them all.
+        subjectsImported: subjectsCreated,
+        recordsImported: recordsImported,
+        timetableEntriesImported: timetableEntriesImported,
+      ),
     );
   }
 
