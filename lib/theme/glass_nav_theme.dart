@@ -158,6 +158,13 @@ class GlassNavTheme {
         : material;
   }
 
+  /// Laid over the clear glass of a floating pill, under its label. The page
+  /// scrolls right behind the label, and the bare glass lets its text compete.
+  static Color actionTint(Brightness brightness) =>
+      brightness == Brightness.dark
+      ? const Color(0x99101114)
+      : const Color(0x99FFFFFF);
+
   /// The selected tab's pill while it is lifted: a clear bubble over the bar,
   /// with a bright edge that parts the light into colours.
   static LiquidGlassSettings lifted(Brightness brightness) {

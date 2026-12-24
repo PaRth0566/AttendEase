@@ -114,9 +114,13 @@ class _RenderClearGlass extends RenderProxyBox {
     }
   }
 
+  ui.ImageFilter _currentLens() {
+    _setUniforms();
+    return ui.ImageFilter.shader(shader);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    _setUniforms();
     final Rect bounds = Offset.zero & size;
     context.pushClipRRect(
       true,
@@ -136,12 +140,33 @@ class _RenderClearGlass extends RenderProxyBox {
       true,
       offset,
       bounds.inflate(2),
-      (context, offset) => context.pushLayer(
-        BackdropFilterLayer(filter: ui.ImageFilter.shader(shader)),
-        (_, _) {},
-        offset,
-      ),
+      (context, offset) =>
+          context.pushLayer(_LensLayer(_currentLens), (_, _) {}, offset),
     );
     super.paint(context, offset);
+  }
+}
+
+/// The bend, aimed afresh every frame.
+///
+/// The shader is told where on the screen the glass is. A page that slides moves
+/// its layers without painting them again, so aiming it in `paint` would leave
+/// the glass behind.
+class _LensLayer extends ContainerLayer {
+  _LensLayer(this.lens);
+
+  final ui.ImageFilter Function() lens;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    engineLayer = builder.pushBackdropFilter(
+      lens(),
+      oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
+    );
+    addChildrenToScene(builder);
+    builder.pop();
   }
 }
