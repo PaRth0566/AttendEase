@@ -94,6 +94,7 @@ class _FaqScreenState extends State<FaqScreen> {
         onChanged: (v) => setState(() => _query = v),
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
+          fillColor: theme.cardColor,
           hintText: 'Search questions…',
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _query.isEmpty

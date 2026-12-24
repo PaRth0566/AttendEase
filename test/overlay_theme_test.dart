@@ -1,6 +1,7 @@
 import 'package:attend_ease/screens/web/web_palette.dart';
 import 'package:attend_ease/screens/web/website_theme.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/theme/glass_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -64,24 +65,20 @@ void main() {
       isNot(dark.bottomSheetTheme.backgroundColor),
     );
 
-    final lightSnackShape =
-        light.snackBarTheme.shape! as RoundedRectangleBorder;
-    final darkSnackShape = dark.snackBarTheme.shape! as RoundedRectangleBorder;
-    final lightDialogShape = light.dialogTheme.shape! as RoundedRectangleBorder;
-    final darkDialogShape = dark.dialogTheme.shape! as RoundedRectangleBorder;
-
-    expect(lightSnackShape.side.style, BorderStyle.solid);
-    expect(darkSnackShape.side.style, BorderStyle.solid);
-    expect(lightDialogShape.side.style, BorderStyle.solid);
-    expect(darkDialogShape.side.style, BorderStyle.solid);
-    expect(
-      lightSnackShape.side.color,
-      isNot(light.snackBarTheme.backgroundColor),
-    );
-    expect(
-      darkSnackShape.side.color,
-      isNot(dark.snackBarTheme.backgroundColor),
-    );
+    // Each carries a lit edge of its own, cut for its theme.
+    for (final theme in [light, dark]) {
+      for (final shape in [
+        theme.snackBarTheme.shape,
+        theme.dialogTheme.shape,
+        theme.bottomSheetTheme.shape,
+        theme.popupMenuTheme.shape,
+        theme.datePickerTheme.shape,
+      ]) {
+        final glass = shape! as GlassBorder;
+        expect(glass.rim, GlassRim.floating);
+        expect(glass.brightness, theme.brightness);
+      }
+    }
   });
 
   test('snackbars use phone insets and a desktop width cap', () {

@@ -177,10 +177,10 @@ void main() {
     testWidgets('baseline: no inset (gesture nav) is unchanged',
         (tester) async {
       await openSheet(tester);
-      // The sheet sits flush with the screen edge, exactly as before the fix.
+      // The sheet floats, by the same margin on every side.
       expect(
         contentBottom(tester),
-        moreOrLessEquals(screenHeight(tester), epsilon: 1.0),
+        moreOrLessEquals(screenHeight(tester) - sheetMargin, epsilon: 1.0),
       );
     });
 
@@ -203,7 +203,10 @@ void main() {
         await openSheet(tester, navBarInset: inset);
         expect(
           contentBottom(tester),
-          moreOrLessEquals(screenHeight(tester) - inset, epsilon: 1.0),
+          moreOrLessEquals(
+            screenHeight(tester) - inset - sheetMargin,
+            epsilon: 1.0,
+          ),
           reason: 'wrong clearance at inset=$inset',
         );
         // Dismiss before the next iteration: re-pumping alone leaves the route
@@ -219,7 +222,10 @@ void main() {
       await openSheet(tester, navBarInset: inset, selfSizing: true);
       expect(
         contentBottom(tester),
-        moreOrLessEquals(screenHeight(tester) - inset, epsilon: 1.0),
+        moreOrLessEquals(
+          screenHeight(tester) - inset - sheetMargin,
+          epsilon: 1.0,
+        ),
       );
     });
 
@@ -232,7 +238,10 @@ void main() {
       await openSheet(tester, navBarInset: 48, keyboardInset: keyboard);
       expect(
         contentBottom(tester),
-        moreOrLessEquals(screenHeight(tester) - keyboard, epsilon: 1.0),
+        moreOrLessEquals(
+          screenHeight(tester) - keyboard - sheetMargin,
+          epsilon: 1.0,
+        ),
       );
     });
 

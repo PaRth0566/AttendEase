@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_dimens.dart';
 import 'app_page_transition.dart';
+import 'glass_surface.dart';
 import 'haptic_splash.dart';
 
 class AppTheme {
@@ -80,6 +81,29 @@ class AppTheme {
     );
   }
 
+  static const BorderRadius _capsule = BorderRadius.all(Radius.circular(100));
+  static const BorderRadius _sheetCorners = BorderRadius.all(
+    Radius.circular(30),
+  );
+
+  /// Light through a coloured button. A disabled one is not lit.
+  static Widget _litButton(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    if (states.contains(WidgetState.disabled)) {
+      return child ?? const SizedBox.shrink();
+    }
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: Glass.sheen,
+        borderRadius: _capsule,
+      ),
+      child: child,
+    );
+  }
+
   static final ThemeData lightTheme = HapticSplashFactory.applyTo(_light);
   static final ThemeData darkTheme = HapticSplashFactory.applyTo(_dark);
 
@@ -89,7 +113,7 @@ class AppTheme {
     brightness: Brightness.light,
     primaryColor: primaryBlue,
     pageTransitionsTheme: _pageTransitionsTheme,
-    scaffoldBackgroundColor: Colors.white,
+    scaffoldBackgroundColor: Glass.pageLight,
     colorScheme: const ColorScheme.light(
       primary: primaryBlue,
       secondary: primaryBlue,
@@ -99,14 +123,14 @@ class AppTheme {
     ),
     extensions: const [AppColors.light],
     appBarTheme: AppBarTheme(
-      backgroundColor: Colors.white,
+      backgroundColor: Glass.pageLight,
       elevation: 0,
       scrolledUnderElevation: 0,
       systemOverlayStyle: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.dark,
         statusBarBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.white,
+        systemNavigationBarColor: Glass.pageLight,
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
       iconTheme: const IconThemeData(color: Color(0xFF1E293B)),
@@ -118,8 +142,8 @@ class AppTheme {
         ),
       ),
     ),
-    cardColor: const Color(0xFFF2F4FF),
-    dividerColor: const Color(0xFFE2E8F0),
+    cardColor: Glass.cardLight,
+    dividerColor: Glass.lineLight,
     textTheme: TextTheme(
       displaySmall: _f(
         const TextStyle(
@@ -176,11 +200,13 @@ class AppTheme {
       ),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
-      color: const Color(0xFFF2F4FF),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      elevation: 3,
+      shadowColor: const Color(0x4D1B2333),
+      surfaceTintColor: Colors.transparent,
+      color: Glass.cardLight,
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.light,
       ),
       margin: EdgeInsets.zero,
     ),
@@ -190,18 +216,40 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.light,
+          rim: GlassRim.accent,
+        ),
+        backgroundBuilder: _litButton,
         textStyle: _f(
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: primaryBlue,
+        foregroundColor: Colors.white,
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.light,
+          rim: GlassRim.accent,
+        ),
+        backgroundBuilder: _litButton,
+      ),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: primaryBlue,
-        side: const BorderSide(color: primaryBlue, width: 1.5),
+        backgroundColor: Glass.raised(Brightness.light),
+        side: BorderSide.none,
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.light,
+          rim: GlassRim.floating,
+        ),
         textStyle: _f(
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
@@ -216,15 +264,16 @@ class AppTheme {
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      filled: false,
+      filled: true,
+      fillColor: Glass.sunken(Brightness.light),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderSide: const BorderSide(color: Color(0x141B2333)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderSide: const BorderSide(color: Color(0x141B2333)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
@@ -242,23 +291,31 @@ class AppTheme {
       hintStyle: _f(const TextStyle(color: Color(0xFF94A3B8))),
     ),
     chipTheme: ChipThemeData(
-      shape: const RoundedRectangleBorder(borderRadius: AppDimens.brSm),
-      side: const BorderSide(color: Color(0xFFE2E8F0)),
-      backgroundColor: const Color(0xFFF8FAFC),
+      shape: const GlassBorder(
+        borderRadius: _capsule,
+        brightness: Brightness.light,
+      ),
+      side: BorderSide.none,
+      backgroundColor: const Color(0xFFF6F7FA),
       selectedColor: const Color(0xFFDBEAFE),
       labelStyle: _f(
-        const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: Color(0xFF1E293B),
+        ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xFFF4F5F7),
+      backgroundColor: Glass.floatLight,
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brLg,
-        side: BorderSide(color: Color(0xFFC7CCD4)),
+      shape: const GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.light,
+        rim: GlassRim.floating,
       ),
       titleTextStyle: _f(
         const TextStyle(
@@ -272,35 +329,38 @@ class AppTheme {
       ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Color(0xFFF4F5F7),
+      backgroundColor: Glass.floatLight,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: AppDimens.rXl),
-        side: BorderSide(color: Color(0xFFC7CCD4)),
+      shape: GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.light,
+        rim: GlassRim.floating,
       ),
     ),
     datePickerTheme: const DatePickerThemeData(
-      backgroundColor: Color(0xFFF4F5F7),
+      backgroundColor: Glass.floatLight,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shadowColor: Colors.transparent,
-      headerBackgroundColor: Color(0xFFECEFF3),
+      headerBackgroundColor: Colors.transparent,
       headerForegroundColor: Color(0xFF1E293B),
-      dividerColor: Color(0xFFC7CCD4),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppDimens.brLg,
-        side: BorderSide(color: Color(0xFFC7CCD4)),
+      dividerColor: Glass.lineLight,
+      shape: GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.light,
+        rim: GlassRim.floating,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: Color(0xFFC7CCD4)),
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.light,
+        rim: GlassRim.floating,
       ),
-      backgroundColor: const Color(0xFFF1F3F5),
+      backgroundColor: const Color(0xFFFDFDFE),
       actionTextColor: primaryBlue,
       contentTextStyle: _f(
         const TextStyle(color: Color(0xFF1E293B), fontSize: 14),
@@ -308,12 +368,13 @@ class AppTheme {
       insetPadding: snackBarInsetPadding,
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: const Color(0xFFF4F5F7),
+      color: Glass.floatLight,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: Color(0xFFC7CCD4)),
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.light,
+        rim: GlassRim.floating,
       ),
       textStyle: _f(const TextStyle(color: Color(0xFF1E293B), fontSize: 14)),
     ),
@@ -354,12 +415,37 @@ class AppTheme {
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: primaryBlue,
-      linearTrackColor: Color(0xFFE2E8F0),
+      linearTrackColor: Color(0x141B2333),
       linearMinHeight: 6,
+      borderRadius: _capsule,
     ),
     dividerTheme: const DividerThemeData(
-      color: Color(0xFFE2E8F0),
+      color: Glass.lineLight,
       thickness: 1,
+    ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) =>
+          const GlassCircle(child: Icon(Icons.arrow_back_rounded, size: 22)),
+      closeButtonIconBuilder: (_) =>
+          const GlassCircle(child: Icon(Icons.close_rounded, size: 22)),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? primaryBlue
+            : const Color(0xFFD3D7DF),
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+    ),
+    sliderTheme: const SliderThemeData(
+      trackHeight: 6,
+      activeTrackColor: primaryBlue,
+      inactiveTrackColor: Color(0x1F1B2333),
+      thumbShape: GlassSliderThumb(),
+      overlayShape: RoundSliderOverlayShape(overlayRadius: 24),
+      overlayColor: Colors.transparent,
     ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -372,24 +458,26 @@ class AppTheme {
     brightness: Brightness.dark,
     primaryColor: primaryBlue,
     pageTransitionsTheme: _pageTransitionsTheme,
-    scaffoldBackgroundColor: Colors.black,
+    scaffoldBackgroundColor: Glass.pageDark,
     colorScheme: const ColorScheme.dark(
-      primary: primaryBlue,
-      secondary: primaryBlue,
+      primary: Glass.accentDark,
+      onPrimary: Colors.white,
+      secondary: Glass.accentDark,
+      onSecondary: Colors.white,
       surface: Color(0xFF121212),
       onSurface: Colors.white,
       outline: Color(0xFF2A2A2A),
     ),
     extensions: const [AppColors.dark],
     appBarTheme: AppBarTheme(
-      backgroundColor: Colors.black,
+      backgroundColor: Glass.pageDark,
       elevation: 0,
       scrolledUnderElevation: 0,
       systemOverlayStyle: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
         statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.black,
+        systemNavigationBarColor: Glass.pageDark,
         systemNavigationBarIconBrightness: Brightness.light,
       ),
       iconTheme: const IconThemeData(color: Colors.white),
@@ -401,8 +489,8 @@ class AppTheme {
         ),
       ),
     ),
-    cardColor: const Color(0xFF121212),
-    dividerColor: const Color(0xFF2A2A2A),
+    cardColor: Glass.cardDark,
+    dividerColor: Glass.lineDark,
     textTheme: TextTheme(
       displaySmall: _f(
         const TextStyle(
@@ -460,10 +548,12 @@ class AppTheme {
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: const Color(0xFF121212),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: const BorderSide(color: Color(0xFF2A2A2A)),
+      shadowColor: const Color(0x00000000),
+      surfaceTintColor: Colors.transparent,
+      color: Glass.cardDark,
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.dark,
       ),
       margin: EdgeInsets.zero,
     ),
@@ -473,18 +563,40 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.dark,
+          rim: GlassRim.accent,
+        ),
+        backgroundBuilder: _litButton,
         textStyle: _f(
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: primaryBlue,
+        foregroundColor: Colors.white,
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.dark,
+          rim: GlassRim.accent,
+        ),
+        backgroundBuilder: _litButton,
+      ),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: primaryBlue,
-        side: const BorderSide(color: primaryBlue, width: 1.5),
+        foregroundColor: Glass.accentDark,
+        backgroundColor: Glass.raised(Brightness.dark),
+        side: BorderSide.none,
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-        shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),
+        shape: const GlassBorder(
+          borderRadius: _capsule,
+          brightness: Brightness.dark,
+          rim: GlassRim.floating,
+        ),
         textStyle: _f(
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
@@ -492,22 +604,23 @@ class AppTheme {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: primaryBlue,
+        foregroundColor: Glass.accentDark,
         textStyle: _f(
           const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      filled: false,
+      filled: true,
+      fillColor: Glass.sunken(Brightness.dark),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
-        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+        borderSide: const BorderSide(color: Color(0x1FFFFFFF)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
-        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+        borderSide: const BorderSide(color: Color(0x1FFFFFFF)),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: AppDimens.brMd,
@@ -525,9 +638,12 @@ class AppTheme {
       hintStyle: _f(const TextStyle(color: Colors.white38)),
     ),
     chipTheme: ChipThemeData(
-      shape: const RoundedRectangleBorder(borderRadius: AppDimens.brSm),
-      side: const BorderSide(color: Color(0xFF2A2A2A)),
-      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const GlassBorder(
+        borderRadius: _capsule,
+        brightness: Brightness.dark,
+      ),
+      side: BorderSide.none,
+      backgroundColor: const Color(0xFF202125),
       selectedColor: const Color(0xFF1D3461),
       labelStyle: _f(
         const TextStyle(
@@ -539,13 +655,14 @@ class AppTheme {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xFF181A1D),
+      backgroundColor: Glass.floatDark,
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brLg,
-        side: BorderSide(color: Color(0xFF3D4148)),
+      shape: const GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.dark,
+        rim: GlassRim.floating,
       ),
       titleTextStyle: _f(
         const TextStyle(
@@ -559,46 +676,50 @@ class AppTheme {
       ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Color(0xFF181A1D),
+      backgroundColor: Glass.floatDark,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: AppDimens.rXl),
-        side: BorderSide(color: Color(0xFF3D4148)),
+      shape: GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.dark,
+        rim: GlassRim.floating,
       ),
     ),
     datePickerTheme: const DatePickerThemeData(
-      backgroundColor: Color(0xFF181A1D),
+      backgroundColor: Glass.floatDark,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shadowColor: Colors.transparent,
-      headerBackgroundColor: Color(0xFF202226),
+      headerBackgroundColor: Colors.transparent,
       headerForegroundColor: Colors.white,
-      dividerColor: Color(0xFF3D4148),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppDimens.brLg,
-        side: BorderSide(color: Color(0xFF3D4148)),
+      dividerColor: Glass.lineDark,
+      shape: GlassBorder(
+        borderRadius: _sheetCorners,
+        brightness: Brightness.dark,
+        rim: GlassRim.floating,
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: Color(0xFF484D55)),
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.dark,
+        rim: GlassRim.floating,
       ),
-      backgroundColor: const Color(0xFF202226),
+      backgroundColor: const Color(0xFF2A2B30),
       actionTextColor: const Color(0xFF8CE0B2),
       contentTextStyle: _f(const TextStyle(color: Colors.white, fontSize: 14)),
       insetPadding: snackBarInsetPadding,
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: const Color(0xFF181A1D),
+      color: Glass.floatDark,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: Color(0xFF3D4148)),
+      shape: const GlassBorder(
+        borderRadius: AppDimens.brLg,
+        brightness: Brightness.dark,
+        rim: GlassRim.floating,
       ),
       textStyle: _f(const TextStyle(color: Colors.white, fontSize: 14)),
     ),
@@ -639,12 +760,37 @@ class AppTheme {
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: primaryBlue,
-      linearTrackColor: Color(0xFF2A2A2A),
+      linearTrackColor: Color(0x1FFFFFFF),
       linearMinHeight: 6,
+      borderRadius: _capsule,
     ),
     dividerTheme: const DividerThemeData(
-      color: Color(0xFF2A2A2A),
+      color: Glass.lineDark,
       thickness: 1,
+    ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) =>
+          const GlassCircle(child: Icon(Icons.arrow_back_rounded, size: 22)),
+      closeButtonIconBuilder: (_) =>
+          const GlassCircle(child: Icon(Icons.close_rounded, size: 22)),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Glass.accentDark
+            : const Color(0xFF3A3B40),
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+    ),
+    sliderTheme: const SliderThemeData(
+      trackHeight: 6,
+      activeTrackColor: primaryBlue,
+      inactiveTrackColor: Color(0x29FFFFFF),
+      thumbShape: GlassSliderThumb(),
+      overlayShape: RoundSliderOverlayShape(overlayRadius: 24),
+      overlayColor: Colors.transparent,
     ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),

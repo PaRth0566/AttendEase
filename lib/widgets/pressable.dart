@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import '../theme/app_motion.dart';
+import 'package:flutter/physics.dart';
 
-/// A tappable surface with a subtle press-scale + ink ripple.
+/// A tappable surface that gives under the finger and springs back.
 ///
-/// Promoted from the dashboard's private `_PressableCard` so every tappable
-/// card/tile across the app shares the same premium press feel. Honors
-/// reduced-motion (scale is skipped when animations are disabled).
+/// Every tappable card and tile goes through this, so the whole app shares one
+/// feel. Honors reduced motion, which turns the movement off.
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -28,23 +27,54 @@ class Pressable extends StatefulWidget {
   State<Pressable> createState() => _PressableState();
 }
 
-class _PressableState extends State<Pressable> {
-  bool _pressed = false;
+class _PressableState extends State<Pressable>
+    with SingleTickerProviderStateMixin {
+  /// 0 at rest, 1 pressed. It swings a little past rest on the way back.
+  late final AnimationController _press = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
+
+  static final SpringDescription _down = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 160),
+  );
+  static final SpringDescription _up = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 420),
+    bounce: 0.5,
+  );
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
 
   void _setPressed(bool value) {
     if (widget.onTap == null && widget.onLongPress == null) return;
-    if (_pressed != value) setState(() => _pressed = value);
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    final double target = value ? 1 : 0;
+    if (_press.value == target && !_press.isAnimating) return;
+    _press.animateWith(
+      SpringSimulation(
+        value ? _down : _up,
+        _press.value,
+        target,
+        _press.velocity,
+        snapToEnd: true,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bool interactive = widget.onTap != null || widget.onLongPress != null;
-    final double scale = _pressed ? widget.pressedScale : 1.0;
 
-    return AnimatedScale(
-      scale: MediaQuery.of(context).disableAnimations ? 1.0 : scale,
-      duration: AppMotion.fast,
-      curve: Curves.easeOut,
+    return AnimatedBuilder(
+      animation: _press,
+      builder: (context, child) => Transform.scale(
+        scale: 1 - (1 - widget.pressedScale) * _press.value,
+        child: child,
+      ),
       child: Material(
         color: Colors.transparent,
         borderRadius: widget.borderRadius,

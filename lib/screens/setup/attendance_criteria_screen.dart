@@ -8,6 +8,7 @@ import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/setup_page.dart';
+import '../../theme/glass_surface.dart';
 
 class AttendanceCriteriaScreen extends StatefulWidget {
   final bool isEditMode;
@@ -212,7 +213,7 @@ class _TargetRow extends StatelessWidget {
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
-                  fillColor: theme.scaffoldBackgroundColor,
+                  fillColor: Glass.sunken(theme.brightness),
                   suffixText: '%',
                   suffixStyle: theme.textTheme.bodyLarge,
                 ),

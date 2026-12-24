@@ -20,6 +20,7 @@ import '../../utils/forecast_plan.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_absence_controls.dart';
 import '../../widgets/attendance_line_chart.dart';
+import '../../theme/glass_surface.dart';
 
 const attendanceForecastLabel = 'Attendance Forecast';
 
@@ -160,10 +161,10 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
     final hero = _heroKey.currentContext;
     if (hero == null) return;
     unawaited(
-      Scrollable.ensureVisible(
+      GlassTopBar.reveal(
         hero,
+        top: GlassTopBar.inset(context) + 8,
         duration: AppMotion.duration(context, AppMotion.emphasized),
-        curve: Curves.easeInOut,
       ),
     );
   }
@@ -189,17 +190,27 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
         leading: BackButton(onPressed: () => context.pop()),
         title: const Text(attendanceForecastLabel),
       ),
       body: SafeArea(
         top: false,
+        bottom: false,
         child: RefreshIndicator(
+          edgeOffset: GlassTopBar.inset(context),
           onRefresh: _load,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              GlassTopBar.inset(context) + 8,
+              16,
+              24 + MediaQuery.viewPaddingOf(context).bottom,
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
@@ -1318,13 +1329,10 @@ class _ForecastModeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final lightSelection = selected && theme.brightness == Brightness.light;
-    final shape = RoundedRectangleBorder(
-      borderRadius: AppDimens.brSm,
-      side: BorderSide(
-        color: lightSelection
-            ? theme.colorScheme.primary.withValues(alpha: 0.26)
-            : theme.dividerColor,
-      ),
+    final shape = GlassBorder(
+      borderRadius: AppDimens.brMd,
+      brightness: theme.brightness,
+      tint: selected ? theme.colorScheme.primary : null,
     );
     return Semantics(
       button: true,

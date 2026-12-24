@@ -131,8 +131,10 @@ void main() {
     await pumpDetail(tester);
 
     await tester.scrollUntilVisible(find.text('Attendance History'), 80);
-    await tester.pumpAndSettle();
     final header = find.text('Attendance History', skipOffstage: false);
+    // Clear of the glass title bar the page scrolls under.
+    await Scrollable.ensureVisible(tester.element(header), alignment: 0.5);
+    await tester.pumpAndSettle();
     final headerBefore = tester.getTopLeft(header).dy;
     final offsetBefore = offset(tester);
 

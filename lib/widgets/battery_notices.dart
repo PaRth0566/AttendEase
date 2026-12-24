@@ -5,6 +5,7 @@ import '../services/battery_settings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
+import '../theme/glass_surface.dart';
 
 /// The one-time pop-up, on the first open of the app, asking the student to
 /// set AttendEase's battery use to "Unrestricted" — without it Android delays
@@ -134,11 +135,7 @@ class _BatteryUnrestrictedNoticeState extends State<BatteryUnrestrictedNotice>
         AppDimens.space12,
         AppDimens.space4,
       ),
-      decoration: BoxDecoration(
-        color: warning.withValues(alpha: 0.10),
-        borderRadius: AppDimens.brMd,
-        border: Border.all(color: warning.withValues(alpha: 0.40)),
-      ),
+      decoration: Glass.tinted(warning, radius: AppDimens.radiusMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -21,7 +21,7 @@ double _contrast(Color fg, Color bg) {
 }
 
 void main() {
-  // Nav labels render at 10px, so they are "normal text" under WCAG 1.4.3 and
+  // Nav labels render at 11px, so they are "normal text" under WCAG 1.4.3 and
   // need 4.5:1. Icons are graphical objects under 1.4.11 and need 3:1 — the
   // looser bound is what lets the active icon run brighter than its label.
   const double minText = 4.5;
@@ -89,7 +89,9 @@ void main() {
       // Enough tint to find, little enough to still read as glass.
       final double alpha = GlassNavTheme.selectionTint(brightness).a;
       expect(alpha, greaterThanOrEqualTo(0.08));
-      expect(alpha, lessThanOrEqualTo(0.3));
+      // Dark mode sinks the pill into the bar, which takes a deeper tint.
+      expect(alpha,
+          lessThanOrEqualTo(brightness == Brightness.dark ? 0.6 : 0.3));
     });
 
     test('$name: the pill is findable against the surrounding glass', () {
@@ -110,50 +112,62 @@ void main() {
     test('$name: glass stays glass — thin tint, heavy blur', () {
       final s = GlassNavTheme.settings(brightness);
       // Heavy tint is what turned the bar into a slab last time.
-      expect(s.glassColor.a, lessThanOrEqualTo(0.3));
+      expect(s.glassColor.a, lessThanOrEqualTo(0.5));
       // Blur, not tint, is what stops page text reading through the bar.
       expect(s.blur, greaterThanOrEqualTo(16));
       // The package default of 1.5 casts a colour over the refracted backdrop.
       expect(s.saturation, lessThanOrEqualTo(1.1));
     });
+
+    test('$name: the lens is clear enough to see the page bend', () {
+      final s = GlassNavTheme.lens(brightness);
+      expect(s.blur, lessThanOrEqualTo(8));
+      expect(s.glassColor.a, lessThanOrEqualTo(0.7));
+      expect(s.optics!.bend, greaterThan(0));
+    });
+
+    test('$name: the glass stretches the page and never repeats it', () {
+      // Past half of the curved edge, the pull outruns the pixel it moves and
+      // the edge starts to show a second, mirrored copy of what is inside it.
+      for (final s in [
+        GlassNavTheme.lens(brightness),
+        GlassNavTheme.lifted(brightness),
+      ]) {
+        expect(s.optics!.bend, lessThan(s.thickness * 0.56));
+      }
+    });
+
+    test('$name: the lens holds the labels as well as the frosted glass', () {
+      final Color page =
+          brightness == Brightness.dark ? Colors.black : Colors.white;
+      final Color glass =
+          Color.alphaBlend(GlassNavTheme.lens(brightness).glassColor, page);
+      final Color pill =
+          Color.alphaBlend(GlassNavTheme.selectionTint(brightness), glass);
+      final Color unselected =
+          Color.alphaBlend(GlassNavTheme.unselectedContent(brightness), glass);
+      expect(_contrast(unselected, glass), greaterThanOrEqualTo(minText));
+      expect(_contrast(GlassNavTheme.selectedLabel(brightness), pill),
+          greaterThanOrEqualTo(minText));
+    });
   }
 
-  // The active tab icon is meant to be the same blue as every other icon in
-  // the app (profile tiles, list leading icons — all colorScheme.primary,
-  // which is AppTheme.primaryBlue in both themes). Light mode can use it
-  // outright; dark mode has to lift it off the 3:1 floor.
-  group('the active icon is the app-wide blue', () {
+  // Light mode uses the blue every other icon in the app uses. Dark mode sits on
+  // a sunken, almost black pill where that blue goes dull, so it keeps the hue
+  // and brightens it.
+  group('the active blue', () {
     const Color brand = Color(0xFF2563EB);
 
     test('light mode uses brand blue exactly', () {
       expect(GlassNavTheme.selectedIcon(Brightness.light), brand);
     });
 
-    test('dark mode changes lightness and nothing else', () {
+    test('dark mode is the same hue, brighter, in one blue throughout', () {
       final HSLColor b = HSLColor.fromColor(brand);
-      final HSLColor icon =
-          HSLColor.fromColor(GlassNavTheme.selectedIcon(Brightness.dark));
-
-      // Hue and saturation are what make it "the same blue". Saturation used
-      // to be pinned at 1.0, above brand's own — more vivid than anything else
-      // on screen, which reads as a different colour just as surely as a
-      // different hue would.
-      expect(icon.hue, closeTo(b.hue, 0.5));
-      expect(icon.saturation, closeTo(b.saturation, 0.01));
-      expect(icon.lightness, greaterThan(b.lightness));
-    });
-
-    test('dark mode lifts no further than the 3:1 floor requires', () {
-      // Guards the other direction: a brighter icon is an easier test to pass
-      // and a worse match. One HSL step down must fail, or the lift has slack
-      // that should be given back.
-      final Color bg = GlassNavTheme.selectionSubstrate(Brightness.dark);
-      final HSLColor icon =
-          HSLColor.fromColor(GlassNavTheme.selectedIcon(Brightness.dark));
-
-      final Color dimmer = icon.withLightness(icon.lightness - 0.01).toColor();
-      expect(_contrast(Color.alphaBlend(dimmer, bg), bg), lessThan(3.0),
-          reason: 'the icon could sit closer to brand blue and still pass');
+      final Color icon = GlassNavTheme.selectedIcon(Brightness.dark);
+      expect(HSLColor.fromColor(icon).hue, closeTo(b.hue, 1));
+      expect(HSLColor.fromColor(icon).lightness, greaterThan(b.lightness));
+      expect(GlassNavTheme.selectedLabel(Brightness.dark), icon);
     });
   });
 

@@ -12,6 +12,7 @@ import '../../widgets/battery_notices.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/app_overlays.dart';
+import '../../theme/glass_surface.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
 ///
@@ -351,10 +352,16 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     final enrolled = _status['enrolled'] == true;
     final paused = _status['paused'] == true;
     final lastError = _status['lastError'] as String?;
+    final topInset = GlassTopBar.inset(context);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Auto-Refresh')),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        title: const Text('Auto-Refresh'),
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : LayoutBuilder(
@@ -364,7 +371,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                     AppBreakpoints.isMobile(context)
                         ? AppDimens.space16
                         : AppDimens.space32,
-                    AppDimens.headerContentGap,
+                    topInset + AppDimens.headerContentGap,
                     AppBreakpoints.isMobile(context)
                         ? AppDimens.space16
                         : AppDimens.space32,
@@ -438,9 +445,9 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   Widget _card({required ThemeData theme, required Widget child}) {
     return Material(
       color: theme.cardColor,
-      shape: RoundedRectangleBorder(
+      shape: GlassBorder(
         borderRadius: AppDimens.brLg,
-        side: BorderSide(color: theme.dividerColor),
+        brightness: theme.brightness,
       ),
       child: child,
     );
@@ -694,11 +701,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   ) {
     return Container(
       padding: const EdgeInsets.all(AppDimens.space12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: AppDimens.brLg,
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
+      decoration: Glass.tinted(color),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

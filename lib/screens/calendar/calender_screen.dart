@@ -29,6 +29,7 @@ import '../../widgets/sync_conflict_dialog.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tooltip.dart';
 import '../web/web_account_navigation.dart';
+import '../../theme/glass_surface.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -109,7 +110,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     10,
     0,
   );
-  static const double _calendarRadius = 18;
+  static const double _calendarRadius = AppDimens.radiusXl;
 
   // All subjects for the semester (used in the add-record sheet)
   List<Subject> _allSubjects = [];
@@ -1071,13 +1072,6 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
               top: 24,
               bottom: 24,
             ),
-            decoration: BoxDecoration(
-              color: theme.bottomSheetTheme.backgroundColor ?? theme.cardColor,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(24),
-              ),
-              border: Border.all(color: theme.dividerColor),
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1231,12 +1225,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                             await _loadForDate(_selectedDay);
                           },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
                       disabledBackgroundColor: theme.dividerColor,
                     ),
                     child: const Text(
@@ -1274,14 +1263,19 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: selected ? color.withAlpha(38) : theme.scaffoldBackgroundColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? color : theme.dividerColor,
-            width: selected ? 2 : 1,
-          ),
-        ),
+        decoration: selected
+            ? Glass.tinted(
+                color,
+                fill: color.withAlpha(38),
+                radius: AppDimens.radiusMd,
+              )
+            : ShapeDecoration(
+                color: Glass.raised(theme.brightness),
+                shape: GlassBorder(
+                  borderRadius: AppDimens.brMd,
+                  brightness: theme.brightness,
+                ),
+              ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1463,9 +1457,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text('Calendar'),
         elevation: 0,
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
         actions: const [if (kIsWeb) WebsiteButton()],
       ),
       // The pill appears and disappears as the selection moves between valid
@@ -1517,6 +1514,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
           child: RefreshIndicator(
+            edgeOffset: GlassTopBar.inset(context),
             onRefresh: _syncAndReload,
             // The whole page is one always-scrollable view so a pull-down
             // anywhere on the calendar screen engages the RefreshIndicator —
@@ -1525,6 +1523,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             // this page scroll instead of fighting it.
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(top: GlassTopBar.inset(context)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1544,12 +1543,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                     child: Container(
                       margin: _calendarMargin,
                       padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.white.withAlpha(15)
-                            : Colors.grey.withAlpha(20),
-                        borderRadius: BorderRadius.circular(_calendarRadius),
-                      ),
+                      decoration: Glass.card(context, radius: _calendarRadius),
                       child: Column(
                         children: [
                           !_isCalendarReady
@@ -2041,14 +2035,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                 ),
                                 child: Card(
                                   key: ValueKey(recordId ?? 'rec_$i'),
-                                  color: theme.cardColor,
-                                  elevation: 0,
                                   margin: const EdgeInsets.only(bottom: 10),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                    side: BorderSide(
-                                      color: statusColor.withAlpha(80),
-                                    ),
+                                  shape: GlassBorder(
+                                    borderRadius: AppDimens.brLg,
+                                    brightness: theme.brightness,
+                                    tint: statusColor.withValues(alpha: 0.7),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(

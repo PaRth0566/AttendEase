@@ -15,6 +15,7 @@ import '../../theme/app_dimens.dart';
 import '../../utils/calculation_utils.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_line_chart.dart';
+import '../../theme/glass_surface.dart';
 
 class SubjectDetailScreen extends StatefulWidget {
   final Subject subject;
@@ -83,6 +84,8 @@ typedef SubjectReportArgs = ({
 
 class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     with SingleTickerProviderStateMixin {
+  static const double _toolbarHeight = 72;
+
   final AttendanceDao _attendanceDao = AttendanceDao();
 
   bool _isLoading = true;
@@ -203,10 +206,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
 
     final timeline = _showTimeline
         ? runningAttendance(
-            records.map((record) => (
-              DateTime.tryParse((record['date'] as String).split('_').first),
-              record['status'] as String,
-            )),
+            records.map(
+              (record) => (
+                DateTime.tryParse((record['date'] as String).split('_').first),
+                record['status'] as String,
+              ),
+            ),
           )
         : const <ProjPoint>[];
     final timelineBounds = timeline.length < 2
@@ -333,16 +338,18 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
         : (isSafe ? c.success : c.danger);
     final Color barColor = isJunior
         ? (_juniorOverallSafe
-            ? const Color(0xFF49AD4F)
-            : const Color(0xFFF14134))
+              ? const Color(0xFF49AD4F)
+              : const Color(0xFFF14134))
         : (isSafe ? c.success : c.danger);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         // Room for a two-line subject name (see the title below) — the default
         // 56 clips the second line at a larger system font.
-        toolbarHeight: 72,
+        toolbarHeight: _toolbarHeight,
+        flexibleSpace: const GlassTopBar(),
         // Deliberately not a Hero. The container transform already carries this
         // title up from the tapped card: it lays the page out full-size and
         // clips it to a rect that grows from the tile, so the AppBar rides
@@ -371,6 +378,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       // needs bottom inset protection on gesture-nav devices.
       body: SafeArea(
         top: false,
+        bottom: false,
         child: _isLoading
             ? Center(
                 child: CircularProgressIndicator(
@@ -387,6 +395,13 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                     // the history could scroll. As slivers they scroll with the
                     // list while the list itself stays lazily built.
                     slivers: [
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height:
+                              MediaQuery.paddingOf(context).top +
+                              _toolbarHeight,
+                        ),
+                      ),
                       // OVERALL STATS CARD
                       SliverToBoxAdapter(
                         child: FadeTransition(
@@ -400,11 +415,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             ),
                             child: Container(
                               padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: theme.cardColor,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: theme.dividerColor),
-                              ),
+                              decoration: Glass.card(context),
                               child: Column(
                                 children: [
                                   Text(
@@ -551,16 +562,9 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                               child: Container(
                                 padding: const EdgeInsets.all(16),
                                 margin: const EdgeInsets.only(bottom: 12),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.green.withAlpha(20)
-                                      : Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.green.withAlpha(60)
-                                        : Colors.green.shade200,
-                                  ),
+                                decoration: Glass.tinted(
+                                  c.success.withValues(alpha: 0.7),
+                                  fill: c.success.withValues(alpha: 0.12),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,7 +702,9 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                             child: Card(
                               child: Padding(
-                                padding: const EdgeInsets.all(AppDimens.space16),
+                                padding: const EdgeInsets.all(
+                                  AppDimens.space16,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -929,14 +935,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                   _deleteRecord(timetableId, dateStr);
                                 },
                                 child: Card(
-                                  color: theme.cardColor,
-                                  elevation: 0,
                                   margin: const EdgeInsets.only(bottom: 12),
                                   clipBehavior: Clip.antiAlias,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(color: theme.dividerColor),
-                                  ),
                                   // ✅ NEW: Wrapped ListTile in InkWell for Tap-to-Edit
                                   child: InkWell(
                                     onTap: isNotConducted
@@ -1079,6 +1079,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             },
                           ),
                         ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: MediaQuery.paddingOf(context).bottom,
+                        ),
+                      ),
                     ],
                   ),
                 ),

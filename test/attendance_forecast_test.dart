@@ -27,6 +27,13 @@ import 'package:showcaseview/showcaseview.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:table_calendar/table_calendar.dart';
 
+/// `tester.ensureVisible` stops at the top of the viewport, which is behind the
+/// glass title bar. Half way down is clear of it.
+Future<void> bringIntoView(WidgetTester tester, Finder finder) async {
+  await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+  await tester.pump();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const semester = 3;
@@ -283,7 +290,7 @@ void main() {
     );
 
     final weekly = find.text('Every week');
-    await tester.ensureVisible(weekly);
+    await bringIntoView(tester, weekly);
     await tester.tap(weekly);
     await tester.pumpAndSettle();
     final choose = find.text('Choose times');
@@ -292,14 +299,14 @@ void main() {
     expect(find.text('No times selected'), findsOneWidget);
     expect(tester.widget<AttendanceLineChart>(chart).projected, hasLength(2));
     expect(find.text('6:00 PM'), findsNothing);
-    await tester.ensureVisible(choose);
+    await bringIntoView(tester, choose);
     await tester.tap(choose);
     await tester.pumpAndSettle();
     expect(find.text('Morning'), findsOneWidget);
     expect(find.text('Afternoon'), findsOneWidget);
     expect(find.text('Evening'), findsOneWidget);
     final evening = find.text('6:00 PM');
-    await tester.ensureVisible(evening);
+    await bringIntoView(tester, evening);
     await tester.tap(evening);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply (1)'));
@@ -311,7 +318,7 @@ void main() {
     );
 
     // The verdict that appeared may have moved it.
-    await tester.ensureVisible(choose);
+    await bringIntoView(tester, choose);
     await tester.pumpAndSettle();
     await tester.tap(choose);
     await tester.pumpAndSettle();
@@ -347,7 +354,7 @@ void main() {
     for (final option in ['Some days', 'A trip', 'Every week', 'A number']) {
       expect(find.text(option), findsOneWidget);
     }
-    await tester.ensureVisible(mode);
+    await bringIntoView(tester, mode);
     await tester.pumpAndSettle();
     await tester.tap(mode);
     await tester.pump();
@@ -361,7 +368,7 @@ void main() {
     expect(reveal.value, 1);
     expect(find.textContaining('Both dates are included.'), findsOneWidget);
     final picker = find.text('Pick a date range');
-    await tester.ensureVisible(picker);
+    await bringIntoView(tester, picker);
     await tester.pumpAndSettle();
     await tester.tap(picker);
     await tester.pumpAndSettle();
@@ -420,14 +427,14 @@ void main() {
       lessThan(tester.getTopLeft(question).dy),
     );
     final details = find.text('See every subject');
-    await tester.ensureVisible(details);
+    await bringIntoView(tester, details);
     await tester.tap(details);
     await tester.pumpAndSettle();
     expect(find.text('End of term with this plan'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     final scope = find.byType(DropdownButton<int>);
-    await tester.ensureVisible(scope);
+    await bringIntoView(tester, scope);
     await tester.pumpAndSettle();
     await tester.tap(scope);
     await tester.pumpAndSettle();
@@ -490,7 +497,7 @@ void main() {
     );
     expect(chart, findsNothing);
 
-    await tester.ensureVisible(forecast);
+    await bringIntoView(tester, forecast);
     await tester.runAsync(() async {
       await tester.tap(forecast);
       await tester.pump();
@@ -556,13 +563,13 @@ void main() {
     expect(tester.widget<AttendanceHistoryChart>(chart).history.last.pct, 50);
 
     final count = find.text('A number');
-    await tester.ensureVisible(count);
+    await bringIntoView(tester, count);
     await tester.tap(count);
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
 
     final termEnd = find.text('Term ends 5 Oct 2026');
-    await tester.ensureVisible(termEnd);
+    await bringIntoView(tester, termEnd);
     await tester.pumpAndSettle();
     final reset = find.byTooltip('Use an estimated date');
     expect(reset, findsOneWidget);
@@ -583,7 +590,7 @@ void main() {
     );
 
     final pickEnd = find.text('Set date');
-    await tester.ensureVisible(pickEnd);
+    await bringIntoView(tester, pickEnd);
     await tester.tap(pickEnd);
     await tester.pumpAndSettle();
     expect(find.byType(DatePickerDialog), findsOneWidget);
@@ -610,7 +617,7 @@ void main() {
     expect(page, findsNothing);
     expect(forecast, findsOneWidget);
 
-    await tester.ensureVisible(forecast);
+    await bringIntoView(tester, forecast);
     await tester.runAsync(() async {
       await tester.tap(forecast);
       await tester.pump();
@@ -763,7 +770,7 @@ void main() {
       ),
       finder,
     );
-    await tester.ensureVisible(finder);
+    await bringIntoView(tester, finder);
     await tester.pumpAndSettle();
 
     expect(

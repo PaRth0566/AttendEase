@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -21,10 +24,8 @@ class GlassNavTheme {
   GlassNavTheme._();
 
   // ── Proportions ───────────────────────────────────────────
-  /// Pill height. Shorter than the package's 64 default: three tabs do not
-  /// need that much vertical room, and the extra height is what made the bar
-  /// read as a slab.
-  static const double barHeight = 58;
+  /// Bar height, matching the iOS 26 tab bar.
+  static const double barHeight = 62;
   static const double barRadius = barHeight / 2;
 
   /// Inset from the screen edges. Wider than the default 20 so the bar reads
@@ -38,7 +39,7 @@ class GlassNavTheme {
   /// land 2.06px apart with a 1.75px diameter and read as a smudge rather than
   /// as days.
   static const double iconSize = 26;
-  static const double labelSize = 10;
+  static const double labelSize = 11;
 
   // ── Floating action pill ──────────────────────────────────
   /// Height of a floating action button that wants to read as part of the bar
@@ -62,10 +63,9 @@ class GlassNavTheme {
   /// to roughly 60px of dead air. Callers subtract that margin back out.
   static const double actionGap = verticalInset;
 
-  /// The nav labels are 10px, which is legible as a caption under an icon but
-  /// too quiet for a primary action. 12 keeps the same weight and tracking so
-  /// the pill still reads as the same typographic family.
-  static const double actionLabelSize = 12;
+  /// The nav labels are legible as a caption under an icon but too quiet for a
+  /// primary action.
+  static const double actionLabelSize = 14;
 
   /// Bottom margin a floating `SnackBar` needs on a screen that also floats an
   /// action pill (the calendar's "Add record").
@@ -87,7 +87,107 @@ class GlassNavTheme {
   static const double snackBarPillClearance =
       actionHeight + AppDimens.space12;
 
-  /// The glass material — thin and genuinely translucent.
+  /// The glass this device draws. Only `premium` bends the page at the edge of
+  /// the glass; the rest frost it. See `DeviceGlassScope`.
+  static GlassQuality qualityOf(BuildContext context) {
+    final GlassQuality quality =
+        GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality ??
+        GlassQuality.premium;
+    final bool canBend = !kIsWeb && ui.ImageFilter.isShaderFilterSupported;
+    return quality == GlassQuality.premium && !canBend
+        ? GlassQuality.standard
+        : quality;
+  }
+
+  /// The material for the glass this device draws.
+  static LiquidGlassSettings materialOf(BuildContext context) {
+    final Brightness brightness = Theme.of(context).brightness;
+    return qualityOf(context) == GlassQuality.premium
+        ? lens(brightness)
+        : settings(brightness);
+  }
+
+  /// Clear glass, in the manner of the iOS 26 tab bar.
+  ///
+  /// The page has to stay recognisable through it, or there is nothing to see
+  /// bending at the edge — so the blur only softens text enough to keep it from
+  /// competing with the labels, and the tint only holds their contrast.
+  static LiquidGlassSettings lens(Brightness brightness) {
+    final bool isDark = brightness == Brightness.dark;
+    return LiquidGlassSettings(
+      thickness: 20,
+      blur: 6,
+      saturation: 1.25,
+      glassColor: isDark
+          // A body of its own on a black page, and deep enough that the pale
+          // labels hold over a bright card. Neutral, because the shader keeps
+          // the page's own brightness under a tint that has colour.
+          ? const Color(0xFF4B4C4F).withValues(alpha: 0.7)
+          : Colors.white.withValues(alpha: 0.36),
+      whitenStrength: isDark ? 0.02 : 0.28,
+      whitenGated: false,
+      shadow: const [],
+      optics: LensOptics(
+        bend: 11,
+        dispersion: 0.3,
+        rim: isDark ? 0.5 : 0.95,
+        rimWidth: 1,
+        iridescence: 0.12,
+        shade: isDark ? 0.12 : 0.05,
+        bounce: isDark ? 0.10 : 0.2,
+      ),
+    );
+  }
+
+  /// Glass has no body of its own on a white page. This is what lifts it off.
+  /// It is drawn by `CapsuleShadowPainter`, so the materials carry no shadow of
+  /// their own. Dark mode draws none.
+  static const Color shadow = Color(0x29000000);
+
+  /// The material for a pill floating over the page. The simplest glass blurs
+  /// the bar but not its smaller pieces, so there the tint has to hide the text
+  /// underneath.
+  static LiquidGlassSettings actionMaterialOf(BuildContext context) {
+    final LiquidGlassSettings material = materialOf(context);
+    return qualityOf(context) == GlassQuality.minimal
+        ? material.copyWith(
+            glassColor: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xF72E2F32)
+                : const Color(0xF5FFFFFF),
+          )
+        : material;
+  }
+
+  /// The selected tab's pill while it is lifted: a clear bubble over the bar,
+  /// with a bright edge that parts the light into colours.
+  static LiquidGlassSettings lifted(Brightness brightness) {
+    final bool isDark = brightness == Brightness.dark;
+    return LiquidGlassSettings(
+      thickness: 13,
+      blur: 0,
+      saturation: 1.1,
+      glassColor: isDark ? const Color(0x0FFFFFFF) : const Color(0x2EFFFFFF),
+      shadow: [
+        BoxShadow(
+          color: isDark ? const Color(0x52000000) : const Color(0x26000000),
+          blurRadius: 18,
+          offset: const Offset(0, 4),
+        ),
+      ],
+      optics: LensOptics(
+        bend: 6,
+        dispersion: isDark ? 0.42 : 0.28,
+        rim: 1,
+        rimWidth: 1.3,
+        iridescence: isDark ? 0.24 : 0.2,
+        shade: isDark ? 0.18 : 0.2,
+        bounce: 0.16,
+      ),
+    );
+  }
+
+  /// The frosted material, for devices that cannot draw the [lens] — thin and
+  /// genuinely translucent.
   ///
   /// High blur with *low* tint is what real frosted glass looks like. The
   /// earlier version had that backwards (heavy tint, low blur), which is why
@@ -108,7 +208,7 @@ class GlassNavTheme {
       saturation: 1.0,
       lightIntensity: 0.5,
       glassColor: isDark
-          ? const Color(0xFF11131A).withValues(alpha: 0.24)
+          ? const Color(0xFF4B4C4F).withValues(alpha: 0.5)
           // Light mode carries more tint than dark. Dark glass gets its edge for
           // free — anything lighter than the page reads as a surface — but on a
           // white page a 0.22 white veil is indistinguishable from the
@@ -133,6 +233,7 @@ class GlassNavTheme {
       // on part of the bar, so matching 0.45 would read as milk.
       whitenStrength: isDark ? 0.08 : 0.28,
       whitenGated: false,
+      shadow: const [],
     );
   }
 
@@ -143,116 +244,28 @@ class GlassNavTheme {
   /// starts reading as a solid chip.
   static Color selectionTint(Brightness brightness) {
     return brightness == Brightness.dark
-        ? Colors.white.withValues(alpha: 0.16)
-        : AppTheme.primaryBlue.withValues(alpha: 0.12);
+        // Sunk into the bar, so the accent on it glows.
+        ? Colors.black.withValues(alpha: 0.52)
+        : Colors.black.withValues(alpha: 0.08);
   }
 
-  /// The indicator pill: a flat tinted chip with a rim, not a lens.
+  /// Selected tab icon.
   ///
-  /// It used to refract — blur 6 over a 1.45 index, a second full blur pass
-  /// compositing every frame the pill was in motion, on top of the bar's own.
-  /// `lightIntensity` is kept up so the rim highlight still separates the pill
-  /// from the bar; a chip with no edge reads as a smudge.
-  ///
-  /// ## Why the tint goes in at full alpha here and 0.16 next door
-  ///
-  /// These settings only ever describe the pill **in motion**. The bar paints
-  /// the pill twice: at rest it is `indicatorColor` — [selectionTint], alpha
-  /// and all — as a plain rectangle, and the moment it starts travelling that
-  /// rectangle is cross-faded out and the glass pass takes over for the trip.
-  /// The two have to look the same or the handover reads as the pill blinking
-  /// out and back, which is indistinguishable from it teleporting.
-  ///
-  /// The catch is that alpha means something different on each. On
-  /// `indicatorColor` it is opacity. Here it is the mix factor on the shader's
-  /// tint lift, and the moving body's opacity is pinned at 0.70 by the package
-  /// regardless — so passing [selectionTint]'s own 0.16 reads as "barely tint
-  /// this at all" and the pill crosses the bar as an empty outline. At full
-  /// alpha the lift lands within a couple of points of the resting chip's 16%,
-  /// and the two ends of the cross-fade match.
-  ///
-  /// Dark mode is the case that matches cleanly, because the lift is additive
-  /// and the chip is white. Light mode's chip *darkens* — a shader that can
-  /// only add cannot reproduce that — so there the travelling pill reads as a
-  /// faint blue brightening rather than a blue chip.
-  static LiquidGlassSettings selectionSettings(Brightness brightness) {
-    return LiquidGlassSettings(
-      thickness: 8,
-      blur: 0,
-      refractiveIndex: 1.0,
-      saturation: 1.0,
-      lightIntensity: 0.6,
-      glassColor: selectionTint(brightness).withValues(alpha: 1.0),
-    );
-  }
-
-  /// A lightly tinted lens for light mode, over the persistent selection tint.
-  static LiquidGlassSettings travellingPill(Brightness brightness) {
-    assert(brightness == Brightness.light,
-        'Dark mode uses the standard glass indicator.');
-    return const LiquidGlassSettings(
-      glassColor: Color(0x24BFD7FF),
-      thickness: 4,
-      lightIntensity: 0.7,
-    );
-  }
-
-  /// Selected tab icon — the brightest, most saturated blue each theme can
-  /// carry.
-  ///
-  /// Held to WCAG 1.4.11 (3:1, non-text contrast) rather than 1.4.3 (4.5:1),
-  /// because an icon is a graphical object, not text. That is what buys the
-  /// extra brightness: in light mode the pill has to *darken* to be visible on
-  /// white glass, so a brighter icon and a findable pill pull against each
-  /// other — under the text threshold the icon had to go deeper than the brand
-  /// blue, under the icon threshold it can stay at full strength.
-  ///
-  /// Dark mode brightens in HSL rather than by lerping toward white. Lerping
-  /// pulls chroma out along with the darkness, which lands on a pale
-  /// periwinkle; raising lightness while holding hue and saturation keeps it
-  /// reading as a *blue* that happens to be bright.
-  ///
-  /// ## Why the lift is as small as it is
-  ///
-  /// Every other blue icon in the app — the profile tiles especially, which
-  /// sit directly above this bar — is `colorScheme.primary`, i.e.
-  /// [AppTheme.primaryBlue] unmodified in both themes. Light mode returns that
-  /// value, so the two already match there. Dark mode cannot: brand blue on
-  /// the selection pill measures 2.68:1, under the 3:1 floor.
-  ///
-  /// So the *only* thing changed is lightness, and only by as much as the
-  /// floor demands. Saturation used to be pinned at 1.0, above brand's own
-  /// 0.832 — that made the nav blue more vivid than every other blue on
-  /// screen, which is a second way to not match. Inheriting brand's saturation
-  /// leaves lightness as the single axis of difference.
-  ///
-  /// L=0.57 is the lowest step that clears the floor, at 3.07:1. The margin is
-  /// thin by construction: anything wider is a blue further from the one the
-  /// rest of the app uses. It is deterministic — these are constants, not
-  /// runtime values — and the contrast test recomputes it, so a drift in the
-  /// pill tint fails there rather than shipping.
-  static const double _darkIconLightness = 0.57;
-
+  /// Light mode is brand blue, like every other icon in the app. Dark mode sits
+  /// on a sunken, almost black pill, where brand blue goes dull, so it keeps the
+  /// hue and takes the brightness an accent needs to glow there.
   static Color selectedIcon(Brightness brightness) {
     if (brightness == Brightness.light) return AppTheme.primaryBlue;
-    final HSLColor brand = HSLColor.fromColor(AppTheme.primaryBlue);
-    return brand.withLightness(_darkIconLightness).toColor();
+    return HSLColor.fromColor(
+      AppTheme.primaryBlue,
+    ).withLightness(0.67).withSaturation(1.0).toColor();
   }
 
-  /// Selected tab label — the same blue held to the stricter 4.5:1 text
-  /// threshold, so it runs a shade quieter than [selectedIcon] in light mode.
-  ///
-  /// Dark mode used to just alias [selectedIcon], which worked only while that
-  /// colour was bright enough to clear the *text* floor too. Now that the icon
-  /// has traded brightness for chroma it measures 3.6:1 — fine for a graphical
-  /// object, well under the 4.5:1 a label needs — so the label keeps the old
-  /// 0.72 and the two part ways. Same hue, so they still read as one accent.
+  /// Selected tab label: the icon's own blue in dark mode. In light mode text
+  /// needs 4.5:1 against the pill, so it runs a shade deeper than the icon.
   static Color selectedLabel(Brightness brightness) {
-    if (brightness == Brightness.light) {
-      return Color.lerp(AppTheme.primaryBlue, Colors.black, 0.16)!;
-    }
-    final HSLColor brand = HSLColor.fromColor(AppTheme.primaryBlue);
-    return brand.withLightness(0.72).withSaturation(1.0).toColor();
+    if (brightness == Brightness.dark) return selectedIcon(brightness);
+    return Color.lerp(AppTheme.primaryBlue, Colors.black, 0.16)!;
   }
 
   /// Unselected tab icon + label. Deliberately not `onSurfaceVariant`: that is
@@ -260,7 +273,7 @@ class GlassNavTheme {
   static Color unselectedContent(Brightness brightness) {
     return brightness == Brightness.dark
         ? Colors.white.withValues(alpha: 0.82)
-        : const Color(0xFF3C4043);
+        : const Color(0xFF23262B);
   }
 
   /// What the bar's glass composites to over the app's own background — the
@@ -277,7 +290,7 @@ class GlassNavTheme {
     return Color.alphaBlend(selectionTint(brightness), substrate(brightness));
   }
 
-  /// Labels are small, so they lean on weight and tracking as much as colour.
+  /// Labels are small, so they lean on weight as much as colour.
   ///
   /// [AppTheme.fontFamily] is spelled out rather than inherited. This style is
   /// handed straight to `GlassTabBar`, not merged into a `DefaultTextStyle`, so
@@ -289,7 +302,6 @@ class GlassNavTheme {
       fontFamily: AppTheme.fontFamily,
       fontSize: labelSize,
       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-      letterSpacing: 0.5,
       height: 1.1,
     );
   }

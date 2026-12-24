@@ -10,6 +10,7 @@ import '../../services/auto_refresh_service.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/report_replace_dialog.dart';
+import '../../theme/glass_surface.dart';
 
 typedef _FetchStatus = ({
   String title,
@@ -290,11 +291,7 @@ class _SapPendingScreenState extends State<SapPendingScreen>
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.primary.withValues(alpha: 0.08),
-          borderRadius: AppDimens.brLg,
-          border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
-        ),
+        decoration: Glass.tinted(colors.primary),
         child: Padding(
           padding: const EdgeInsets.all(AppDimens.space20),
           child: Column(

@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
-import 'dart:ui';
 import '../../router/web_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/container_transform.dart';
+import '../../widgets/pressable.dart';
+import '../../theme/app_dimens.dart';
 import '../../widgets/app_tooltip.dart';
 import '../web/web_account_navigation.dart';
+import '../../theme/glass_surface.dart';
 
 class SetupChoiceScreen extends StatelessWidget {
   const SetupChoiceScreen({super.key});
@@ -55,7 +57,9 @@ class SetupChoiceScreen extends StatelessWidget {
         actions: [
           if (kIsWeb) const WebsiteButton(),
           AppTooltipIconButton(
-            icon: const Icon(Icons.logout_rounded),
+            icon: const GlassCircle(
+              child: Icon(Icons.logout_rounded, size: 20),
+            ),
             tooltip: 'Log Out',
             onPressed: () async {
               final authService = AuthService();
@@ -147,10 +151,7 @@ class SetupChoiceScreen extends StatelessWidget {
                       content: kIsWeb
                           ? cardText[index]
                           // The tallest text block determines every mobile card's height.
-                          : IndexedStack(
-                              index: index,
-                              children: cardText,
-                            ),
+                          : IndexedStack(index: index, children: cardText),
                     ),
                   ],
                 ],
@@ -225,59 +226,38 @@ class SetupChoiceScreen extends StatelessWidget {
     required Widget content,
   }) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     final colors = theme.colorScheme;
-    final backgroundColor = isDark
-        ? Colors.white.withValues(alpha: 0.05)
-        : Colors.black.withValues(alpha: 0.03);
-
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.1)
-        : Colors.black.withValues(alpha: 0.08);
 
     return ContainerTransformAnchor(
-      borderRadius: 20,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => context.go(choice.route),
-              child: Ink(
-                padding: const EdgeInsets.all(20),
+      borderRadius: AppDimens.radiusXl,
+      child: Pressable(
+        borderRadius: AppDimens.brXl,
+        onTap: () => context.go(choice.route),
+        child: Ink(
+          padding: const EdgeInsets.all(20),
+          decoration: choice.preferred
+              ? Glass.tinted(colors.primary, radius: AppDimens.radiusXl)
+              : Glass.card(context, radius: AppDimens.radiusXl),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: choice.preferred
-                      ? colors.primary.withValues(alpha: 0.10)
-                      : backgroundColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: borderColor, width: 1.5),
+                  color: colors.primary.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: colors.primary.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(choice.icon, color: colors.primary, size: 28),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(child: content),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 16,
-                      color: theme.iconTheme.color?.withValues(alpha: 0.5),
-                    ),
-                  ],
-                ),
+                child: Icon(choice.icon, color: colors.primary, size: 28),
               ),
-            ),
+              const SizedBox(width: 16),
+              Expanded(child: content),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 16,
+                color: theme.iconTheme.color?.withValues(alpha: 0.5),
+              ),
+            ],
           ),
         ),
       ),

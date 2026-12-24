@@ -49,8 +49,8 @@ class AppColors extends ThemeExtension<AppColors> {
     danger: Color(0xFFF34032),
     dangerContainer: Color(0xFFFEE2E2),
     onDangerContainer: Color(0xFF991B1B),
-    subtleSurface: Color(0xFFF8FAFC),
-    cardBorder: Color(0xFFE2E8F0),
+    subtleSurface: Color(0xFFF6F7FA),
+    cardBorder: Color(0xFFE2E5EB),
   );
 
   static const dark = AppColors(
@@ -68,8 +68,8 @@ class AppColors extends ThemeExtension<AppColors> {
     danger: Color(0xFFF34032),
     dangerContainer: Color(0xFF301716),
     onDangerContainer: Color(0xFFCF7A72),
-    subtleSurface: Color(0xFF0F0F0F),
-    cardBorder: Color(0xFF2A2A2A),
+    subtleSurface: Color(0xFF0E0F11),
+    cardBorder: Color(0xFF2A2B2F),
   );
 
   @override

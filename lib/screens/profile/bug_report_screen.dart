@@ -8,6 +8,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
+import '../../theme/glass_surface.dart';
 
 class BugReportScreen extends StatefulWidget {
   const BugReportScreen({super.key});
@@ -78,21 +79,27 @@ class _BugReportScreenState extends State<BugReportScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       resizeToAvoidBottomInset: true,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        flexibleSpace: const GlassTopBar(),
         title: const Text('Report a Bug'),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: theme.textTheme.bodyLarge?.color,
       ),
       body: SafeArea(
+        top: false,
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                vertical: 24,
+              padding: EdgeInsets.fromLTRB(
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                GlassTopBar.inset(context) + 12,
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -127,11 +134,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
 
                   Container(
                     padding: const EdgeInsets.all(AppDimens.space16),
-                    decoration: BoxDecoration(
-                      color: theme.cardColor,
-                      borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-                      border: Border.all(color: theme.dividerColor),
-                    ),
+                    decoration: Glass.card(context),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -207,7 +210,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
     return InputDecoration(
       hintText: hint,
       filled: true,
-      fillColor: theme.scaffoldBackgroundColor,
+      fillColor: Glass.sunken(theme.brightness),
       border: border(theme.dividerColor),
       enabledBorder: border(theme.dividerColor),
       focusedBorder: border(theme.colorScheme.primary, 1.5),

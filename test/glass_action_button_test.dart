@@ -36,9 +36,7 @@ void main() {
       await tester.pumpWidget(_harness(brightness: brightness, onTap: () {}));
       await tester.pumpAndSettle();
 
-      // Uppercased to match the nav's tab labels, so the sentence-case string
-      // passed in is deliberately not what gets painted.
-      expect(find.text('ADD RECORD'), findsOneWidget);
+      expect(find.text('Add record'), findsOneWidget);
       expect(find.byIcon(Icons.add_rounded), findsOneWidget);
     });
 

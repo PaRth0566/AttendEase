@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_breakpoints.dart';
 import '../theme/app_dimens.dart';
+import '../theme/app_theme.dart';
 import 'app_buttons.dart';
 
 /// The layout shared by the pages that set up a semester, in the wizard and
@@ -125,7 +126,7 @@ class SetupAddButton extends StatelessWidget {
       icon: const Icon(Icons.add_rounded),
       onPressed: onPressed,
       style: IconButton.styleFrom(
-        backgroundColor: Theme.of(context).colorScheme.primary,
+        backgroundColor: AppTheme.primaryBlue,
         foregroundColor: Colors.white,
         fixedSize: const Size.square(52),
         shape: const RoundedRectangleBorder(borderRadius: AppDimens.brMd),

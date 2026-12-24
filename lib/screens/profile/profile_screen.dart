@@ -35,6 +35,8 @@ import '../../widgets/terms_notice.dart';
 import '../dashboard/attendance_forecast_screen.dart';
 import '../root/tab_page_state.dart';
 import '../web/web_account_navigation.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/glass_surface.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -569,7 +571,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final gutter = AppBreakpoints.isMobile(context) ? 16.0 : 32.0;
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
         title: const Text('Profile'),
         actions: const [if (kIsWeb) WebsiteButton()],
       ),
@@ -580,12 +585,13 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 600),
                 child: RefreshIndicator(
+                  edgeOffset: GlassTopBar.inset(context),
                   onRefresh: _syncAndReload,
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
                       gutter,
-                      AppDimens.headerContentGap,
+                      GlassTopBar.inset(context) + AppDimens.headerContentGap,
                       gutter,
                       // Clears the floating glass nav bar (Scaffold reports its
                       // height as bottom padding under extendBody).
@@ -849,11 +855,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     final narrow = MediaQuery.sizeOf(context).width < 360;
 
     return Container(
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(AppDimens.radiusXl),
-        border: Border.all(color: theme.dividerColor),
-      ),
+      decoration: Glass.card(context, radius: AppDimens.radiusXl),
       child: Column(
         children: [
           // ── Identity and semester ────────────────────────────
@@ -1034,10 +1036,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         onTap: _showSemesterPicker,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppDimens.radiusPill),
-            border: Border.all(color: primary.withAlpha(120)),
-          ),
+          decoration: Glass.tinted(primary, radius: AppDimens.radiusPill),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1293,7 +1292,6 @@ class _StrengthPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Padding(
       // Lines up with the text of the row above.
       padding: const EdgeInsets.fromLTRB(56, 0, 16, 14),
@@ -1311,16 +1309,15 @@ class _StrengthPicker extends StatelessWidget {
                 selected: strength == value,
                 child: Material(
                   color: strength == value
-                      ? colors.primary
-                      : Colors.transparent,
+                      ? AppTheme.primaryBlue
+                      : Glass.sunken(theme.brightness),
                   clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: AppDimens.brSm,
-                    side: BorderSide(
-                      color: strength == value
-                          ? colors.primary
-                          : theme.dividerColor,
-                    ),
+                  shape: GlassBorder(
+                    borderRadius: AppDimens.brMd,
+                    brightness: theme.brightness,
+                    rim: strength == value
+                        ? GlassRim.accent
+                        : GlassRim.surface,
                   ),
                   child: InkWell(
                     onTap: () => onChanged(strength),

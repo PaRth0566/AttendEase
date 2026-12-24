@@ -20,6 +20,7 @@ import '../../theme/glass_nav_theme.dart';
 import '../../widgets/animated_nav_icons.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/battery_notices.dart';
+import '../../widgets/glass_nav_bar.dart';
 import '../../widgets/missed_fetch_prompt.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../calendar/calender_screen.dart';
@@ -52,6 +53,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// are all left alone. Seeded because `PageController.page` is only readable
   /// after first layout and the pill needs a value on the very first build.
   final ValueNotifier<double> _pagePosition = ValueNotifier<double>(0);
+
+  /// Bumped when a slide moves the bar's selection, to rebuild the bar alone.
+  final ValueNotifier<int> _selectionChanges = ValueNotifier<int>(0);
 
   /// Handles onto the three live tab pages, so a tab change can ask the page it
   /// reveals to refresh itself instead of replacing it. See [_buildBody].
@@ -229,11 +233,11 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// frame of a drag or a tap-driven `animateToPage`.
   ///
   /// Deliberately *not* a `setState`: writing the [ValueNotifier] rebuilds only
-  /// the [ValueListenableBuilder] wrapping the nav bar, so the pill tracks the
-  /// slide frame-for-frame while the PageView keeps scrolling undisturbed. The
-  /// old `setState` here rebuilt the whole screen — the actively-scrolling
-  /// PageView included — every frame, and reconstructing a scrollable mid-scroll
-  /// fights its own physics. That was the stutter, on both the swipe and the tap.
+  /// what listens to it in the nav bar, so the pill tracks the slide
+  /// frame-for-frame while the PageView keeps scrolling undisturbed. The old
+  /// `setState` here rebuilt the whole screen — the actively-scrolling PageView
+  /// included — every frame, and reconstructing a scrollable mid-scroll fights
+  /// its own physics. That was the stutter, on both the swipe and the tap.
   void _onPageScroll() {
     final double? page = _pageController.page;
     if (page == null) return;
@@ -405,6 +409,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     _pageController.removeListener(_onPageScroll);
     _pageController.dispose();
     _pagePosition.dispose();
+    _selectionChanges.dispose();
     _reloadTimer?.cancel();
     _prebuildTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -597,12 +602,12 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (isCrossing) return;
     // No target means the strip was swiped here; a tap already had its haptic.
     if (_navTarget == null) Haptics.selection();
-    // No setState: only the bar reads these, and the scroll update that led
-    // here has already marked it to rebuild through [_pagePosition]. A setState
-    // would rebuild the Scaffold and the PageView mid-slide for nothing.
+    // No setState: only the bar reads these. A setState would rebuild the
+    // Scaffold and the PageView mid-slide for nothing.
     _currentIndex = index;
     _iconIndex = index;
     _iconEpoch++;
+    _selectionChanges.value++;
     _navTarget = null;
     _reloadTimer?.cancel();
     _reloadTimer = Timer(_pillSettleDelay, () {
@@ -630,11 +635,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final Brightness brightness = theme.brightness;
-    final glassSettings = GlassNavTheme.settings(brightness);
-    final Color unselectedContent = GlassNavTheme.unselectedContent(brightness);
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
@@ -660,7 +660,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       // scope and forwards `settings` to the same layer underneath, so the
       // glass stays the tuned one below while the sampling path is wired.
       child: GlassPage(
-        settings: glassSettings,
+        settings: GlassNavTheme.materialOf(context),
         child: Scaffold(
           // The glass has to have something to refract. With the default
           // (extendBody: false) the Scaffold reserves the bar's height and the
@@ -676,20 +676,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
           // window and is the better carrier of the change; the page under it
           // just needs to be there.
           body: _buildBody(),
-          // The bar is [GlassNavTheme]'s — its proportions, its material, its
-          // per-theme content colours. The *pill* is the package's, left as the
-          // upstream demo renders it.
-          // Only this subtree listens to the per-frame page position, so the
-          // slide never rebuilds the PageView above it. Everything else here
-          // (selected index, icon epoch) changes only on settle, when the outer
-          // setState rebuilds this builder with fresh values anyway.
-          bottomNavigationBar: ValueListenableBuilder<double>(
-            valueListenable: _pagePosition,
-            builder: (context, pagePosition, _) {
-              // Distance to the nearest whole tab: 0 when parked, up to 0.5
-              // mid-slide. Drives the masking-quality swap below.
-              final double offTab =
-                  (pagePosition - pagePosition.roundToDouble()).abs();
+          bottomNavigationBar: Builder(
+            builder: (context) {
               // Clearance for the Android 3-button system navigation bar.
               //
               // The app renders edge-to-edge, so on a device with a
@@ -719,127 +707,37 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
               final double systemNavInset = MediaQuery.viewPaddingOf(
                 context,
               ).bottom;
+              // Only what moves listens to the per-frame page position, so a
+              // slide never rebuilds the PageView. The Android bar is rebuilt
+              // once, as the selection changes; its pill listens by itself.
+              //
               // The package's glass needs a shader the browser cannot run, so
               // the web build has its own bar, cut from the same glass as the
               // website's. It keeps this one's footprint, which the tour, the
               // calendar's "Add record" pill and the snackbars measure from.
               if (kIsWeb) {
-                return _frame(context, systemNavInset, _webDock(pagePosition));
+                return ValueListenableBuilder<double>(
+                  valueListenable: _pagePosition,
+                  builder: (context, pagePosition, _) =>
+                      _frame(context, systemNavInset, _webDock(pagePosition)),
+                );
               }
-              final GlassTabBar tabBar = GlassTabBar.bottom(
-                selectedIndex: _currentIndex,
-                // Maps page position 0…2 onto the pill's alignment space -1…1 —
-                // same mapping as computeAlignment, on a continuous position.
-                // (pos / (count - 1)) * 2 - 1; 2 is hard-coded to match the three
-                // hard-coded tabs below.
-                alignmentOverride: (pagePosition / 2).clamp(0.0, 1.0) * 2 - 1,
-                onTabSelected: (index) {
-                  Haptics.selection();
-                  _onTabSelected(index);
-                },
-                settings: glassSettings,
-
-                // Proportions — a floating object, not a full-width toolbar.
-                barHeight: GlassNavTheme.barHeight,
-                barBorderRadius: GlassNavTheme.barRadius,
-                horizontalPadding: GlassNavTheme.horizontalInset,
-                verticalPadding: GlassNavTheme.verticalInset,
-                iconSize: GlassNavTheme.iconSize,
-                iconLabelSpacing: 3,
-
-                // Native light glass keeps a translucent tint under its lens
-                // so the selected tab stays visible throughout the slide.
-                indicatorColor: brightness == Brightness.dark
-                    ? Colors.white.withValues(alpha: 0.12)
-                    : GlassNavTheme.selectionTint(brightness),
-                indicatorSettings: brightness == Brightness.dark
-                    ? null
-                    : GlassNavTheme.travellingPill(brightness),
-                retainIndicatorTint: brightness == Brightness.light,
-                // High-quality masking is the pill's most expensive frame by far:
-                // it clips two full-bar-width icon layers through
-                // `Clip.antiAliasWithSaveLayer` and rebuilds two jelly clip paths
-                // *every frame* the pill moves — the costliest raster op Flutter
-                // has, on the Impeller path. None of it is visible mid-slide: the
-                // "magic lens" reveal it buys only reads once the pill is parked
-                // over an icon. So it runs at rest and drops to the clip-free
-                // `.off` path the instant the pill is travelling.
-                //
-                // The swap is invisible because it happens at the extremes only.
-                // `.off` parks the selected icon as a static overlay at the target
-                // tab; `.high` reveals it through the moving lens. Those two
-                // coincide exactly when the pill is over a tab, so restoring `.high`
-                // within 0.02 of a whole tab (essentially parked) shows no jump.
-                // `_pagePosition` is an exact integer at rest, so at rest this is
-                // always `.high`.
-                maskingQuality: offTab < 0.02
-                    ? MaskingQuality.high
-                    : MaskingQuality.off,
-
-                // Motion is unchanged from what this app already had.
-                //
-                // The package layers three deformations on top of the glide — a
-                // concave lens pinch, an icon scale-up, and a press bounce — and
-                // with only three tabs the trip is short enough that they all fire
-                // at once and read as the pill wobbling rather than moving. The
-                // metaball blend that stretches it toward the bar's edges is the
-                // fourth, and it costs a shared-layer composite every frame of the
-                // move. All four stay neutralised, so the motion is one thing:
-                // position.
-                //
-                // The one deformation kept is the jelly stretch, because it is the
-                // only one that describes the travel rather than decorating it: the
-                // pill elongates along its path and contracts on arrival, holding
-                // its area throughout. Upstream has that backwards — it squashes
-                // *along* the direction of motion, which took the pill to 0.6x
-                // width on the Dashboard↔Profile trip and read as it receding
-                // rather than accelerating. Fixed in the vendored copy of the
-                // package; see third_party/liquid_glass_widgets/README.attendease.md.
-                enableBlend: false,
-                indicatorPinchStrength: 0,
-                magnification: 1.0,
-                pressScale: 1.0,
-
-                selectedIconColor: GlassNavTheme.selectedIcon(brightness),
-                selectedLabelColor: GlassNavTheme.selectedLabel(brightness),
-                unselectedIconColor: unselectedContent,
-                unselectedLabelColor: unselectedContent,
-                labelFontSize: GlassNavTheme.labelSize,
-                selectedLabelStyle: GlassNavTheme.labelStyle(selected: true),
-                unselectedLabelStyle: GlassNavTheme.labelStyle(selected: false),
-
-                // No glowColor on any tab. The package's default halo is 32px blur
-                // at 0.6 opacity per tab, which is where the coloured haze across
-                // the bar came from.
-                //
-                // One painter per tab in two variants — outline resting, solid
-                // active — replacing the Material outlined/rounded pair. Mixing a
-                // hand-drawn set with Material's would put two icon vocabularies in
-                // one bar. See [_navIcon]: `filled` is the row, `active` is the
-                // animation, and they are not the same axis.
-                tabs: [
-                  GlassTab(
-                    icon: _navIcon(0, filled: false),
-                    activeIcon: _navIcon(0, filled: true),
-                    label: 'DASHBOARD',
-                    semanticLabel: 'Dashboard',
+              return _frame(
+                context,
+                systemNavInset,
+                ListenableBuilder(
+                  listenable: _selectionChanges,
+                  builder: (context, _) => GlassNavBar(
+                    selectedIndex: _currentIndex,
+                    position: _pagePosition,
+                    onTabSelected: (index) {
+                      Haptics.selection();
+                      _onTabSelected(index);
+                    },
+                    iconBuilder: _navIcon,
                   ),
-                  GlassTab(
-                    icon: _navIcon(1, filled: false),
-                    activeIcon: _navIcon(1, filled: true),
-                    label: 'CALENDAR',
-                    semanticLabel: 'Calendar',
-                  ),
-                  GlassTab(
-                    icon: _navIcon(2, filled: false),
-                    activeIcon: _navIcon(2, filled: true),
-                    label: 'PROFILE',
-                    semanticLabel: 'Profile',
-                  ),
-                ],
+                ),
               );
-
-              return _frame(context, systemNavInset, tabBar);
             },
           ),
         ),
@@ -1006,8 +904,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // pages) does not cover twice the ground in the same time and whip past the
     // middle screen. Scaling is sub-linear — √distance, so a two-page trip runs
     // ~1.41× the one-page time rather than 2× — which holds the *feel* roughly
-    // constant without letting the far trip drag. The now-cheap `.off` masking
-    // during motion makes the extra frames essentially free.
+    // constant without letting the far trip drag.
     final int distance = (index - _currentIndex).abs();
     final Duration base = Duration(
       milliseconds: (AppMotion.emphasized.inMilliseconds * math.sqrt(distance))

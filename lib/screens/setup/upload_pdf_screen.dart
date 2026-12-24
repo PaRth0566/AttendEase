@@ -12,6 +12,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
+import '../../theme/glass_surface.dart';
 
 class UploadPdfScreen extends StatefulWidget {
   const UploadPdfScreen({super.key});
@@ -113,21 +114,27 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        flexibleSpace: const GlassTopBar(),
         title: const Text('Upload Report'),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: theme.textTheme.bodyLarge?.color,
       ),
       body: SafeArea(
+        top: false,
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                vertical: 24,
+              padding: EdgeInsets.fromLTRB(
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                GlassTopBar.inset(context) + 12,
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

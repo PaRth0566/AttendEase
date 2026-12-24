@@ -14,6 +14,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/pdf_source_widgets.dart';
+import '../../theme/glass_surface.dart';
 
 class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({super.key});
@@ -501,9 +502,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Account Settings')),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        title: const Text('Account Settings'),
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
+      ),
       body: SafeArea(
         top: false,
+        bottom: false,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : Align(
@@ -517,11 +524,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       AppBreakpoints.isMobile(context)
                           ? AppDimens.space16
                           : AppDimens.space32,
-                      AppDimens.headerContentGap,
+                      GlassTopBar.inset(context) + AppDimens.headerContentGap,
                       AppBreakpoints.isMobile(context)
                           ? AppDimens.space16
                           : AppDimens.space32,
-                      AppDimens.space24,
+                      AppDimens.space24 +
+                          MediaQuery.viewPaddingOf(context).bottom,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -627,11 +635,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     required ThemeData theme,
   }) {
     return Container(
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: AppDimens.brLg,
-        border: Border.all(color: theme.dividerColor),
-      ),
+      decoration: Glass.card(context),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppDimens.space16,
@@ -687,42 +691,39 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         : theme.textTheme.bodyLarge?.color ?? accent;
 
     return Container(
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: AppDimens.brLg,
-        border: Border.all(
-          color: isDestructive
-              ? c.danger.withValues(alpha: 0.35)
-              : theme.dividerColor,
-        ),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppDimens.space16,
-          vertical: AppDimens.space4,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: AppDimens.brLg),
-        leading: _iconChip(icon, accent),
-        title: Text(
-          title,
-          style: TextStyle(fontWeight: FontWeight.w600, color: titleColor),
-        ),
-        subtitle: Text(
-          subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            color: isDestructive
-                ? c.danger.withValues(alpha: 0.8)
-                : theme.textTheme.bodySmall?.color,
+      decoration: isDestructive
+          ? Glass.tinted(c.danger, fill: theme.cardColor)
+          : Glass.card(context),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          onTap: onTap,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppDimens.space16,
+            vertical: AppDimens.space4,
           ),
-        ),
-        trailing: Icon(
-          Icons.chevron_right_rounded,
-          size: 20,
-          color: theme.dividerColor,
+          shape: RoundedRectangleBorder(borderRadius: AppDimens.brLg),
+          leading: _iconChip(icon, accent),
+          title: Text(
+            title,
+            style: TextStyle(fontWeight: FontWeight.w600, color: titleColor),
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: isDestructive
+                  ? c.danger.withValues(alpha: 0.8)
+                  : theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: theme.dividerColor,
+          ),
         ),
       ),
     );

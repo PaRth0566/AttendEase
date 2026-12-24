@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_dimens.dart';
+import '../theme/glass_surface.dart';
 
 /// A single step in [PdfSourceHeroCard]'s progress indicator.
 class PdfSourceStep {
@@ -46,11 +47,7 @@ class PdfSourceHeroCard extends StatelessWidget {
         theme.textTheme.bodyMedium?.color ?? theme.colorScheme.onSurface;
 
     return Container(
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(AppDimens.radiusXl),
-        border: Border.all(color: theme.dividerColor),
-      ),
+      decoration: Glass.card(context, radius: AppDimens.radiusXl),
       padding: const EdgeInsets.all(AppDimens.space20),
       child: Column(
         children: [
@@ -247,10 +244,7 @@ class PdfSourceCard extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(AppDimens.space16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-            border: Border.all(color: accent.withAlpha(140), width: 1.5),
-          ),
+          decoration: Glass.tinted(accent, fill: Colors.transparent),
           child: Row(
             children: [
               Container(
@@ -322,11 +316,7 @@ class ReassuranceCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(AppDimens.space16),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-        border: Border.all(color: theme.dividerColor),
-      ),
+      decoration: Glass.card(context),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

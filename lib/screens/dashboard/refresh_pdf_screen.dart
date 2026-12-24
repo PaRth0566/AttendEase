@@ -10,6 +10,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/report_replace_dialog.dart';
+import '../../theme/glass_surface.dart';
 
 class RefreshPdfScreen extends StatefulWidget {
   const RefreshPdfScreen({super.key});
@@ -133,7 +134,9 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        flexibleSpace: const GlassTopBar(),
         title: const Text('Sync New Report'),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -141,14 +144,18 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
         leading: BackButton(onPressed: () => Navigator.pop(context, _isDone)),
       ),
       body: SafeArea(
+        top: false,
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppBreakpoints.isMobile(context) ? 24 : 40,
-                vertical: 24,
+              padding: EdgeInsets.fromLTRB(
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                GlassTopBar.inset(context) + 12,
+                AppBreakpoints.isMobile(context) ? 20 : 40,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -212,11 +219,6 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
                         ),
                         style: ElevatedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppDimens.radiusLg,
-                            ),
-                          ),
                         ),
                       ),
                     )

@@ -2,12 +2,14 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../theme/app_dimens.dart';
 
 import 'package:go_router/go_router.dart';
 import '../../services/auth_service.dart';
 import '../../services/haptics.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
+import '../../theme/glass_surface.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -196,7 +198,8 @@ class _SignupScreenState extends State<SignupScreen> {
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
                         style: theme.textTheme.bodyLarge,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Email',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),
@@ -208,6 +211,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         obscureText: _obscurePassword,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: AppTooltipIconButton(
@@ -232,6 +236,7 @@ class _SignupScreenState extends State<SignupScreen> {
                         obscureText: _obscureConfirmPassword,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Confirm Password',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: AppTooltipIconButton(
@@ -257,16 +262,9 @@ class _SignupScreenState extends State<SignupScreen> {
                           horizontal: 16,
                           vertical: 12,
                         ),
-                        decoration: BoxDecoration(
-                          color: theme.brightness == Brightness.dark
-                              ? Colors.orange.withValues(alpha: 0.1)
-                              : Colors.orange.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: theme.brightness == Brightness.dark
-                                ? Colors.orange.withValues(alpha: 0.3)
-                                : Colors.orange.withValues(alpha: 0.2),
-                          ),
+                        decoration: Glass.tinted(
+                          Colors.orange,
+                          radius: AppDimens.radiusMd,
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,13 +297,7 @@ class _SignupScreenState extends State<SignupScreen> {
                       ElevatedButton(
                         onPressed: _signUp,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: theme.colorScheme.primary,
-                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          elevation: 0,
                         ),
                         child: const Text(
                           'Sign Up',

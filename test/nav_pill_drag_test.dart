@@ -42,7 +42,7 @@ Widget _harness({
                 ? GlassNavTheme.selectionTint(brightness)
                 : null,
             indicatorSettings: light
-                ? GlassNavTheme.travellingPill(brightness)
+                ? GlassNavTheme.lifted(brightness)
                 : null,
             barHeight: GlassNavTheme.barHeight,
             barBorderRadius: GlassNavTheme.barRadius,

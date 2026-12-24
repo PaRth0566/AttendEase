@@ -29,10 +29,10 @@ class AppDimens {
   static const double headerContentGap = space4;
 
   // ── Corner radius scale ───────────────────────────────────
-  static const double radiusSm = 8;
-  static const double radiusMd = 12;
-  static const double radiusLg = 16;
-  static const double radiusXl = 20;
+  static const double radiusSm = 10;
+  static const double radiusMd = 16;
+  static const double radiusLg = 20;
+  static const double radiusXl = 26;
   static const double radiusPill = 100;
 
   static const Radius rSm = Radius.circular(radiusSm);

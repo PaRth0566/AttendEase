@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../services/haptics.dart';
 import '../theme/glass_nav_theme.dart';
+import 'glass_rim.dart';
 
 /// A floating action pill cut from the same glass as the bottom nav bar.
 ///
 /// ## The idea: a tab that floated up out of the bar
 ///
 /// Everything that identifies the bar is reused rather than approximated —
-/// [GlassNavTheme.settings] for the material, a fully-round radius, the nav's
+/// [GlassNavTheme.actionMaterialOf] for the material, a fully-round radius, the nav's
 /// label treatment, and the same accent ink the selected tab uses. The pill is
 /// shorter than the bar and shares its right edge, so it reads as a member of
 /// that family sitting above it rather than a control that happens to be
@@ -32,8 +34,7 @@ class GlassActionButton extends StatelessWidget {
 
   final IconData icon;
 
-  /// Shown uppercased to match the nav's tab labels. Write it in sentence
-  /// case — 'Add record' — and it doubles as the semantic label.
+  /// Sentence case, like the nav's tab labels. Doubles as the semantic label.
   final String label;
 
   final VoidCallback onPressed;
@@ -51,44 +52,55 @@ class GlassActionButton extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 280),
       child: IntrinsicWidth(
-        child: GlassButton.custom(
-          onTap: () {
-            Haptics.tap();
-            onPressed();
-          },
-          label: label,
-          height: GlassNavTheme.actionHeight,
-          shape: const LiquidRoundedSuperellipse(
-            borderRadius: GlassNavTheme.actionRadius,
-          ),
-          settings: GlassNavTheme.settings(brightness),
-          // Matches the bar, where the jelly deform and press bounce are both
-          // off. A little scale is kept because this pill has no
-          // selected/unselected state to change on press — without it there is
-          // no feedback at all.
-          stretch: 0,
-          interactionScale: 1.03,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: GlassNavTheme.iconSize, color: ink),
-                const SizedBox(width: 10),
-                // Flexible, not bare Text: the 280px cap above clips a long
-                // label otherwise instead of ellipsizing it.
-                Flexible(
-                  child: Text(
-                    label.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GlassNavTheme.labelStyle(selected: true).copyWith(
-                      fontSize: GlassNavTheme.actionLabelSize,
-                      color: ink,
+        child: CustomPaint(
+          painter: brightness == Brightness.dark
+              ? null
+              : const CapsuleShadowPainter(color: GlassNavTheme.shadow),
+          foregroundPainter:
+              GlassNavTheme.qualityOf(context) == GlassQuality.minimal
+              ? GlassRimPainter(brightness: brightness)
+              : null,
+          child: GlassButton.custom(
+            onTap: () {
+              Haptics.tap();
+              onPressed();
+            },
+            label: label,
+            height: GlassNavTheme.actionHeight,
+            shape: const LiquidRoundedSuperellipse(
+              borderRadius: GlassNavTheme.actionRadius,
+            ),
+            settings: GlassNavTheme.actionMaterialOf(context),
+            quality: GlassQuality.premium,
+            useOwnLayer: true,
+            // Matches the bar, where the jelly deform and press bounce are both
+            // off. A little scale is kept because this pill has no
+            // selected/unselected state to change on press — without it there is
+            // no feedback at all.
+            stretch: 0,
+            interactionScale: 1.03,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: GlassNavTheme.iconSize, color: ink),
+                  const SizedBox(width: 10),
+                  // Flexible, not bare Text: the 280px cap above clips a long
+                  // label otherwise instead of ellipsizing it.
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GlassNavTheme.labelStyle(selected: true).copyWith(
+                        fontSize: GlassNavTheme.actionLabelSize,
+                        color: ink,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

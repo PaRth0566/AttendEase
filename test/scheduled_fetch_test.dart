@@ -190,10 +190,10 @@ void main() {
         expect(box.left, firstCard.left);
         expect(tester.getTopLeft(titles[index]) - box.topLeft, titleInset);
         expect(
-          (ink.decoration as BoxDecoration).color,
+          (ink.decoration! as ShapeDecoration).color,
           index == 0
               ? AppTheme.darkTheme.colorScheme.primary.withValues(alpha: 0.1)
-              : Colors.white.withValues(alpha: 0.05),
+              : AppTheme.darkTheme.cardColor,
         );
       }
     }

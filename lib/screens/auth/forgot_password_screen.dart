@@ -120,7 +120,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
                         style: theme.textTheme.bodyLarge,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Email Address',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),

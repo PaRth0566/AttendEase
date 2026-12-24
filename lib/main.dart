@@ -24,6 +24,7 @@ import 'services/scheduled_fetch_service.dart';
 import 'services/notification_service.dart';
 import 'services/web_account_session.dart';
 import 'services/web_report_store.dart';
+import 'widgets/device_glass_scope.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/theme_crossfade.dart';
 
@@ -129,17 +130,7 @@ void main() async {
   ]).then((_) {
     runApp(
       LiquidGlassWidgets.wrap(
-        child: const AttendEaseApp(),
-        // The nav pill's metaball blend and lens refraction are gated on
-        // `GlassQuality.premium` inside `AdaptiveLiquidGlassLayer`, and premium
-        // is only reachable through this scope or an explicit `GlassTheme`.
-        // Without it the app is pinned to `standard` — the lightweight fragment
-        // shader, no blend group — so the pill renders flat whatever it is
-        // configured to do.
-        //
-        // Seeds at standard, benchmarks the device for ~3s, and promotes only if
-        // the frame budget holds, so a weak device stays where it is today.
-        adaptiveQuality: true,
+        child: DeviceGlassScope(prefs: prefs, child: const AttendEaseApp()),
       ),
     );
   });

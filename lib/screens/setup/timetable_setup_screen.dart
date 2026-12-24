@@ -11,6 +11,8 @@ import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/setup_page.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/glass_surface.dart';
 
 class TimetableSetupScreen extends StatefulWidget {
   final bool isEditMode;
@@ -193,7 +195,6 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
 
   /// All six days at once, so none hides off the edge of the screen.
   Widget _dayPicker(ThemeData theme) {
-    final colors = theme.colorScheme;
     return Row(
       spacing: AppDimens.space6,
       children: [
@@ -207,16 +208,15 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
               onTap: () => _selectDay(day),
               child: Material(
                 color: day == _selectedDay
-                    ? colors.primary
+                    ? AppTheme.primaryBlue
                     : theme.cardTheme.color,
                 clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
+                shape: GlassBorder(
                   borderRadius: AppDimens.brMd,
-                  side: BorderSide(
-                    color: day == _selectedDay
-                        ? colors.primary
-                        : theme.dividerColor,
-                  ),
+                  brightness: theme.brightness,
+                  rim: day == _selectedDay
+                      ? GlassRim.accent
+                      : GlassRim.surface,
                 ),
                 child: InkWell(
                   onTap: () => _selectDay(day),

@@ -32,6 +32,7 @@ import '../../widgets/pressable.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../web/web_account_navigation.dart';
 import 'attendance_forecast_screen.dart';
+import '../../theme/glass_surface.dart';
 
 /// Whether the dashboard's progress sweeps — the overall ring and every subject
 /// bar — have already played in this process.
@@ -512,8 +513,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassTopBar(),
         title: Text('Dashboard', style: theme.textTheme.headlineSmall),
         // Left to right: fetch straight from SAP (on-device), open the SAP
         // portal in a browser, or upload a PDF. All refresh every tab through
@@ -551,6 +554,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
           child: RefreshIndicator(
+            edgeOffset: GlassTopBar.inset(context),
             onRefresh: _syncAndReload,
             // Any scroll drops the open day popover: it is anchored to a fixed
             // screen position via an Overlay, so once the strip moves the
@@ -568,7 +572,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                   MediaQuery.of(context).size.width > 600
                       ? AppDimens.space32
                       : AppDimens.space16,
-                  AppDimens.headerContentGap,
+                  GlassTopBar.inset(context) + AppDimens.headerContentGap,
                   MediaQuery.of(context).size.width > 600
                       ? AppDimens.space32
                       : AppDimens.space16,
@@ -586,7 +590,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                       context,
                       key: AppTour.dashOverall,
                       targetRadius:
-                          AppDimens.radiusMd, // the Card theme's corners
+                          AppDimens.radiusLg, // the Card theme's corners
                       title: 'Your attendance at a glance',
                       description:
                           'Your overall percentage and how far you are from the '
@@ -939,10 +943,10 @@ class _InsightFooter extends StatelessWidget {
         horizontal: AppDimens.space12,
         vertical: AppDimens.space10,
       ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.20)),
+      decoration: Glass.tinted(
+        color.withValues(alpha: 0.6),
+        fill: color.withValues(alpha: 0.08),
+        radius: AppDimens.radiusMd,
       ),
       child: Text.rich(
         TextSpan(children: _spans(color, baseColor)),
@@ -1707,8 +1711,8 @@ class _SubjectCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: bg,
                     borderRadius: const BorderRadius.only(
-                      bottomLeft: AppDimens.rMd,
-                      bottomRight: AppDimens.rMd,
+                      bottomLeft: AppDimens.rLg,
+                      bottomRight: AppDimens.rLg,
                     ),
                   ),
                   child: Row(

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/app_dimens.dart';
+import '../theme/glass_surface.dart';
 
 /// The Degree College / Junior College choice, shared by the setup wizard and
 /// the screens that sign in to the SVKM portal.
@@ -31,11 +33,7 @@ class CollegeSectionSelector extends StatelessWidget {
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.dividerColor),
-            color: theme.cardColor,
-          ),
+          decoration: Glass.card(context, radius: AppDimens.radiusMd),
           child: Row(
             children: [
               Expanded(child: _pill(theme, 'Degree College', junior: false)),
@@ -59,13 +57,13 @@ class CollegeSectionSelector extends StatelessWidget {
         onTap: () {
           if (!isSelected) onChanged(junior);
         },
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeInOut,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(12),
             color: isSelected
                 ? primary.withValues(alpha: isDark ? 0.25 : 0.15)
                 : Colors.transparent,

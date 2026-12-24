@@ -22,6 +22,7 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/pressable.dart';
 import 'subject_detail_screen.dart';
+import '../../theme/glass_surface.dart';
 
 class ReportScreen extends StatefulWidget {
   final List<Subject>? overrideSubjects;
@@ -728,7 +729,9 @@ class _ReportScreenState extends State<ReportScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        flexibleSpace: const GlassTopBar(),
         title: Text(
           'Analytics & Reports',
           style: TextStyle(
@@ -753,6 +756,7 @@ class _ReportScreenState extends State<ReportScreen> {
       // still needs bottom inset protection on gesture-nav devices.
       body: SafeArea(
         top: false,
+        bottom: false,
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -764,11 +768,11 @@ class _ReportScreenState extends State<ReportScreen> {
                 AppBreakpoints.isMobile(context)
                     ? AppDimens.space16
                     : AppDimens.space32,
-                AppDimens.space12,
+                GlassTopBar.inset(context) + AppDimens.space12,
                 AppBreakpoints.isMobile(context)
                     ? AppDimens.space16
                     : AppDimens.space32,
-                AppDimens.space24,
+                AppDimens.space24 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -779,11 +783,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       horizontal: 16,
                       vertical: 12,
                     ),
-                    decoration: BoxDecoration(
-                      color: theme.cardColor,
-                      borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-                      border: Border.all(color: theme.dividerColor),
-                    ),
+                    decoration: Glass.card(context),
                     child: Row(
                       children: [
                         Container(
@@ -834,11 +834,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(AppDimens.space16),
-                    decoration: BoxDecoration(
-                      color: theme.cardColor,
-                      borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-                      border: Border.all(color: theme.dividerColor),
-                    ),
+                    decoration: Glass.card(context),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1035,15 +1031,6 @@ class _ReportScreenState extends State<ReportScreen> {
                                       vertical: 12,
                                       horizontal: 8,
                                     ),
-                                    side: BorderSide(
-                                      color: theme.colorScheme.primary
-                                          .withAlpha(180),
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppDimens.radiusMd,
-                                      ),
-                                    ),
                                   ),
                                   label: Text(
                                     _startDate == null
@@ -1073,15 +1060,6 @@ class _ReportScreenState extends State<ReportScreen> {
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 12,
                                       horizontal: 8,
-                                    ),
-                                    side: BorderSide(
-                                      color: theme.colorScheme.primary
-                                          .withAlpha(180),
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppDimens.radiusMd,
-                                      ),
                                     ),
                                   ),
                                   label: Text(
@@ -1132,15 +1110,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           child: ElevatedButton(
                             onPressed: _isGenerating ? null : _generateReport,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: theme.colorScheme.primary,
-                              foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 14),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppDimens.radiusMd,
-                                ),
-                              ),
                             ),
                             child: _isGenerating
                                 ? const SizedBox(
@@ -1218,11 +1188,7 @@ class _ReportScreenState extends State<ReportScreen> {
         horizontal: AppDimens.space20,
         vertical: AppDimens.space24,
       ),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-        border: Border.all(color: theme.dividerColor),
-      ),
+      decoration: Glass.card(context),
       child: Column(
         children: [
           Container(
@@ -1269,11 +1235,7 @@ class _ReportScreenState extends State<ReportScreen> {
     return [
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(AppDimens.radiusLg),
-          border: Border.all(color: theme.dividerColor),
-        ),
+        decoration: Glass.card(context),
         child: Column(
           children: [
             Text(
@@ -1315,11 +1277,7 @@ class _ReportScreenState extends State<ReportScreen> {
         label: const Text('Export & Share PDF'),
         style: OutlinedButton.styleFrom(
           foregroundColor: theme.colorScheme.primary,
-          side: BorderSide(color: theme.colorScheme.primary),
           padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppDimens.radiusMd),
-          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -1380,18 +1338,12 @@ class _ReportScreenState extends State<ReportScreen> {
           // the card. Moved out here, the recorded rect is the card exactly.
           padding: const EdgeInsets.only(bottom: 8),
           child: ContainerTransformAnchor(
-            borderRadius: AppDimens.radiusMd,
+            borderRadius: AppDimens.radiusLg,
             child: Pressable(
-              borderRadius: AppDimens.brMd,
+              borderRadius: AppDimens.brLg,
               onTap: () => _openSubject(sub),
               child: Card(
                 margin: EdgeInsets.zero,
-                color: theme.cardColor,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppDimens.radiusMd),
-                  side: BorderSide(color: theme.dividerColor),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,

@@ -528,7 +528,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
                         style: theme.textTheme.bodyLarge,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Email',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),
@@ -540,6 +541,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         obscureText: _obscurePassword,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
+                          fillColor: theme.cardColor,
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: AppTooltipIconButton(
@@ -647,10 +649,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          side: BorderSide(color: theme.dividerColor),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
                         ),
                       ),
 
@@ -683,13 +681,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          side: BorderSide(
-                            color: theme.colorScheme.primary.withAlpha(100),
-                            width: 1.5,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
                         ),
                       ),
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
+import '../theme/glass_surface.dart';
 
 enum CalloutKind { info, success, warning, danger }
 
@@ -65,11 +66,7 @@ class CalloutBox extends StatelessWidget {
         break;
     }
 
-    final decoration = BoxDecoration(
-      color: bg,
-      borderRadius: AppDimens.brLg,
-      border: Border.all(color: fg.withValues(alpha: 0.35)),
-    );
+    final decoration = Glass.tinted(fg.withValues(alpha: 0.7), fill: bg);
     final titleStyle = TextStyle(fontWeight: FontWeight.bold, color: onBg);
     final content = Padding(
       padding: const EdgeInsets.all(AppDimens.space16),

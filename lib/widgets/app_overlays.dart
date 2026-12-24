@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
+import '../theme/glass_surface.dart';
 
 /// Dialogs and bottom sheets that open with the same motion language as the
 /// app's container-transform page transitions.
@@ -53,8 +55,8 @@ Future<T?> showAppDialog<T>({
     barrierColor:
         barrierColor ??
         (isDark
-            ? Colors.black.withValues(alpha: 0.72)
-            : const Color(0x730F172A)),
+            ? Colors.black.withValues(alpha: 0.5)
+            : const Color(0x4D0F172A)),
     // Dialogs keep the shorter duration — a dialog is small and often
     // dismissed in a hurry, so the smoothness here comes from the easing, not
     // from stretching the timing out. (RawDialogRoute reuses this for the
@@ -75,29 +77,44 @@ Future<T?> showAppDialog<T>({
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: maxDialogWidth),
-              child: builder(context),
+              child: _GlassDialogTheme(child: Builder(builder: builder)),
             ),
           ),
         ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
-      if (reduceMotion) return child;
+      final Widget frost = _PageFrost(animation: animation);
+      if (reduceMotion) {
+        return Stack(fit: StackFit.expand, children: [frost, child]);
+      }
       final curved = CurvedAnimation(
         parent: animation,
         curve: AppMotion.morph,
         reverseCurve: AppMotion.morph,
       );
-      return FadeTransition(
-        // Opacity leads the scale slightly, so the dialog is already legible
-        // as it settles instead of popping into place at the last moment.
-        opacity: CurvedAnimation(
-          parent: animation,
-          curve: const Interval(0, 0.7, curve: AppMotion.emphasizedDecelerate),
-          reverseCurve: AppMotion.exit,
-        ),
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-          child: child,
-        ),
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          // Outside the fade: a blur inside it sees only the dialog's own layer,
+          // and would snap in once the fade ended.
+          frost,
+          FadeTransition(
+            // Opacity leads the scale slightly, so the dialog is already legible
+            // as it settles instead of popping into place at the last moment.
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: const Interval(
+                0,
+                0.7,
+                curve: AppMotion.emphasizedDecelerate,
+              ),
+              reverseCurve: AppMotion.exit,
+            ),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
+              child: child,
+            ),
+          ),
+        ],
       );
     },
   );
@@ -140,13 +157,15 @@ Future<T?> showAppModalSheet<T>({
     isDismissible: isDismissible,
     enableDrag: enableDrag,
     useSafeArea: useSafeArea,
-    backgroundColor: backgroundColor,
+    // The sheet draws its own pane of glass, a little in from the screen's
+    // edges, so the route's surface stays out of the way.
+    backgroundColor: Colors.transparent,
     barrierColor:
         barrierColor ??
         (isDark
-            ? Colors.black.withValues(alpha: 0.72)
-            : const Color(0x730F172A)),
-    shape: shape,
+            ? Colors.black.withValues(alpha: 0.55)
+            : const Color(0x590F172A)),
+    shape: const RoundedRectangleBorder(),
     // Retimed via sheetAnimationStyle rather than by handing in our own
     // transitionAnimationController: the route disposes controllers it creates
     // itself, whereas one we supply would be ours to dispose — and the only
@@ -160,6 +179,11 @@ Future<T?> showAppModalSheet<T>({
       final Widget content = padding == null
           ? builder(context)
           : Padding(padding: padding, child: builder(context));
+      Widget pane(Widget child) => FrostedGlass(
+        borderRadius: const BorderRadius.all(Radius.circular(30)),
+        color: backgroundColor,
+        child: Material(type: MaterialType.transparency, child: child),
+      );
 
       // How much of the sheet's own bottom edge the system covers.
       //
@@ -184,14 +208,15 @@ Future<T?> showAppModalSheet<T>({
         MediaQuery.viewPaddingOf(context).bottom,
       );
 
-      // Padding *outside* the scroll view, so the scroll viewport itself ends
-      // above the system bar and rows never travel underneath it mid-scroll.
-      // The sheet's Material still paints down to the screen edge, so the
-      // surface stays flush with the bottom of the display.
+      // Padding *outside* the pane, so it floats clear of the system bar and
+      // the keyboard, and rows never travel underneath either mid-scroll.
+      final EdgeInsets margin = const EdgeInsets.all(
+        sheetMargin,
+      ).copyWith(bottom: sheetMargin + bottomInset);
       if (selfSizing) {
         return Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          child: content,
+          padding: margin,
+          child: pane(content),
         );
       }
       // Cap at a fraction of the viewport and scroll the overflow. The
@@ -199,7 +224,7 @@ Future<T?> showAppModalSheet<T>({
       // taller than the cap still throws. The inset comes off the cap so the
       // sheet's overall height (content + inset) still honours it.
       return Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
+        padding: margin,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight:
@@ -207,9 +232,56 @@ Future<T?> showAppModalSheet<T>({
                         bottomInset)
                     .clamp(0.0, double.infinity),
           ),
-          child: SingleChildScrollView(child: content),
+          child: pane(SingleChildScrollView(child: content)),
         ),
       );
     },
+  );
+}
+
+/// Space between a sheet and the edges of the screen.
+const double sheetMargin = 8;
+
+/// The page behind a dialog, losing focus as the dialog arrives.
+class _PageFrost extends StatelessWidget {
+  const _PageFrost({required this.animation});
+
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Glass.blurs(context)) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, _) {
+          final double sigma = 14 * Curves.easeOut.transform(animation.value);
+          if (sigma < 0.2) return const SizedBox.expand();
+          return BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.mirror,
+            ),
+            child: const SizedBox.expand(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Lets the frosted page show through the dialog standing on it.
+class _GlassDialogTheme extends StatelessWidget {
+  const _GlassDialogTheme({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DialogTheme(
+    data: DialogTheme.of(
+      context,
+    ).copyWith(backgroundColor: Glass.floating(context)),
+    child: child,
   );
 }
