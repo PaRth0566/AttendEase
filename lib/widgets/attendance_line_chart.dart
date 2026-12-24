@@ -5,11 +5,11 @@ import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 
 import '../models/attendance_point.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_dimens.dart';
 import '../theme/app_motion.dart';
 import '../theme/attendance_chart_palette.dart';
 import '../utils/attendance_projection.dart';
 import 'attendance_history_chart.dart';
+import 'glass_tip.dart';
 
 const attendanceChartGestureHint =
     'Drag to inspect a date. Hold two fingers to compare dates.';
@@ -20,7 +20,6 @@ class AttendanceLineChart extends StatefulWidget {
   const AttendanceLineChart({
     super.key,
     required this.history,
-    this.subjectName,
     this.from,
     this.to,
     this.target,
@@ -32,7 +31,6 @@ class AttendanceLineChart extends StatefulWidget {
 
   final List<ProjPoint> history;
   final Animation<double>? scenarioReveal;
-  final String? subjectName;
   final DateTime? from;
   final DateTime? to;
   final double? target;
@@ -85,7 +83,6 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
   Widget build(BuildContext context) {
     final AttendanceLineChart(
       :history,
-      :subjectName,
       :from,
       :to,
       :target,
@@ -178,55 +175,76 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
               markerSurface: surface,
             ),
           ),
-          hoverTip: (day, dismiss) {
+          hoverLayer: (tip) => LiquidTipLayer(tip: tip),
+          hoverTip: (day, _) {
             final projectedDay =
                 forecastStart != null && day.isAfter(forecastStart);
-            final rows = projectedDay
-                ? [
-                    for (final (index, line) in projected.indexed)
-                      for (final point in line.points)
-                        if (point.day == day)
-                          (
-                            line.short,
-                            '${point.pct.toStringAsFixed(1)}%',
-                            seriesColors[index],
-                          ),
-                  ]
-                : [
-                    for (final point in history)
-                      if (point.day == day)
-                        (
-                          isForecast ? 'So far' : 'Running',
-                          '${point.pct.toStringAsFixed(1)}%',
-                          actualColor,
-                        ),
-                    if (target case final value?)
-                      (
-                        targetLabel,
-                        '${percent.format(value)}%',
-                        colors.onDangerContainer,
-                      ),
-                  ];
-            final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-            final width = math.min(184.0 * math.max(1, scale), bounds.maxWidth);
-            final x = geometry.x(day);
-            final left = x + width + 10 <= bounds.maxWidth
-                ? x + 10
-                : x - width - 10;
+            ProjPoint? on(List<ProjPoint> points) =>
+                points.where((point) => point.day == day).firstOrNull;
+            String value(double pct) => '${pct.toStringAsFixed(1)}%';
+            // The lines crossing this day, and the graph's own colours for them.
+            final entries = <GlassTipEntry>[];
+            final heights = <double>[];
+            if (projectedDay) {
+              for (final (index, line) in projected.indexed) {
+                if (on(line.points) case final point?) {
+                  heights.add(geometry.y(point.pct));
+                  entries.add((
+                    label: line.short,
+                    value: value(point.pct),
+                    color: seriesColors[index],
+                    dashed: true,
+                  ));
+                }
+              }
+            } else if (on(history) case final point?) {
+              heights.add(geometry.y(point.pct));
+              entries.add((
+                label: 'So far',
+                value: value(point.pct),
+                color: actualColor,
+                dashed: false,
+              ));
+              if (isForecast) {
+                if (target case final target?) {
+                  entries.add((
+                    label: targetLabel,
+                    value: '${percent.format(target)}%',
+                    color: colors.onDangerContainer,
+                    dashed: true,
+                  ));
+                }
+              }
+            }
+
+            final wanted = GlassTip.sizeFor(context, entries.length);
+            final width = math.min(wanted.width, bounds.maxWidth);
+            const gap = 16.0;
+            // Above the lines, clear of the finger. Under them when they run
+            // too near the top for that.
+            final above = heights.reduce(math.min) - gap - wanted.height;
+            final below = heights.reduce(math.max) + gap;
+            final top = above >= -12
+                ? above
+                : below + wanted.height <= bounds.maxHeight
+                ? below
+                : -12.0;
             return Positioned(
+              left: (geometry.x(day) - width / 2).clamp(
+                0.0,
+                bounds.maxWidth - width,
+              ),
+              top: top,
               width: width,
-              left: left.clamp(0.0, bounds.maxWidth - width),
-              top: geometry.plot.top,
-              child: _ChartTooltip(
+              height: wanted.height,
+              child: GlassTip(
                 title: [
-                  ?subjectName,
                   (isForecast ? DateFormat('EEE d MMM') : dayFormat).format(
                     day,
                   ),
                   if (projectedDay) 'Projected',
                 ].join(' · '),
-                rows: rows,
-                onTap: dismiss,
+                entries: entries,
               ),
             );
           },
@@ -240,96 +258,52 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
             final format = first.day.year == last.day.year
                 ? dayFormat
                 : DateFormat('d MMM yyyy');
-            return _ChartTooltip(
-              title: title,
-              titleColor: change.abs() < 1e-9
-                  ? scheme.onSurfaceVariant
-                  : change > 0
-                  ? colors.onSuccessContainer
-                  : colors.onDangerContainer,
-              rows: [
-                (
-                  '${format.format(first.day)} – ${format.format(last.day)}',
-                  '',
-                  null,
+            final scale = GlassTip.scaleOf(context);
+            final text = GlassTip.textStyle(context);
+            return SizedBox(
+              width: 168 * scale,
+              height: 72 * scale,
+              child: LiquidPane(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: text.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: change.abs() < 1e-9
+                                  ? scheme.onSurfaceVariant
+                                  : change > 0
+                                  ? colors.onSuccessContainer
+                                  : colors.onDangerContainer,
+                            ),
+                          ),
+                          Text(
+                            '${format.format(first.day)} – '
+                            '${format.format(last.day)}',
+                            style: text,
+                          ),
+                          Text(
+                            '${percent.format(first.pct)}% → '
+                            '${percent.format(last.pct)}%',
+                            style: text,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                (
-                  '${percent.format(first.pct)}% → ${percent.format(last.pct)}%',
-                  '',
-                  null,
-                ),
-              ],
+              ),
             );
           },
         );
       },
-    );
-  }
-}
-
-class _ChartTooltip extends StatelessWidget {
-  const _ChartTooltip({
-    required this.title,
-    required this.rows,
-    this.titleColor,
-    this.onTap,
-  });
-
-  final String title;
-  final Color? titleColor;
-  final List<(String, String, Color?)> rows;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tooltip = theme.tooltipTheme;
-    final text = tooltip.textStyle ?? theme.textTheme.bodySmall!;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: DecoratedBox(
-        decoration:
-            tooltip.decoration ??
-            BoxDecoration(
-              color: theme.colorScheme.surface,
-              borderRadius: AppDimens.brSm,
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-        child: Padding(
-          padding: tooltip.padding ?? const EdgeInsets.all(AppDimens.space8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AppDimens.space4,
-            children: [
-              Text(
-                title,
-                style: text.copyWith(
-                  color: titleColor,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              for (final (label, value, color) in rows)
-                if (value.isEmpty)
-                  Text(label, style: text)
-                else
-                  Row(
-                    spacing: AppDimens.space6,
-                    children: [
-                      if (color != null)
-                        Container(width: 8, height: 2, color: color),
-                      Expanded(child: Text(label, style: text)),
-                      Text(
-                        value,
-                        style: text.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

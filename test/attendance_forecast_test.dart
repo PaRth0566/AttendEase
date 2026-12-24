@@ -19,6 +19,7 @@ import 'package:attend_ease/utils/forecast_plan.dart';
 import 'package:attend_ease/widgets/attendance_history_chart.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/widgets/attendance_line_chart.dart';
+import 'package:attend_ease/widgets/glass_tip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -677,16 +678,12 @@ void main() {
             Offset(widget.geometry.x(day), widget.geometry.plot.center.dy);
         Finder appTooltipFor(String text) => find.ancestor(
           of: find.text(text),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is DecoratedBox &&
-                widget.decoration == theme.tooltipTheme.decoration,
-          ),
+          matching: find.byType(LiquidPane),
         );
 
         final finger = await tester.startGesture(point(lastDay));
         await finger.moveTo(point(projectedDay));
-        await tester.pump();
+        await tester.pumpAndSettle();
         final projected = appTooltipFor('Mon 21 Sep · Projected');
         expect(projected, findsOneWidget);
         for (final color in attendanceSeriesColors(theme.brightness)) {
@@ -697,12 +694,27 @@ void main() {
                 (widget) => widget is Container && widget.color == color,
               ),
             ),
-            findsOneWidget,
+            // Two dashes, as the graph draws a forecast.
+            findsNWidgets(2),
           );
         }
 
+        // The graph's legend, inside the tooltip.
+        for (final (label, value) in [
+          ('Attend all', '80.0%'),
+          ('Recent pace', '72.0%'),
+          ('Custom', '65.0%'),
+        ]) {
+          for (final text in [label, value]) {
+            expect(
+              find.descendant(of: projected, matching: find.text(text)),
+              findsOneWidget,
+            );
+          }
+        }
+
         await finger.up();
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(projected, findsNothing);
 
         final first = await tester.startGesture(point(firstDay));
@@ -792,11 +804,11 @@ void main() {
 
     final finger = await tester.startGesture(lastPoint);
     await finger.moveTo(firstPoint);
-    await tester.pump();
-    final dateTip = find.textContaining('Algorithms · 7 Sep');
+    await tester.pumpAndSettle();
+    final dateTip = find.textContaining('·  7 Sep');
     expect(dateTip, findsOneWidget);
     await finger.cancel();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(dateTip, findsNothing);
     final first = await tester.startGesture(firstPoint);
     final second = await tester.startGesture(lastPoint);
