@@ -11,6 +11,7 @@ import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_notices.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/glass_app_bar.dart';
+import '../../widgets/lens_switch.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/app_overlays.dart';
 import '../../theme/glass_surface.dart';
@@ -162,21 +163,26 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: on,
-          onChanged: _busy
-              ? null
-              : (on) {
-                  Haptics.selection();
-                  _setNightly(on);
-                },
-          secondary: Icon(Icons.nightlight_round, color: theme.colorScheme.primary),
-          title: const Text('Nightly fetch', style: TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text(
-            'Fetch automatically every night and get a notification — even if '
-            'you forget to open the app. It\'s silent from 10 PM to 7 AM.',
-            style: theme.textTheme.bodySmall,
+        MergeSemantics(
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            onTap: _busy
+                ? null
+                : () {
+                    Haptics.selection();
+                    _setNightly(!on);
+                  },
+            trailing: LensSwitch(
+              value: on,
+              onChanged: _busy ? null : _setNightly,
+            ),
+            leading: Icon(Icons.nightlight_round, color: theme.colorScheme.primary),
+            title: const Text('Nightly fetch', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              'Fetch automatically every night and get a notification — even if '
+              'you forget to open the app. It\'s silent from 10 PM to 7 AM.',
+              style: theme.textTheme.bodySmall,
+            ),
           ),
         ),
         if (on) ...[

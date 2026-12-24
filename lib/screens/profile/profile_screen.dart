@@ -29,7 +29,8 @@ import '../../widgets/app_tour.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
 import '../../widgets/pressable.dart';
-import '../../widgets/smooth_theme_switch.dart';
+import '../../widgets/lens_switch.dart';
+import '../../widgets/theme_crossfade.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../../widgets/terms_notice.dart';
 import '../dashboard/attendance_forecast_screen.dart';
@@ -1109,6 +1110,29 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
+  /// Fades the whole screen to the other theme.
+  void _setDarkMode(bool value) {
+    void apply() {
+      if (!mounted) return;
+      themeProvider.setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
+      SystemChrome.setSystemUIOverlayStyle(
+        value
+            ? SystemUiOverlayStyle.light.copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.black,
+              )
+            : SystemUiOverlayStyle.dark.copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.white,
+              ),
+      );
+      setState(() {});
+    }
+
+    final crossfade = ThemeCrossfade.maybeOf(context);
+    crossfade == null ? apply() : unawaited(crossfade.crossfade(apply));
+  }
+
   Widget _themeToggleTile() {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -1116,23 +1140,10 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     return _ProfileRow(
       icon: isDark ? Icons.dark_mode_rounded : Icons.wb_sunny_rounded,
       title: 'Dark mode',
-      trailing: SmoothThemeSwitch(
+      trailing: LensSwitch(
         value: isDark,
-        onChanged: (bool value) {
-          themeProvider.setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
-          SystemChrome.setSystemUIOverlayStyle(
-            value
-                ? SystemUiOverlayStyle.light.copyWith(
-                    statusBarColor: Colors.transparent,
-                    systemNavigationBarColor: Colors.black,
-                  )
-                : SystemUiOverlayStyle.dark.copyWith(
-                    statusBarColor: Colors.transparent,
-                    systemNavigationBarColor: Colors.white,
-                  ),
-          );
-          setState(() {});
-        },
+        slideFirst: true,
+        onChanged: _setDarkMode,
       ),
     );
   }
@@ -1144,9 +1155,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       icon: on ? Icons.vibration_rounded : Icons.mobile_off_rounded,
       title: 'Vibration',
       subtitle: 'A small buzz when you tap things',
-      trailing: SmoothThemeSwitch(
+      trailing: LensSwitch(
         value: on,
-        crossfadeTheme: false,
         onChanged: (value) {
           unawaited(Haptics.setEnabled(value));
           setState(() {});

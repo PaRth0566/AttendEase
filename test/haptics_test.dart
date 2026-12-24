@@ -1,7 +1,7 @@
 import 'package:attend_ease/services/auth_service.dart';
 import 'package:attend_ease/services/haptics.dart';
 import 'package:attend_ease/theme/app_theme.dart';
-import 'package:attend_ease/widgets/smooth_theme_switch.dart';
+import 'package:attend_ease/widgets/lens_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,9 +127,8 @@ void main() {
       StatefulBuilder(
         builder: (context, setState) => Column(
           children: [
-            SmoothThemeSwitch(
+            LensSwitch(
               value: Haptics.enabled,
-              crossfadeTheme: false,
               onChanged: (value) {
                 Haptics.setEnabled(value);
                 setState(() {});
@@ -142,7 +141,7 @@ void main() {
     );
     final prefs = await SharedPreferences.getInstance();
 
-    await tester.tap(find.byType(SmoothThemeSwitch));
+    await tester.tap(find.byType(LensSwitch));
     await tester.pumpAndSettle();
     expect(prefs.getBool(Haptics.preferenceKey), isFalse);
     expect(windowCalls, [false]);
@@ -153,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(played, isEmpty);
 
-    await tester.tap(find.byType(SmoothThemeSwitch));
+    await tester.tap(find.byType(LensSwitch));
     await tester.pumpAndSettle();
     expect(prefs.getBool(Haptics.preferenceKey), isTrue);
     expect(windowCalls, [false, true]);
