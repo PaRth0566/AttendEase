@@ -95,6 +95,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   int _loadSeq = 0;
   bool _isCalendarReady = false;
 
+  // The month shows at once, but the day under it only exists once the semester
+  // has loaded.
+  @override
+  bool get isReadyForTour => _isCalendarReady;
+
   // Heatmap: normalized UTC date -> status string
   Map<DateTime, String> _monthStatuses = {};
 

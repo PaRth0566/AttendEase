@@ -306,7 +306,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
 
   /// Switches to this segment's tab, waits for its first target to actually
   /// mount (the destination page builds lazily, and the dashboard may still be
-  /// loading), then highlights the segment's targets in order.
+  /// loading) and for the rest of the page to be ready, then highlights the
+  /// segment's targets in order. A target missing when its turn comes is
+  /// skipped, so starting too early would drop a step without a word.
   Future<void> _runTourSegment({int startAt = 0}) async {
     final segment = _tourSegment;
     final seg = AppTour.segments[segment];
@@ -314,7 +316,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // Let the slide settle before measuring/highlighting.
     await Future<void>.delayed(_pillSettleDelay);
     if (!mounted || _tourSegment != segment) return;
-    final ready = await _waitForTarget(seg.keys[startAt]);
+    final ready = await _waitForTarget(seg.keys[startAt], tab: seg.tab);
     if (!mounted || _tourSegment != segment) return;
     if (ready) {
       _tourFirstStep = startAt;
@@ -396,14 +398,19 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (mounted && _currentIndex != 0) _onTabSelected(0);
   }
 
-  /// Polls (bounded) until [key]'s showcase target is mounted and rendered.
+  /// Polls (bounded) until [key]'s showcase target is mounted and rendered, and
+  /// the page on [tab] has loaded. Out of time, the target alone is enough.
   Future<bool> _waitForTarget(
     GlobalKey key, {
+    required int tab,
     Duration timeout = const Duration(seconds: 3),
   }) async {
     final deadline = DateTime.now().add(timeout);
     while (mounted && _tourSegment != -1 && DateTime.now().isBefore(deadline)) {
-      if (_tour.isTargetRendered(key)) return true;
+      if (_tour.isTargetRendered(key) &&
+          (_pageState(tab)?.isReadyForTour ?? false)) {
+        return true;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 80));
     }
     return mounted && _tour.isTargetRendered(key);

@@ -17,4 +17,8 @@ import 'package:flutter/widgets.dart';
 abstract class TabPageState<T extends StatefulWidget> extends State<T> {
   /// Re-reads this page's data. Safe to call while the page is off-screen.
   Future<void> reloadData();
+
+  /// Whether everything the guided tour points at on this page is in place. A
+  /// page that shows part of itself before its data arrives says no until then.
+  bool get isReadyForTour => true;
 }
