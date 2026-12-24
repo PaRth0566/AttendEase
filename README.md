@@ -141,6 +141,8 @@ The local SAP PDF workflow runs without the analysis backend. See the [backend g
 
 > [!NOTE]
 > The project uses a vendored copy of `liquid_glass_widgets` 0.18.4 through `dependency_overrides`. Its patches cover the animated navigation indicator and clipping for the lightweight glass blur. [Vendored dependency notes](third_party/liquid_glass_widgets/README.attendease.md)
+>
+> The blur behind page titles is inspired by [expo-progressive-blur](https://github.com/rit3zh/expo-progressive-blur) by rit3zh. It is written from scratch and uses none of that project's code.
 
 ---
 

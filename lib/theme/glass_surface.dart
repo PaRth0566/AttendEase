@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../widgets/device_glass_scope.dart';
+import '../widgets/progressive_blur.dart';
 import 'app_dimens.dart';
 import 'glass_nav_theme.dart';
 
@@ -328,8 +332,9 @@ class FrostedGlass extends StatelessWidget {
 /// `extendBodyBehindAppBar`, and start the content at [GlassTopBar.inset].
 ///
 /// At the top of the page there is nothing under the title, so nothing is drawn.
-/// Past that, the best phones frost what passes under. The rest hide it, letting
-/// it fade out just below the title, which costs one gradient.
+/// Past that, Android 13 and up blurs what passes under, less and less toward
+/// the foot. Older versions hide it behind the title and let it fade in below,
+/// which costs one gradient.
 class GlassTopBar extends StatefulWidget {
   const GlassTopBar({super.key});
 
@@ -365,9 +370,13 @@ class _GlassTopBarState extends State<GlassTopBar> {
   /// How far the page has to scroll for the bar to be fully there.
   static const double _reveal = 20;
 
-  /// Without a blur, the strip at the bar's foot where content fades out. It
-  /// ends below the title, so nothing sharp is ever read through the words.
-  static const double _fadeOut = 14;
+  /// How far below the bar the page is still fading in. Paint only: the bar is
+  /// no taller, and nothing under this strip loses a touch.
+  static const double _tail = 36;
+
+  /// The strip at the bar's foot, below the title, where the tint may start to
+  /// go. Higher up it has the title to keep readable.
+  static const double _belowTitle = 10;
 
   /// 0 at the top of the page, 1 once content is under the bar. It stops
   /// changing past [_reveal], so a long scroll rebuilds nothing.
@@ -377,6 +386,8 @@ class _GlassTopBarState extends State<GlassTopBar> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Ready before the first scroll needs it.
+    if (_blurs(context)) unawaited(ProgressiveBlur.warmUp());
     final next = ScrollNotificationObserver.maybeOf(context);
     if (next == _observer) return;
     _observer?.removeListener(_onScroll);
@@ -403,47 +414,65 @@ class _GlassTopBarState extends State<GlassTopBar> {
   @override
   Widget build(BuildContext context) {
     final Color page = Theme.of(context).scaffoldBackgroundColor;
-    final bool frosts = Glass.blurs(context);
+    final bool blurs = _blurs(context);
     return IgnorePointer(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _covered,
-        builder: (context, t, _) {
-          if (t == 0) return const SizedBox.expand();
-          Widget fade(List<double> alphas, double middle) => DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  for (final alpha in alphas) page.withValues(alpha: alpha * t),
-                ],
-                stops: [0, middle, 1],
-              ),
-            ),
-            child: const SizedBox.expand(),
-          );
-          if (!frosts) {
-            return LayoutBuilder(
-              builder: (context, box) => fade(const [
-                1,
-                1,
-                0,
-              ], (1 - _fadeOut / box.maxHeight).clamp(0.0, 1.0)),
+      child: LayoutBuilder(
+        builder: (context, box) => ValueListenableBuilder<double>(
+          valueListenable: _covered,
+          builder: (context, covered, _) {
+            // Asked for less motion: the blur is there or it is not.
+            final double t = MediaQuery.disableAnimationsOf(context)
+                ? covered.ceilToDouble()
+                : covered;
+            if (t == 0) return const SizedBox.expand();
+            final double height = box.maxHeight + _tail;
+            final double titleEnd = ((box.maxHeight - _belowTitle) / height)
+                .clamp(0.0, 0.9);
+            return OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: height,
+              maxHeight: height,
+              child: blurs
+                  ? ProgressiveBlur(
+                      // Soft enough to be a shape and a colour behind the
+                      // title, not so soft that there is nothing left to see.
+                      sigma: 12,
+                      // Easing off from the status bar down, so the whole bar
+                      // is the fade rather than a strip at its foot.
+                      solidUntil: 0.22,
+                      saturation: 1.7,
+                      tint: page,
+                      // No more than the title needs: 4.5:1 over anything.
+                      // Heavier, and the bar reads as solid.
+                      tintTop: 0.6,
+                      tintSolidUntil: titleEnd,
+                      strength: t,
+                    )
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: ProgressiveBlur.fade(
+                          page,
+                          solidUntil: titleEnd,
+                          top: t,
+                        ),
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
             );
-          }
-          return ClipRect(
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(
-                sigmaX: 14 * t,
-                sigmaY: 14 * t,
-                tileMode: TileMode.mirror,
-              ),
-              child: fade(const [0.86, 0.72, 0.5], 0.6),
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
+  }
+
+  /// Every phone with the new look has the blur: by the shader, or in layers on
+  /// one that has no shaders. Older versions of Android go without, and so does
+  /// the website. See [DeviceGlassScope].
+  static bool _blurs(BuildContext context) {
+    if (kIsWeb || MediaQuery.highContrastOf(context)) return false;
+    return Glass.blurs(context) ||
+        (!ProgressiveBlur.isShaderSupported &&
+            DeviceGlassScope.hasNewLook(context));
   }
 }
 

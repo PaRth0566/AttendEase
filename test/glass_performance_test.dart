@@ -5,6 +5,7 @@ import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/glass_surface.dart';
 import 'package:attend_ease/widgets/app_overlays.dart';
 import 'package:attend_ease/widgets/glass_nav_bar.dart';
+import 'package:attend_ease/widgets/progressive_blur.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -52,8 +53,14 @@ class _Page extends StatelessWidget {
 void main() {
   // The headless renderer has no shaders, which would pin every tier to the
   // simplest one.
-  setUp(() => GlassQualityAdapter.skipStaticProbeForTesting = true);
-  tearDown(() => GlassQualityAdapter.skipStaticProbeForTesting = false);
+  setUp(() {
+    GlassQualityAdapter.skipStaticProbeForTesting = true;
+    ProgressiveBlur.debugShaderSupported = true;
+  });
+  tearDown(() {
+    GlassQualityAdapter.skipStaticProbeForTesting = false;
+    ProgressiveBlur.debugShaderSupported = null;
+  });
 
   Future<void> open(
     WidgetTester tester,

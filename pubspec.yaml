@@ -100,6 +100,8 @@ flutter:
   # The nav bar's glass. See lib/widgets/clear_glass.dart.
   shaders:
     - shaders/clear_glass.frag
+    # The blur behind page titles. See lib/widgets/progressive_blur.dart.
+    - shaders/progressive_blur.frag
 
   assets:
     - assets/icon/app_icon2.png
