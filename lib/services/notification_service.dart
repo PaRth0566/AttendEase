@@ -34,7 +34,9 @@ class NotificationService {
       'Tells you when AttendEase has fetched your latest attendance from SAP.';
 
   /// One id for every fetch result, so a newer one replaces the last rather
-  /// than stacking up a notification per night.
+  /// than stacking up a notification per night. Never 1002: that is the
+  /// "Fetching…" one (NightlyFetch.kt), and Android takes it down, whatever it
+  /// has since been replaced with, when the fetch ends.
   static const int _fetchResultId = 1001;
 
   static Future<void> _init() async {
@@ -79,6 +81,18 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
+  /// Takes down the last fetch's result, once something newer has made it out
+  /// of date: "Couldn't fetch attendance" is wrong as soon as a fetch works.
+  static Future<void> clearFetchResult() async {
+    if (kIsWeb) return;
+    try {
+      await _init();
+      await _plugin.cancel(id: _fetchResultId);
+    } catch (e) {
+      debugPrint('[Notify] could not clear: $e');
+    }
+  }
+
   /// Whether a notification at [now] should arrive without sound or vibration:
   /// 10 PM to 7 AM. A fetch that late may run while the student is asleep, and
   /// the result only has to be there in the morning.
@@ -87,13 +101,13 @@ class NotificationService {
 
   /// Shows (or replaces) the nightly fetch's result, silently at night (see
   /// [isQuietHour]). Tapping it opens the app.
-  static Future<void> showFetchResult({required String title, required String body, bool firstReport = false, bool dashboard = false}) async {
+  static Future<void> showFetchResult({required String title, required String body, bool dashboard = false}) async {
     if (kIsWeb) return;
     try {
       await _init();
       if (dashboard && !await enabled()) return;
       await _plugin.show(
-        id: firstReport ? 1002 : _fetchResultId,
+        id: _fetchResultId,
         payload: dashboard ? 'dashboard' : null,
         title: title,
         body: body,

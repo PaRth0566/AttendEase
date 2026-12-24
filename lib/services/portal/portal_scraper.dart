@@ -64,6 +64,8 @@ String periodName(int semester) => switch (semester) {
 /// apart; [userMessage] says each one to the student.
 ///
 /// * `invalid_credentials`: the portal rejected the ID or password.
+/// * `login_unconfirmed`: it asked a login that has worked before to sign in
+///   again. Once can be the portal's own trouble; twice in a row is a rejection.
 /// * `login_not_accepted`: the portal signed the student in, but its attendance
 ///   server refused the logon ticket that came with it.
 /// * `network`: the portal could not be reached.
@@ -80,6 +82,7 @@ class PortalException implements Exception {
   /// What to tell the student.
   String get userMessage => switch (code) {
         'invalid_credentials' => 'The SVKM portal rejected your ID or password.',
+        'login_unconfirmed' => 'The SVKM portal didn\'t let AttendEase sign in this time.',
         'login_not_accepted' => 'Your password is right, but SVKM\'s attendance page did not '
             'accept the login. Open Student Attendance on the SVKM portal in a browser. If it '
             'asks you to log on there too, contact your college.',
@@ -489,6 +492,8 @@ Future<String> _portalLogin(_Session s, String username, String password) async 
   while (location != null && hops++ < 5) {
     final next = await s.request('GET', portal.resolve(location),
         headers: {'accept': 'text/html,application/xhtml+xml'});
+    // A server in trouble has said nothing about the password.
+    if (next.statusCode >= 500) throw _badStatus('Page after login', next.statusCode);
     html = next.body;
     location = next.headers['location'];
   }

@@ -481,7 +481,7 @@ void main() {
       final next = DateTime.fromMillisecondsSinceEpoch(alarms.last, isUtc: true)
           .add(const Duration(hours: 5, minutes: 30));
       expect([next.hour, next.minute], [nightly.time.hour, nightly.time.minute]);
-      expect(posted.map((n) => n['id']), allowed ? [1002, 1001] : isEmpty);
+      expect(posted.map((n) => n['id']), allowed ? [1001] : isEmpty);
       if (allowed) {
         expect(posted.last['body'], contains('1/1'));
         expect(posted.every((n) => n['payload'] == 'dashboard'), isTrue);

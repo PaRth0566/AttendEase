@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart' show TimeOfDay, WidgetsFlutterBinding;
 import 'package:flutter/services.dart' show MethodChannel;
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/attendance_dao.dart';
@@ -216,6 +217,9 @@ class ScheduledFetchService {
   /// the student has been told or a later night's fetch works.
   static const String _missedKey = 'nightly_fetch_missed';
 
+  /// When the run now going began (epoch ms); gone once it has finished.
+  static const String _startedKey = 'nightly_fetch_started_at';
+
   /// How late a run must be before it counts as never having run. Well past the
   /// 10 minutes Android may hold it back, and the few a run can take.
   static const Duration _notRunAfter = Duration(minutes: 30);
@@ -228,7 +232,12 @@ class ScheduledFetchService {
     if (saved == null) return null;
     await prefs.remove(_missedKey);
     final reason = MissedFetchReason.values.asNameMap()[saved];
-    return reason == null || !canRun(prefs) ? null : MissedFetch(reason, schedule.time);
+    // Opening the app fetches too, and may have made up for it.
+    final madeUp = AutoRefreshService.fetchedSince(
+        prefs, AutoRefreshService.fetchWindowStart(DateTime.now()));
+    return reason == null || madeUp || !canRun(prefs)
+        ? null
+        : MissedFetch(reason, schedule.time);
   }
 
   /// How many times one night's fetch is tried. Each try signs in to the
@@ -352,9 +361,16 @@ class ScheduledFetchService {
     final now = DateTime.now();
     final saved = prefs.getInt(_nextAtKey);
     final pending = saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
-    // The first fetch has its own screen that says where it's at.
-    if (pending != null && !firstPending(prefs) && now.difference(pending) > _notRunAfter) {
-      await prefs.setString(_missedKey, MissedFetchReason.notRun.name);
+    final startedMs = prefs.getInt(_startedKey);
+    final started = startedMs == null ? null : DateTime.fromMillisecondsSinceEpoch(startedMs);
+    // A run that never came, or that began and was never heard from again. The
+    // first fetch has its own screen that says where it's at.
+    for (final due in [pending, started]) {
+      if (due == null || firstPending(prefs) || now.difference(due) <= _notRunAfter) continue;
+      if (due == started) await prefs.remove(_startedKey);
+      if (!AutoRefreshService.fetchedSince(prefs, AutoRefreshService.fetchWindowStart(due))) {
+        await prefs.setString(_missedKey, MissedFetchReason.notRun.name);
+      }
     }
     if (pending != null && pending.isAfter(now)) {
       await _schedule(pending);
@@ -414,7 +430,16 @@ class ScheduledFetchService {
       final fallback = firstRetryArmed ? now.add(_retryAfter)
           : _recurringAlarm(prefs, now, (await load()).time);
       await _schedule(fallback);
+    } else {
+      // Should this run be cut short, tomorrow's still happens, and the student
+      // hears about tonight on opening the app (see [ensureScheduled]).
+      await prefs.setInt(_startedKey, now.millisecondsSinceEpoch);
+      await _schedule(_recurringAlarm(prefs, now, (await load()).time));
     }
+    // Read before this run's own fetch overwrites it.
+    final fetchedBefore = AutoRefreshService.lastFetched(prefs);
+    final alreadyFetched = AutoRefreshService.fetchedSince(
+        prefs, AutoRefreshService.fetchWindowStart(now));
     NightlyFetchResult result;
     try {
       result = await const AutoRefreshService().scheduledFetch(now: now);
@@ -422,11 +447,13 @@ class ScheduledFetchService {
       result = NightlyFetchResult(NightlyOutcome.failed, '$e');
     }
     debugPrint('[Nightly] ${result.outcome}: ${result.message ?? ''}');
+    final success = result.outcome == NightlyOutcome.updated || result.outcome == NightlyOutcome.upToDate;
     await prefs.reload();
+    await prefs.remove(_startedKey);
+    if (success) await prefs.remove(_missedKey);
     if (!canRun(prefs)) return;
 
     if (first != prefs.getInt(firstFetchKey)) return;
-    final success = result.outcome == NightlyOutcome.updated || result.outcome == NightlyOutcome.upToDate;
     if (first != null && success) {
       await finishFirstReport(first, result, now);
       return;
@@ -450,16 +477,46 @@ class ScheduledFetchService {
         await _schedule(now.add(_offlineRetryAfter));
         return;
       }
-      if (first == null) await prefs.setString(_missedKey, MissedFetchReason.offline.name);
-    } else if (result.outcome == NightlyOutcome.updated ||
-        result.outcome == NightlyOutcome.upToDate) {
-      await prefs.remove(_missedKey);
+      if (first == null && !alreadyFetched) {
+        await prefs.setString(_missedKey, MissedFetchReason.offline.name);
+      }
     }
     await prefs.remove(_failedTriesKey);
     await prefs.remove(_failedWindowKey);
 
-    await _notify(result);
-    await _schedule(_recurringAlarm(prefs, at ?? DateTime.now(), (await load()).time));
+    final next = _recurringAlarm(prefs, at ?? DateTime.now(), (await load()).time);
+    if (success) {
+      await prefs.remove(_toldIssueKey);
+      await _notify(result, next: next, since: fetchedBefore);
+    } else if (result.outcome == NightlyOutcome.rejected ||
+        (!alreadyFetched && await _isNews(prefs, result, now))) {
+      // With tonight's attendance already in, a run that fails costs nothing.
+      // A rejected password does: it stops every fetch from here on.
+      await _notify(result, next: next);
+    }
+    await _schedule(next);
+  }
+
+  /// The last standing problem the student was told about, and when.
+  static const String _toldIssueKey = 'nightly_fetch_told_issue';
+
+  /// Whether a failed run is worth a notification. A semester that hasn't
+  /// started stays that way for weeks, so the same standing problem is
+  /// repeated once a week rather than every night.
+  static Future<bool> _isNews(
+    SharedPreferences prefs,
+    NightlyFetchResult result,
+    DateTime now,
+  ) async {
+    if (result.outcome != NightlyOutcome.needsAttention) return true;
+    final told = prefs.getString(_toldIssueKey)?.split('|');
+    if (told != null && told.length == 2 && told[1] == result.message) {
+      final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(told[0]) ?? 0);
+      if (now.difference(at).inDays < 7) return false;
+    }
+    await prefs.setString(
+        _toldIssueKey, '${now.millisecondsSinceEpoch}|${result.message ?? ''}');
+    return true;
   }
 
   /// Completes daytime setup after a SAP fetch or a manually imported PDF.
@@ -474,12 +531,10 @@ class ScheduledFetchService {
     await prefs.remove(_failedWindowKey);
     if (result != null) {
       await NotificationService.showFetchResult(
-        firstReport: true,
         dashboard: true,
         title: 'Your first SAP report is ready',
-        body: 'Tap to open your attendance dashboard.',
+        body: '${await _summary() ?? ''}\nTap to open your dashboard.'.trim(),
       );
-      await _notify(result, dashboard: true);
     }
     final nightly = await load();
     if (canRun(prefs)) await _schedule(_recurringAlarm(prefs, now, nightly.time));
@@ -497,44 +552,68 @@ class ScheduledFetchService {
     return before + 1;
   }
 
-  static Future<void> _notify(NightlyFetchResult result, {bool dashboard = false}) async {
-    switch (result.outcome) {
-      case NightlyOutcome.skipped:
-        return;
-      case NightlyOutcome.updated:
-        await NotificationService.showFetchResult(
-          dashboard: dashboard, title: 'Attendance updated',
-          body: await _summary() ?? 'Your latest attendance has been fetched from SAP.',
-        );
-      case NightlyOutcome.upToDate:
-        final summary = await _summary();
-        await NotificationService.showFetchResult(
-          dashboard: dashboard, title: 'Attendance is up to date',
-          body: summary == null ? 'No new lectures on SAP since the last fetch.' : 'No new lectures. $summary',
-        );
-      case NightlyOutcome.rejected:
-        await NotificationService.showFetchResult(
-          title: 'SAP password rejected',
-          body: 'The nightly fetch couldn\'t sign in. Update your password in '
-              'Profile → Auto-Refresh from SAP.',
-        );
-      case NightlyOutcome.needsAttention:
-        await NotificationService.showFetchResult(
-          title: 'Attendance not updated',
-          body: result.message ?? 'Open AttendEase and fetch from the dashboard to check.',
-        );
-      case NightlyOutcome.offline:
-        await NotificationService.showFetchResult(
-          title: 'Couldn\'t fetch attendance last night',
-          body: 'Your phone had no internet. Open AttendEase to pick a time when it\'s usually on.',
-        );
-      case NightlyOutcome.failed:
-        await NotificationService.showFetchResult(
-          title: 'Couldn\'t fetch attendance tonight',
-          body: '${result.message ?? 'The SVKM portal couldn\'t be reached.'}\n'
-              'AttendEase will try again tomorrow night.',
-        );
-    }
+  static Future<void> _notify(
+    NightlyFetchResult result, {
+    required DateTime next,
+    DateTime? since,
+  }) async {
+    final text = notificationFor(
+      result,
+      next: next,
+      since: since,
+      summary: await _summary(),
+    );
+    if (text == null) return;
+    await NotificationService.showFetchResult(title: text.title, body: text.body);
+  }
+
+  /// What to tell the student about a run: only what is true of it. [next] is
+  /// when the fetch runs again, [since] when attendance was last fetched
+  /// before it, and [summary] where the student stands now. Null: nothing.
+  @visibleForTesting
+  static ({String title, String body})? notificationFor(
+    NightlyFetchResult result, {
+    required DateTime next,
+    DateTime? since,
+    String? summary,
+  }) {
+    String clock(DateTime at) => DateFormat('EEE, h:mm a').format(at);
+    final standing = summary == null ? '' : '\n$summary';
+    return switch (result.outcome) {
+      NightlyOutcome.skipped => null,
+      NightlyOutcome.updated => (
+        title: 'Attendance updated',
+        body: '${result.message ?? 'SAP has new attendance for you.'}$standing',
+      ),
+      NightlyOutcome.upToDate => (
+        title: 'No new attendance',
+        body: since == null
+            ? 'SAP has nothing new yet.$standing'
+            : 'Nothing new on SAP since ${clock(since)}.$standing',
+      ),
+      NightlyOutcome.rejected => (
+        title: 'SAP password rejected',
+        body:
+            'The SVKM portal didn\'t accept your saved password, so AttendEase '
+            'has stopped trying. Update it in Profile → Auto-Refresh from SAP.',
+      ),
+      NightlyOutcome.needsAttention => (
+        title: 'Attendance not updated',
+        body: result.message ?? 'Open AttendEase and fetch from the dashboard to check.',
+      ),
+      NightlyOutcome.offline => (
+        title: 'Couldn\'t fetch your attendance',
+        body:
+            'Your phone had no internet. Next try: ${clock(next)}. '
+            'Open AttendEase to pick a time when it\'s usually on.',
+      ),
+      NightlyOutcome.failed => (
+        title: 'Couldn\'t fetch your attendance',
+        body:
+            '${result.message ?? 'The SVKM portal couldn\'t be reached.'}\n'
+            'Next try: ${clock(next)}.',
+      ),
+    };
   }
 
   /// "Sem 6 · 82.4% overall (311/377 lectures)" for the semester just

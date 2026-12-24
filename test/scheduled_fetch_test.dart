@@ -283,14 +283,21 @@ void main() {
             }),
           );
 
+      final tomorrow = nine.add(const Duration(days: 1));
+      // The next night's run starts at a random second of the chosen minute.
+      final isTomorrow = predicate<DateTime>(
+        (at) => at.difference(tomorrow).inSeconds >= 0 && at.difference(tomorrow).inSeconds < 60,
+        'the next night',
+      );
       await run(nine);
       await run(nine.add(quarter));
       await run(nine.add(quarter * 2));
-      final tomorrow = nine.add(const Duration(days: 1));
-      expect(scheduled.take(2), [nine.add(quarter), nine.add(quarter * 2)]);
-      // The next night's run starts at a random second of the chosen minute.
-      expect(scheduled, hasLength(3));
-      expect(scheduled.last.difference(tomorrow).inSeconds, inInclusiveRange(0, 59));
+      // Every run first makes sure of the next night, in case it is cut short.
+      expect(scheduled, [
+        isTomorrow, nine.add(quarter), //
+        isTomorrow, nine.add(quarter * 2),
+        isTomorrow, isTomorrow,
+      ]);
       expect(requests, ScheduledFetchService.maxTries);
 
       // The next night starts over.

@@ -1,11 +1,16 @@
+import 'dart:async' show unawaited;
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../database/db_helper.dart';
 import 'app_refresh_bus.dart';
 import 'attendance_report_sync_service.dart';
 import 'cloud_sync_service.dart';
+import 'fetch_change.dart';
+import 'notification_service.dart';
 import 'portal/portal_credentials_store.dart';
 import 'scheduled_fetch_service.dart';
 import 'portal/portal_scraper.dart';
@@ -102,6 +107,9 @@ class AutoRefreshService {
   // retrying it (a repeated bad login risks locking the SVKM account). Cleared
   // on a successful enroll or manual fetch.
   static const _rejectedKey = 'auto_refresh_creds_rejected';
+  // Set when the portal asked a working login to sign in again. See
+  // [_scrapeAndImport].
+  static const _doubtedKey = 'auto_refresh_login_doubted';
   // Legacy: the semester start date the student used to pick by hand. Fetch
   // windows now follow the semester calendar; only cleared on disenroll.
   static const _legacyTermStartKey = 'portal_term_start';
@@ -124,6 +132,15 @@ class AutoRefreshService {
 
   static bool credentialsRejected(SharedPreferences prefs) =>
       prefs.getBool(_rejectedKey) ?? false;
+
+  /// Whether attendance has been fetched since [moment], by any route.
+  static bool fetchedSince(SharedPreferences prefs, DateTime moment) =>
+      (prefs.getInt(_lastFetchedKey) ?? 0) >= moment.millisecondsSinceEpoch;
+
+  static DateTime? lastFetched(SharedPreferences prefs) {
+    final ms = prefs.getInt(_lastFetchedKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
 
   static bool isPaused(SharedPreferences prefs) =>
       prefs.getBool(_pausedKey) ?? false;
@@ -164,6 +181,10 @@ class AutoRefreshService {
     try {
       final check = await _scrapeAndImport();
       debugPrint('[AutoRefresh] on open: ${check.message}');
+      if (check.imported || check.unchanged) {
+        // Whatever last night's notification said is out of date now.
+        unawaited(NotificationService.clearFetchResult());
+      }
       if (check.imported) AppRefreshBus.instance.refreshAll();
       return check.imported;
     } catch (e) {
@@ -199,6 +220,7 @@ class AutoRefreshService {
     if (!await _store.has()) return const NightlyFetchResult(NightlyOutcome.skipped);
 
     try {
+      final before = await _records();
       final check = await _scrapeAndImport(firstFetch: prefs.getInt(ScheduledFetchService.firstFetchKey));
       if (check.needsConfirmation) {
         return const NightlyFetchResult(
@@ -206,10 +228,15 @@ class AutoRefreshService {
             'The report looked like a different student or course. Open '
             'AttendEase and fetch from the dashboard to check.');
       }
-      return NightlyFetchResult(
-        check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate,
-        check.message,
-      );
+      final after = await _records();
+      if (before == null || after == null) {
+        return NightlyFetchResult(
+            check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate);
+      }
+      final change = before.changeTo(after);
+      return change.isNothing
+          ? const NightlyFetchResult(NightlyOutcome.upToDate)
+          : NightlyFetchResult(NightlyOutcome.updated, change.summary);
     } on PortalException catch (e) {
       if (e.code == 'invalid_credentials') {
         return const NightlyFetchResult(NightlyOutcome.rejected);
@@ -224,10 +251,25 @@ class AutoRefreshService {
         return NightlyFetchResult(NightlyOutcome.needsAttention, e.userMessage);
       }
       return NightlyFetchResult(NightlyOutcome.failed, e.userMessage);
+    } on FormatException catch (e) {
+      // Written for the student: which semester came instead, or what the
+      // report lacked.
+      return NightlyFetchResult(NightlyOutcome.failed, e.message);
     } catch (e) {
       debugPrint('[Nightly] $e');
-      return const NightlyFetchResult(
-          NightlyOutcome.failed, 'The report from the SVKM portal could not be read.');
+      return const NightlyFetchResult(NightlyOutcome.failed,
+          'Something went wrong while updating your attendance.');
+    }
+  }
+
+  /// SAP's lectures as stored now, or null if they can't be read. They only
+  /// word the notification, so that must not stand in the way of a fetch.
+  static Future<SapRecords?> _records() async {
+    try {
+      return await SapRecords.read(await DBHelper.instance.database);
+    } catch (e) {
+      debugPrint('[Nightly] could not compare: $e');
+      return null;
     }
   }
 
@@ -301,8 +343,11 @@ class AutoRefreshService {
       final first = prefs.getInt(ScheduledFetchService.firstFetchKey);
       final check = await _scrapeAndImport(confirmReplace: confirmReplace, firstFetch: first, manual: true);
       if (first != null && (check.imported || check.unchanged)) {
-        await ScheduledFetchService.finishFirstReport(first,
-            NightlyFetchResult(check.imported ? NightlyOutcome.updated : NightlyOutcome.upToDate), DateTime.now());
+        // No notification: the student is here, watching it happen.
+        await ScheduledFetchService.finishFirstReport(first, null, DateTime.now());
+      }
+      if (check.imported || check.unchanged) {
+        unawaited(NotificationService.clearFetchResult());
       }
       if (check.imported) {
         AppRefreshBus.instance.refreshAll();
@@ -562,7 +607,16 @@ class AutoRefreshService {
     try {
       session = await const PortalScraper().signIn(creds.username, creds.password);
     } on PortalException catch (e) {
-      if (e.code == 'invalid_credentials') await prefs.setBool(_rejectedKey, true);
+      if (e.code != 'invalid_credentials') rethrow;
+      // A portal under load shows its login form again to a good password too.
+      // In the background, a login that has worked before gets one more try
+      // later on before the student is told to change it.
+      final doubted = prefs.containsKey(_doubtedKey);
+      if (!manual && !doubted && prefs.containsKey(_lastFetchedKey)) {
+        await prefs.setBool(_doubtedKey, true);
+        throw PortalException('login_unconfirmed', 'Login form shown again; will retry.');
+      }
+      await prefs.setBool(_rejectedKey, true);
       rethrow;
     }
 
@@ -593,6 +647,7 @@ class AutoRefreshService {
       await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
       await prefs.remove(_openFailedKey);
       await prefs.remove(_rejectedKey);
+      await prefs.remove(_doubtedKey);
       if (result != null) {
         await setCurrentSemester(report.semester);
         wrote = !result.unchanged;
@@ -689,6 +744,9 @@ class AutoRefreshService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_openFailedKey);
     await prefs.remove(_rejectedKey);
+    await prefs.remove(_doubtedKey);
+    // "SAP password rejected" is no longer true.
+    unawaited(NotificationService.clearFetchResult());
     return warning;
   }
 
@@ -699,6 +757,7 @@ class AutoRefreshService {
     await prefs.remove(_lastFetchedKey);
     await prefs.remove(_openFailedKey);
     await prefs.remove(_rejectedKey);
+    await prefs.remove(_doubtedKey);
     await prefs.remove(ScheduledFetchService.firstFetchKey);
     await prefs.remove(ScheduledFetchService.firstIssueKey);
     await prefs.remove(_legacyTermStartKey);
