@@ -16,6 +16,7 @@ import '../../utils/calculation_utils.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_line_chart.dart';
 import '../../theme/glass_surface.dart';
+import '../../widgets/glass_app_bar.dart';
 
 class SubjectDetailScreen extends StatefulWidget {
   final Subject subject;
@@ -345,7 +346,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         // Room for a two-line subject name (see the title below) — the default
         // 56 clips the second line at a larger system font.
         toolbarHeight: _toolbarHeight,

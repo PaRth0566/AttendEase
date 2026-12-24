@@ -10,6 +10,7 @@ import '../../services/haptics.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
 import '../../theme/glass_surface.dart';
+import '../../widgets/glass_app_bar.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -150,7 +151,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor, // ✅ Dynamic background
-      appBar: AppBar(
+      appBar: GlassAppBar(
         backgroundColor: Colors.transparent, // ✅ Adheres to theme naturally
         elevation: 0,
       ),

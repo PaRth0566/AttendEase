@@ -69,9 +69,7 @@ class GlassActionButton extends StatelessWidget {
     );
 
     // The same test GlassNavBar makes, so the two always wear the same glass.
-    final bool clear =
-        GlassNavTheme.qualityOf(context) == GlassQuality.premium &&
-        ClearGlass.isReady;
+    final bool clear = GlassNavTheme.isClear(context);
 
     // GlassButton lays its content out in a bare Align, which has no
     // widthFactor and so grows to whatever width it is offered. A null width

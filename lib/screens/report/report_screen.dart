@@ -20,6 +20,7 @@ import '../../theme/app_dimens.dart';
 import '../../theme/container_transform.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pressable.dart';
 import 'subject_detail_screen.dart';
 import '../../theme/glass_surface.dart';
@@ -730,7 +731,7 @@ class _ReportScreenState extends State<ReportScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         flexibleSpace: const GlassTopBar(),
         title: Text(
           'Analytics & Reports',
@@ -744,9 +745,12 @@ class _ReportScreenState extends State<ReportScreen> {
         actions: [
           if (_reportGenerated && _totalLectures > 0)
             IconButton(
-              icon: Icon(
-                Icons.file_download_outlined,
-                color: theme.colorScheme.primary,
+              icon: GlassCircle(
+                child: Icon(
+                  Icons.file_download_outlined,
+                  size: 22,
+                  color: theme.colorScheme.primary,
+                ),
               ),
               onPressed: _showExportOptions,
             ),

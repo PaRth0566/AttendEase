@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -9,7 +10,22 @@ import 'package:flutter/rendering.dart';
 /// The look is that of FinFlow's nav bar. The shader is a port of its Android
 /// one; see the note in `shaders/clear_glass.frag`.
 class ClearGlass extends StatefulWidget {
-  const ClearGlass({super.key, required this.child});
+  const ClearGlass({
+    super.key,
+    this.softens = true,
+    this.drops,
+    required this.child,
+  });
+
+  /// Whether it blurs the page a little before bending it. Off where the page
+  /// is already blurred, which saves a pass.
+  final bool softens;
+
+  /// Drops to draw in place of the capsule. See `GlassDrops`.
+  final Set<GlassDropBox>? drops;
+
+  /// The most [drops] the shader takes.
+  static const int maxDrops = 3;
 
   final Widget child;
 
@@ -39,6 +55,8 @@ class _ClearGlassState extends State<ClearGlass> {
   @override
   Widget build(BuildContext context) => _ClearGlassBox(
     shader: _shader,
+    softens: widget.softens,
+    drops: widget.drops,
     dark: Theme.of(context).brightness == Brightness.dark,
     pixelRatio: MediaQuery.devicePixelRatioOf(context),
     child: widget.child,
@@ -48,18 +66,22 @@ class _ClearGlassState extends State<ClearGlass> {
 class _ClearGlassBox extends SingleChildRenderObjectWidget {
   const _ClearGlassBox({
     required this.shader,
+    required this.softens,
+    required this.drops,
     required this.dark,
     required this.pixelRatio,
     required super.child,
   });
 
   final ui.FragmentShader shader;
+  final bool softens;
+  final Set<GlassDropBox>? drops;
   final bool dark;
   final double pixelRatio;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderClearGlass(shader, dark, pixelRatio);
+      _RenderClearGlass(shader, softens, drops, dark, pixelRatio);
 
   @override
   void updateRenderObject(
@@ -67,6 +89,8 @@ class _ClearGlassBox extends SingleChildRenderObjectWidget {
     _RenderClearGlass renderObject,
   ) {
     renderObject
+      ..softens = softens
+      ..drops = drops
       ..dark = dark
       ..pixelRatio = pixelRatio
       ..markNeedsPaint();
@@ -74,9 +98,17 @@ class _ClearGlassBox extends SingleChildRenderObjectWidget {
 }
 
 class _RenderClearGlass extends RenderProxyBox {
-  _RenderClearGlass(this.shader, this.dark, this.pixelRatio);
+  _RenderClearGlass(
+    this.shader,
+    this.softens,
+    this.drops,
+    this.dark,
+    this.pixelRatio,
+  );
 
   final ui.FragmentShader shader;
+  bool softens;
+  Set<GlassDropBox>? drops;
   bool dark;
   double pixelRatio;
 
@@ -86,14 +118,28 @@ class _RenderClearGlass extends RenderProxyBox {
   @override
   bool get alwaysNeedsCompositing => true;
 
+  /// How far a drop at full stretch reaches for its neighbours, in points. It
+  /// meets the one it is pulled toward and lets go of the one behind it.
+  static const double _reach = 15;
+
+  /// Where [box] is drawn, which is not its size while something scales it.
+  static Rect _drawn(RenderBox box) => MatrixUtils.transformRect(
+    box.getTransformTo(null),
+    Offset.zero & box.size,
+  );
+
   void _setUniforms() {
-    // Where it is drawn, which is not its size while something scales it.
-    final Rect drawn = MatrixUtils.transformRect(
-      getTransformTo(null),
-      Offset.zero & size,
-    );
+    final List<GlassDropBox>? drops = this.drops
+        ?.where((box) => box.hasSize)
+        .take(ClearGlass.maxDrops)
+        .toList();
+    final List<Rect>? rects = drops?.map(_drawn).toList();
+    final Rect drawn = _drawn(this);
     final Offset center = drawn.center * pixelRatio;
-    final double extent = drawn.shortestSide;
+    // A drop's own size, so that the bend holds still while it stretches.
+    final double extent = drops == null || drops.isEmpty
+        ? drawn.shortestSide
+        : drops.first.size.shortestSide;
     final double d = pixelRatio;
     final values = <double>[
       center.dx, center.dy, //
@@ -107,6 +153,33 @@ class _RenderClearGlass extends RenderProxyBox {
       dark ? 0 : 0.2,
       0, 0, 0, dark ? 0.16 : 0.05,
       dark ? 0.2588 : -0.2756, dark ? 1 : 0.55,
+      if (rects != null)
+        for (var i = 0; i < ClearGlass.maxDrops; i++)
+          if (i < rects.length) ...[
+            rects[i].center.dx * d,
+            rects[i].center.dy * d,
+            rects[i].height / 2 * d,
+            math.max(0, rects[i].width - rects[i].height) / 2 * d,
+          ] else
+          // A spare one, far out of sight.
+          ...[
+            -100000,
+            -100000,
+            0,
+            0,
+          ]
+      else
+        ...List.filled(ClearGlass.maxDrops * 4, 0),
+      // Never quite 0, which asks for the capsule.
+      drops == null
+          ? 0
+          : math.max(
+              0.01,
+              _reach *
+                  d *
+                  drops.fold(0, (most, b) => math.max(most, b.stretch)),
+            ),
+      drops == null || dark ? 0 : 0.12,
     ];
     // 0 and 1 are the texture size, which the engine fills in.
     for (final (i, value) in values.indexed) {
@@ -122,29 +195,39 @@ class _RenderClearGlass extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final Rect bounds = Offset.zero & size;
-    context.pushClipRRect(
-      true,
-      offset,
-      bounds,
-      RRect.fromRectAndRadius(bounds, Radius.circular(size.shortestSide / 2)),
-      (context, offset) => context.pushLayer(
-        BackdropFilterLayer(
-          filter: ui.ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma),
-        ),
-        (_, _) {},
+    if (softens) {
+      context.pushClipRRect(
+        true,
         offset,
-      ),
-    );
-    // Two more pixels all round, for the line of light outside the edge.
+        bounds,
+        RRect.fromRectAndRadius(bounds, Radius.circular(size.shortestSide / 2)),
+        (context, offset) => context.pushLayer(
+          BackdropFilterLayer(
+            filter: ui.ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma),
+          ),
+          (_, _) {},
+          offset,
+        ),
+      );
+    }
+    // Two more pixels all round, for the line of light outside the edge. Drops
+    // need room to swell and lean.
     context.pushClipRect(
       true,
       offset,
-      bounds.inflate(2),
+      bounds.inflate(drops == null ? 2 : 14),
       (context, offset) =>
           context.pushLayer(_LensLayer(_currentLens), (_, _) {}, offset),
     );
     super.paint(context, offset);
   }
+}
+
+/// One of [ClearGlass.drops]: a circle, or longer than it is tall.
+mixin GlassDropBox on RenderBox {
+  /// How far it is pulled out of place, 0 to 1. Drops only run together while
+  /// one of them is.
+  double stretch = 0;
 }
 
 /// The bend, aimed afresh every frame.

@@ -8,6 +8,7 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/report_replace_dialog.dart';
 import '../../theme/glass_surface.dart';
@@ -135,7 +136,7 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         flexibleSpace: const GlassTopBar(),
         title: const Text('Sync New Report'),
         backgroundColor: Colors.transparent,

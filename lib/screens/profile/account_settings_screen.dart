@@ -13,6 +13,7 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
 
@@ -503,7 +504,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         title: const Text('Account Settings'),
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassTopBar(),

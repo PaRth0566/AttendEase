@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_dimens.dart';
+import '../../widgets/glass_app_bar.dart';
 import 'faq_data.dart';
 import '../../widgets/app_tooltip.dart';
 
@@ -46,7 +47,7 @@ class _FaqScreenState extends State<FaqScreen> {
     final searching = _query.trim().isNotEmpty;
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Questions / FAQ')),
+      appBar: GlassAppBar(title: const Text('Questions / FAQ')),
       body: Column(
         children: [
           _searchField(theme),

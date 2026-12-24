@@ -4,7 +4,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../theme/glass_nav_theme.dart';
-import 'clear_glass.dart';
 import 'glass_rim.dart';
 import 'jelly_nav_bar.dart';
 
@@ -42,7 +41,7 @@ class GlassNavBar extends StatelessWidget {
     final Brightness brightness = Theme.of(context).brightness;
     final GlassQuality quality = GlassNavTheme.qualityOf(context);
     final bool bends = quality == GlassQuality.premium;
-    if (bends && ClearGlass.isReady) {
+    if (GlassNavTheme.isClear(context)) {
       return JellyNavBar(
         labels: labels,
         selectedIndex: selectedIndex,

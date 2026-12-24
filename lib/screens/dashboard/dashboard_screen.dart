@@ -28,6 +28,7 @@ import '../../widgets/app_tour.dart';
 import '../../widgets/beak_bubble.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/dashboard_actions.dart';
+import '../../widgets/glass_drops.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/sync_conflict_dialog.dart';
@@ -533,30 +534,37 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
         // [AppRefreshBus], so `_loadDashboardData` here is not what updates the
         // screen — this page is reloaded along with the others.
         actions: [
-          if (!kIsWeb)
-            AppTour.step(
-              context,
-              key: AppTour.dashFetch,
-              targetRadius: 20,
-              targetInsets: AutoFetchAction.padding,
-              title: 'Fetch from SAP',
-              description:
-                  'Pull your latest attendance straight from the SVKM portal — '
-                  'no manual download needed.',
-              child: const AutoFetchAction(),
+          GlassDrops(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!kIsWeb)
+                  AppTour.step(
+                    context,
+                    key: AppTour.dashFetch,
+                    targetRadius: 20,
+                    targetInsets: AutoFetchAction.padding,
+                    title: 'Fetch from SAP',
+                    description:
+                        'Pull your latest attendance straight from the SVKM portal — '
+                        'no manual download needed.',
+                    child: const AutoFetchAction(),
+                  ),
+                AppTour.step(
+                  context,
+                  key: AppTour.dashPortal,
+                  targetRadius: 20,
+                  targetInsets: SapPortalAction.padding,
+                  title: 'Open the SAP portal',
+                  description:
+                      'Opens the attendance portal in your browser, if you’d '
+                      'rather download the report yourself.',
+                  child: const SapPortalAction(),
+                ),
+                const SyncReportAction(),
+              ],
             ),
-          AppTour.step(
-            context,
-            key: AppTour.dashPortal,
-            targetRadius: 20,
-            targetInsets: SapPortalAction.padding,
-            title: 'Open the SAP portal',
-            description:
-                'Opens the attendance portal in your browser, if you’d '
-                'rather download the report yourself.',
-            child: const SapPortalAction(),
           ),
-          const SyncReportAction(),
           if (kIsWeb) WebsiteButton(compact: AppBreakpoints.isMobile(context)),
         ],
       ),

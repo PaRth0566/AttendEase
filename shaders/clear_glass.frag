@@ -4,9 +4,9 @@ precision highp float;
 
 // A port of FinFlow's nav bar glass: `GlassMaterialShader` in its
 // glass-menu-android module, vendored there from rit3zh/expo-glass-custom-menu
-// (MIT, see clear_glass.LICENSE). Only the resting capsule is ported: no merging
-// with a second shape, no press light. Its shadow is left out because at rest
-// it is about 1% black.
+// (MIT, see clear_glass.LICENSE). Only the resting capsule is ported: no press
+// light, and no shadow, which at rest is about 1% black. The drops that run
+// together, and their shadow, are AttendEase's own.
 uniform vec2 uSize;        // set by the engine: the page's texture, in pixels
 uniform vec2 uCenter;      // the capsule, in pixels
 uniform vec2 uHalf;
@@ -17,6 +17,10 @@ uniform vec4 uFace;        // saturation, black, white, roll-off
 uniform float uFill;
 uniform vec4 uTint;
 uniform vec2 uLight;       // key threshold, rim strength
+uniform vec4 uDropA;       // drops to draw instead of the capsule: x, y, radius,
+uniform vec4 uDropB;       // and how far each end is drawn out sideways
+uniform vec4 uDropC;
+uniform vec2 uJoin;        // reach of the necks between them (0: the capsule), shadow
 uniform sampler2D uPage;
 
 out vec4 fragColor;
@@ -49,6 +53,27 @@ vec3 roundedField(vec2 point, vec2 halfExtent, float radius) {
     vec2 normal = positive * vec2(point.x < 0.0 ? -1.0 : 1.0, point.y < 0.0 ? -1.0 : 1.0);
     vec2 oval = safeNormal(vec2(point.x, point.y * halfExtent.x / max(halfExtent.y, 0.000001)));
     return vec3(dist, safeNormal(mix(normal, oval, 0.5)));
+}
+
+vec3 drop(vec2 p, vec4 d) {
+    vec2 v = p - d.xy;
+    v.x -= clamp(v.x, -d.w, d.w);
+    return vec3(length(v) - d.z, safeNormal(v));
+}
+// Two shapes as one, with a neck between them where they come close.
+vec3 join(vec3 a, vec3 b) {
+    float h = max(uJoin.x - abs(a.x - b.x), 0.0) / uJoin.x;
+    vec3 near = a.x < b.x ? a : b;
+    vec3 far = a.x < b.x ? b : a;
+    return vec3(near.x - h * h * uJoin.x * 0.25, mix(near.yz, far.yz, h * 0.5));
+}
+vec3 shape(vec2 p) {
+    if (uJoin.x <= 0.0) return roundedField(p - uCenter, uHalf, uRadius);
+    vec3 field = join(join(drop(p, uDropA), drop(p, uDropB)), drop(p, uDropC));
+    // Down the middle of a neck its two sides pull opposite ways. Easing to
+    // nothing there keeps a crease out of it.
+    field.yz /= max(length(field.yz), 0.35);
+    return field;
 }
 
 float gaussianTail(float value) {
@@ -132,17 +157,19 @@ vec3 vibrant(vec3 c) {
 
 void main() {
     vec2 p = FlutterFragCoord().xy;
-    vec3 field = roundedField(p - uCenter, uHalf, uRadius);
+    vec3 field = shape(p);
     float depth = -field.x;
     float coverage = clamp(0.5 - field.x / antialias(field), 0.0, 1.0);
     float key = depth < 2.0 ? strokeKeyFill(field, coverage) : 0.0;
     float ring = 0.0;
     if (depth < 22.0 * uDensity) {
-        float shifted = roundedField(p - uCenter - vec2(0.0, 8.0 * uDensity), uHalf, uRadius).x;
+        float shifted = shape(p - vec2(0.0, 8.0 * uDensity)).x;
         ring = ringCoverage(shifted, coverage);
     }
+    float shadow = uJoin.y <= 0.0 ? 0.0 : uJoin.y *
+        (1.0 - smoothstep(-3.0 * uDensity, 6.0 * uDensity, shape(p - vec2(0.0, uDensity)).x));
     if (coverage <= 0.0 && key <= 0.000001) {
-        fragColor = vec4(0.0);
+        fragColor = vec4(0.0, 0.0, 0.0, shadow);
         return;
     }
 
@@ -175,5 +202,6 @@ void main() {
         vec3 light = clamp(vibrant(actual), vec3(-0.75), vec3(1.2));
         covered = vec4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
     }
+    covered.a += (1.0 - covered.a) * shadow;
     fragColor = clamp(covered, 0.0, 1.0);
 }

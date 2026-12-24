@@ -10,6 +10,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_time_picker.dart';
 import '../../widgets/battery_notices.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/app_overlays.dart';
 import '../../theme/glass_surface.dart';
@@ -357,7 +358,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         title: const Text('Auto-Refresh'),
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassTopBar(),

@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../widgets/device_glass_scope.dart';
+import '../widgets/glass_drops.dart';
 import '../widgets/progressive_blur.dart';
 import 'app_dimens.dart';
 import 'glass_nav_theme.dart';
@@ -476,7 +477,8 @@ class _GlassTopBarState extends State<GlassTopBar> {
   }
 }
 
-/// The round glass button a page's back arrow and actions sit in.
+/// The round glass button a page's back arrow and actions sit in. The nav bar's
+/// glass where the phone has it.
 class GlassCircle extends StatelessWidget {
   const GlassCircle({super.key, required this.child, this.size = 40});
 
@@ -486,6 +488,10 @@ class GlassCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Brightness brightness = Theme.of(context).brightness;
+    if (GlassNavTheme.isClear(context)) {
+      final Widget drop = GlassDrop(size: size, child: child);
+      return GlassDrops.contains(context) ? drop : GlassDrops(child: drop);
+    }
     return SizedBox.square(
       dimension: size,
       child: DecoratedBox(

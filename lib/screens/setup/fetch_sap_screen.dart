@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' show Random;
 
 import '../../router/app_router.dart';
+import '../../widgets/glass_app_bar.dart';
 import 'sap_pending_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -288,7 +289,7 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     return PopScope(canPop: !_busy, child: Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         flexibleSpace: const GlassTopBar(),
         title: const Text('Fetch from SAP'),
         backgroundColor: Colors.transparent,

@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/container_transform.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pressable.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_tooltip.dart';
@@ -50,7 +51,7 @@ class SetupChoiceScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         automaticallyImplyLeading: false,

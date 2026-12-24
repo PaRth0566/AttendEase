@@ -21,6 +21,7 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_absence_controls.dart';
 import '../../widgets/attendance_line_chart.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/timetable_questions.dart';
 import '../../theme/glass_surface.dart';
 
@@ -193,7 +194,7 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassTopBar(),
         leading: BackButton(onPressed: () => context.pop()),

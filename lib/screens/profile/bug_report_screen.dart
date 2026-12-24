@@ -7,6 +7,7 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
 
@@ -80,7 +81,7 @@ class _BugReportScreenState extends State<BugReportScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       resizeToAvoidBottomInset: true,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: GlassAppBar(
         flexibleSpace: const GlassTopBar(),
         title: const Text('Report a Bug'),
         backgroundColor: Colors.transparent,

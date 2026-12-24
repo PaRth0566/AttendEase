@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../widgets/clear_glass.dart';
 import 'app_dimens.dart';
 import 'app_theme.dart';
 
@@ -98,6 +99,11 @@ class GlassNavTheme {
         ? GlassQuality.standard
         : quality;
   }
+
+  /// Whether this device gets [ClearGlass]: the nav bar, and the buttons that
+  /// have to match it.
+  static bool isClear(BuildContext context) =>
+      qualityOf(context) == GlassQuality.premium && ClearGlass.isReady;
 
   /// The material for the glass this device draws.
   static LiquidGlassSettings materialOf(BuildContext context) {
