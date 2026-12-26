@@ -91,6 +91,13 @@ replay_pid*.log
 /lib/developer/
 /test/developer/
 /shaders/dev_*.frag
+# Earlier controls that only the developer page still shows.
+/lib/widgets/lens_slider.dart
+/lib/widgets/lens_tab_bar.dart
+/lib/widgets/tile_calendar.dart
+/shaders/lens_tab.frag
+/test/lens_slider_test.dart
+/test/lens_tab_bar_test.dart
 
 # Backend
 **/node_modules/

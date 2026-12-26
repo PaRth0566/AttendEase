@@ -12,8 +12,10 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/college_section_selector.dart';
+import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/setup_page.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
 
 class BasicInfoScreen extends StatefulWidget {
   final bool isEditMode;
@@ -242,7 +244,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
           '$records outside the dates you chose. Saving deletes '
           '${count == 1 ? 'it' : 'them'} permanently.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
@@ -252,7 +254,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Save and delete'),
           ),
-        ],
+        ]),
       ),
     );
     return confirmed ?? false;
@@ -373,82 +375,43 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
                 },
               ),
             if (_collegeType == 'junior')
-              DropdownButtonFormField<String>(
-                onTap: Haptics.tap,
-                initialValue: _selectedTerm,
-                decoration: _inputDecoration('Term', theme).copyWith(
-                  helperText: widget.prefilledData == null
-                      ? null
-                      : _periodFromReport
-                      ? 'Detected from your report'
-                      : "Couldn't read this from your report — "
-                            'please check it',
-                  helperMaxLines: 2,
-                  helperStyle: _periodFromReport
-                      ? null
-                      : TextStyle(color: theme.colorScheme.error),
-                ),
-                dropdownColor:
-                    theme.dialogTheme.backgroundColor ?? theme.cardColor,
-                style: theme.textTheme.bodyLarge,
+              GlassMenuPicker<String>(
+                semanticLabel: 'Term',
+                label: 'Term',
+                value: _selectedTerm,
                 items: const [
-                  DropdownMenuItem(value: 'FYJC', child: Text('FYJC')),
-                  DropdownMenuItem(value: 'SYJC', child: Text('SYJC')),
+                  (value: 'FYJC', label: 'FYJC'),
+                  (value: 'SYJC', label: 'SYJC'),
                 ],
+                helper: _periodHelper,
+                helperStyle: _periodHelperStyle(theme),
                 onChanged: (value) async {
-                  if (value != null) {
-                    setState(() {
-                      _selectedTerm = value;
-                      _periodFromReport = true;
-                    });
-                    await _loadDates();
-                  }
+                  setState(() {
+                    _selectedTerm = value;
+                    _periodFromReport = true;
+                  });
+                  await _loadDates();
                 },
               )
             else
-              DropdownButtonFormField<int>(
-                onTap: Haptics.tap,
-                initialValue: _selectedSemester,
-                decoration: _inputDecoration('Semester', theme).copyWith(
-                  helperText: widget.prefilledData == null
-                      ? null
-                      : _periodFromReport
-                      ? 'Detected from your report'
-                      : "Couldn't read this from your report — "
-                            'please check it',
-                  helperMaxLines: 2,
-                  helperStyle: _periodFromReport
-                      ? null
-                      : TextStyle(color: theme.colorScheme.error),
-                ),
-                dropdownColor:
-                    theme.dialogTheme.backgroundColor ?? theme.cardColor,
-                // Derived from the theme, not constructed. A
-                // `DropdownButton` *replaces* its text style with
-                // whatever it is handed (dropdown.dart's
-                // `_textStyle => widget.style ?? titleMedium`), so a
-                // bare `TextStyle(color: ...)` left fontFamily null
-                // and the menu items rendered blank on web — CanvasKit
-                // fetches Roboto rather than shipping it. See
-                //
-                style: theme.textTheme.bodyLarge,
-                items: List.generate(
-                  _maxSemester,
-                  (i) => DropdownMenuItem(
-                    value: i + 1,
-                    child: Text('Semester ${i + 1}'),
-                  ),
-                ),
+              GlassMenuPicker<int>(
+                semanticLabel: 'Semester',
+                label: 'Semester',
+                value: _selectedSemester,
+                items: [
+                  for (var i = 1; i <= _maxSemester; i++)
+                    (value: i, label: 'Semester $i'),
+                ],
+                helper: _periodHelper,
+                helperStyle: _periodHelperStyle(theme),
                 onChanged: (value) async {
-                  if (value != null) {
-                    setState(() {
-                      _selectedSemester = value;
-                      // Once the student picks, the field is settled
-                      // and the warning has served its purpose.
-                      _periodFromReport = true;
-                    });
-                    await _loadDates();
-                  }
+                  setState(() {
+                    _selectedSemester = value;
+                    // Once the student picks, the field is settled
+                    // and the warning has served its purpose.
+                    _periodFromReport = true;
+                  });
+                  await _loadDates();
                 },
               ),
             _dateTile(
@@ -537,6 +500,16 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
       ),
     );
   }
+
+  /// Where the semester or term came from, after an upload.
+  String? get _periodHelper => widget.prefilledData == null
+      ? null
+      : _periodFromReport
+      ? 'Detected from your report'
+      : "Couldn't read this from your report — please check it";
+
+  TextStyle? _periodHelperStyle(ThemeData theme) =>
+      _periodFromReport ? null : TextStyle(color: theme.colorScheme.error);
 
   InputDecoration _inputDecoration(String label, ThemeData theme) =>
       InputDecoration(

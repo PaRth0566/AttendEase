@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -65,8 +66,15 @@ class AttendanceHistoryChart extends StatefulWidget {
   final Iterable<DateTime> projectedDays;
   final CustomPainter Function(DateTime? hover, HistoryRange? range) chart;
   final Positioned Function(DateTime day, VoidCallback dismiss) hoverTip;
+
+  /// Placed beside the two dates, unless it is [Positioned] and there is a
+  /// [hoverLayer] to carry it.
   final Widget Function(ProjPoint first, ProjPoint last) rangeTip;
-  final Widget Function(Positioned? tip)? hoverLayer;
+
+  /// Draws the tips. It is told where on the screen the fingers are, so that it
+  /// can keep out from under them.
+  final Widget Function(Positioned? tip, ValueListenable<List<Offset>> fingers)?
+  hoverLayer;
   final bool hoverWithMouse;
   final bool dismissTouchOnRelease;
 
@@ -76,6 +84,10 @@ class AttendanceHistoryChart extends StatefulWidget {
 
 class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
   final _touchPositions = <int, Offset>{};
+
+  /// The same fingers, on the screen.
+  final _fingers = <int, Offset>{};
+  final _fingersOnScreen = ValueNotifier<List<Offset>>(const []);
   DateTime? _hover;
   _HistoryDates? _range;
   Offset? _dragOrigin;
@@ -97,6 +109,7 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
   @override
   void dispose() {
     _dismissTimer?.cancel();
+    _fingersOnScreen.dispose();
     super.dispose();
   }
 
@@ -158,8 +171,22 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
     return first >= 0 && last > first ? (first: first, last: last) : null;
   }
 
+  void _trackFinger(PointerEvent event) {
+    if (_touchPositions.containsKey(event.pointer)) {
+      _fingers[event.pointer] = event.position;
+    } else if (_fingers.remove(event.pointer) == null) {
+      return;
+    }
+    _fingersOnScreen.value = List.unmodifiable(_fingers.values);
+  }
+
   void _handleTouch(PointerEvent event) {
     if (event.kind != PointerDeviceKind.touch) return;
+    _readTouch(event);
+    _trackFinger(event);
+  }
+
+  void _readTouch(PointerEvent event) {
     switch (event) {
       case PointerDownEvent():
         if (_touchPositions.isEmpty) {
@@ -255,9 +282,11 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
     }
   }
 
-  Widget _hoverOverlay(DateTime? hover) {
-    final tip = hover == null ? null : widget.hoverTip(hover, _clearHover);
-    return widget.hoverLayer?.call(tip) ??
+  Widget _hoverOverlay(DateTime? hover, Positioned? rangeTip) {
+    final tip =
+        rangeTip ??
+        (hover == null ? null : widget.hoverTip(hover, _clearHover));
+    return widget.hoverLayer?.call(tip, _fingersOnScreen) ??
         Stack(clipBehavior: Clip.none, children: [?tip]);
   }
 
@@ -272,21 +301,27 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
         : null;
     final g = widget.geometry;
     Positioned? rangeTip;
+    Positioned? carriedRangeTip;
     if (range != null) {
       final first = widget.history[range.first];
       final last = widget.history[range.last];
-      rangeTip = Positioned.fill(
-        child: IgnorePointer(
-          child: CustomSingleChildLayout(
-            delegate: _HistoryRangeTipLayout(
-              plot: g.plot,
-              first: g.point(first),
-              last: g.point(last),
+      final tip = widget.rangeTip(first, last);
+      if (tip is Positioned && widget.hoverLayer != null) {
+        carriedRangeTip = tip;
+      } else {
+        rangeTip = Positioned.fill(
+          child: IgnorePointer(
+            child: CustomSingleChildLayout(
+              delegate: _HistoryRangeTipLayout(
+                plot: g.plot,
+                first: g.point(first),
+                last: g.point(last),
+              ),
+              child: tip,
             ),
-            child: widget.rangeTip(first, last),
           ),
-        ),
-      );
+        );
+      }
     }
     return MouseRegion(
       onHover: widget.hoverWithMouse
@@ -334,7 +369,7 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
                 if (rangeTip != null)
                   rangeTip
                 else
-                  Positioned.fill(child: _hoverOverlay(hover)),
+                  Positioned.fill(child: _hoverOverlay(hover, carriedRangeTip)),
               ],
             ),
           ),

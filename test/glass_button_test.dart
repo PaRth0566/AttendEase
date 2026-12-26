@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/glass_button.dart';
 import 'package:attend_ease/theme/glass_surface.dart';
+import 'package:attend_ease/widgets/glass_group.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,8 +46,8 @@ void main() {
       expect(context.mounted, isTrue);
 
       for (final (label, ink) in [
-        ('Main', GlassButtons.accent(brightness)),
-        ('Filled', GlassButtons.accent(brightness)),
+        ('Main', GlassButtons.main(brightness)),
+        ('Filled', GlassButtons.main(brightness)),
         ('Plain', GlassButtons.plain(brightness)),
         ('Delete', GlassButtons.danger(brightness)),
       ]) {
@@ -54,19 +55,20 @@ void main() {
         expect(DefaultTextStyle.of(tester.element(text)).style.color, ink);
 
         // The colour is in the words, never in the button.
-        final glass =
-            tester
-                    .widget<AnimatedContainer>(
-                      find.ancestor(
-                        of: text,
-                        matching: find.byType(AnimatedContainer),
-                      ),
-                    )
-                    .decoration!
-                as ShapeDecoration;
-        expect(HSVColor.fromColor(glass.color!).saturation, lessThan(0.05));
-        expect(glass.gradient, isNull);
-        expect(glass.shadows, isNull);
+        final glass = tester
+            .widget<GlassPane>(
+              find.descendant(
+                of: find.ancestor(
+                  of: text,
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget is ButtonStyleButton,
+                  ),
+                ),
+                matching: find.byType(GlassPane),
+              ),
+            )
+            .look;
+        expect(HSVColor.fromColor(glass.fill).saturation, lessThan(0.05));
 
         for (final Color under in [
           dark ? Glass.pageDark : Glass.pageLight,
@@ -74,7 +76,7 @@ void main() {
           dark ? Glass.floatDark : Glass.floatLight,
         ]) {
           expect(
-            _contrast(ink, Color.alphaBlend(glass.color!, under)),
+            _contrast(ink, Color.alphaBlend(glass.fill, under)),
             greaterThanOrEqualTo(4.5),
             reason: '$label on $under',
           );
@@ -91,6 +93,25 @@ void main() {
         _contrast(GlassButtons.accent(brightness), fill),
         greaterThanOrEqualTo(4.5),
       );
+      // Present, absent and not updated, pressed in or not.
+      for (final Color ink in [
+        GlassButtons.good(brightness),
+        GlassButtons.danger(brightness),
+        GlassButtons.caution(brightness),
+      ]) {
+        for (final bool chosen in [true, false]) {
+          expect(
+            _contrast(
+              ink,
+              Color.alphaBlend(
+                GlassButtons.look(brightness, chosen: chosen).fill,
+                dark ? Glass.cardDark : Glass.cardLight,
+              ),
+            ),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      }
     });
   }
 }

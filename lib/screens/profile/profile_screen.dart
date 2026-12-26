@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
+import '../../router/account_page.dart';
 import '../../router/app_router.dart';
 import '../../router/web_routes.dart';
 import '../../services/attendance_preferences_service.dart';
@@ -17,6 +18,7 @@ import '../../services/auth_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../services/review_service.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
@@ -29,6 +31,7 @@ import '../../widgets/app_tour.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/liquid_slider.dart';
 import '../../widgets/lens_switch.dart';
 import '../../widgets/theme_crossfade.dart';
 import '../../widgets/sync_conflict_dialog.dart';
@@ -38,6 +41,7 @@ import '../root/tab_page_state.dart';
 import '../web/web_account_navigation.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -391,7 +395,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
           'Stay logged in and try syncing again, or log out and lose any '
           'changes since your last successful backup.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Stay Logged In'),
@@ -401,7 +405,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Log Out Anyway'),
           ),
-        ],
+        ]),
       ),
     );
   }
@@ -421,7 +425,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
           'To keep it, cancel and link a Google account in Account Settings '
           'first.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
@@ -434,7 +438,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             },
             child: const Text('Log Out & Delete'),
           ),
-        ],
+        ]),
       ),
     );
   }
@@ -449,7 +453,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         content: const Text(
           'Your data will be securely backed up to the cloud before logging out.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('Cancel'),
@@ -462,7 +466,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
             },
             child: const Text('Log Out'),
           ),
-        ],
+        ]),
       ),
     );
 
@@ -735,6 +739,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                             // Browsers mostly cannot vibrate, so only the app
                             // asks.
                             if (!kIsWeb) _hapticsToggleTile(),
+                            if (Sounds.supported) _soundsToggleTile(),
                           ],
                         ),
                         _ProfileSection(
@@ -780,6 +785,19 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                             ),
                           ],
                         ),
+                        if (hasDeveloperPage)
+                          _ProfileSection(
+                            title: 'Developer',
+                            children: [
+                              _ProfileRow(
+                                icon: Icons.widgets_outlined,
+                                title: 'Controls',
+                                subtitle: 'Every slider, button, menu and more',
+                                onTap: () =>
+                                    context.go('/app/profile/developer'),
+                              ),
+                            ],
+                          ),
                         _ProfileSection(
                           children: [
                             _ProfileRow(
@@ -1012,48 +1030,32 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
-  /// Outlined chip: grad-cap + `Sem N` + chevron, all in primary. Opens the
-  /// semester picker; the chevron rotates 180° while it is open.
-  Widget _semesterChip(ThemeData theme) {
-    final primary = theme.colorScheme.primary;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppDimens.radiusPill),
-        onTap: _showSemesterPicker,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: Glass.tinted(primary, radius: AppDimens.radiusPill),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.school_rounded, size: 16, color: primary),
-              const SizedBox(width: 6),
-              Text(
-                collegeType == 'junior' ? term : 'Sem $semester',
-                style: TextStyle(
-                  color: primary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(width: 4),
-              AnimatedRotation(
-                turns: _semesterPickerOpen ? 0.5 : 0.0,
-                duration: AppMotion.standard,
-                curve: AppMotion.morph,
-                child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: primary,
-                ),
-              ),
-            ],
-          ),
+  /// Grad-cap + `Sem N` + chevron on the app's glass. Opens the semester
+  /// picker; the chevron rotates 180° while it is open.
+  Widget _semesterChip(ThemeData theme) => OutlinedButton(
+    onPressed: _showSemesterPicker,
+    style: GlassButtons.small(
+      theme.brightness,
+      ink: GlassButtons.main(theme.brightness),
+      sides: 12,
+      fontSize: 14,
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.school_rounded, size: 16),
+        const SizedBox(width: 6),
+        Text(collegeType == 'junior' ? term : 'Sem $semester'),
+        const SizedBox(width: 4),
+        AnimatedRotation(
+          turns: _semesterPickerOpen ? 0.5 : 0.0,
+          duration: AppMotion.standard,
+          curve: AppMotion.morph,
+          child: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 
   /// Horizontal progress bar with a vertical tick at the target.
   Widget _targetBar(ThemeData theme, Color statusColor) {
@@ -1134,6 +1136,23 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
+  /// Turns the sounds of the main buttons on or off. See [Sounds].
+  Widget _soundsToggleTile() {
+    final on = Sounds.enabled;
+    return _ProfileRow(
+      icon: on ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+      title: 'Sounds',
+      subtitle: 'Soft clicks, unless your phone is on silent',
+      trailing: LensSwitch(
+        value: on,
+        onChanged: (value) {
+          unawaited(Sounds.setEnabled(value));
+          setState(() {});
+        },
+      ),
+    );
+  }
+
   /// Turns every vibration in the app on or off. See [Haptics].
   Widget _hapticsToggleTile() {
     final on = Haptics.enabled;
@@ -1160,6 +1179,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
               ? _StrengthPicker(
                   value: Haptics.strength,
                   onChanged: (value) {
+                    Sounds.step();
                     unawaited(Haptics.setStrength(value));
                     setState(() {});
                   },
@@ -1278,59 +1298,31 @@ class _ProfileRow extends StatelessWidget {
   }
 }
 
-/// How firm the app's vibrations are. Each choice plays itself when tapped.
+/// How firm the app's vibrations are. Each step plays itself as it is reached.
 class _StrengthPicker extends StatelessWidget {
   const _StrengthPicker({required this.value, required this.onChanged});
 
   final HapticStrength value;
   final ValueChanged<HapticStrength> onChanged;
 
+  static String _label(HapticStrength strength) => switch (strength) {
+    HapticStrength.faint => 'Faint',
+    HapticStrength.light => 'Light',
+    HapticStrength.normal => 'Normal',
+    HapticStrength.firm => 'Firm',
+    HapticStrength.strong => 'Strong',
+  };
+
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      // Lines up with the text of the row above.
-      padding: const EdgeInsets.fromLTRB(56, 0, 16, 14),
-      child: Row(
-        spacing: AppDimens.space6,
-        children: [
-          for (final (strength, label) in const [
-            (HapticStrength.light, 'Light'),
-            (HapticStrength.normal, 'Normal'),
-            (HapticStrength.strong, 'Strong'),
-          ])
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: strength == value,
-                child: Material(
-                  color: GlassButtons.choiceFill(
-                    theme.brightness,
-                    selected: strength == value,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  shape: GlassButtons.choiceShape(theme.brightness),
-                  child: InkWell(
-                    onTap: () => onChanged(strength),
-                    child: SizedBox(
-                      height: 44,
-                      child: Center(
-                        child: Text(
-                          label,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: strength == value
-                                ? GlassButtons.accent(theme.brightness)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    // Lines up with the text of the row above, and leaves room on the right to
+    // pull the end of the track out.
+    padding: const EdgeInsets.fromLTRB(56, 0, 32, 14),
+    child: LiquidStepSlider(
+      semanticLabel: 'Vibration strength',
+      labels: [for (final strength in HapticStrength.values) _label(strength)],
+      index: value.index,
+      onChanged: (index) => onChanged(HapticStrength.values[index]),
+    ),
+  );
 }

@@ -11,6 +11,7 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/app_tooltip.dart';
 import '../../theme/glass_surface.dart';
 import '../../widgets/glass_app_bar.dart';
+import '../../widgets/app_buttons.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -90,7 +91,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 color: Theme.of(context).textTheme.bodyMedium?.color,
               ),
             ),
-            actions: [
+            actions: dialogActions([
               ElevatedButton(
                 onPressed: () {
                   context.pop(); // Close dialog
@@ -102,7 +103,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 },
                 child: const Text('I Understand'),
               ),
-            ],
+            ]),
           ),
         );
       }

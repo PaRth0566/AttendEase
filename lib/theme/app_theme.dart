@@ -111,13 +111,28 @@ class AppTheme {
       GlassButtons.style(
         brightness,
         ink: main
-            ? GlassButtons.accent(brightness)
+            ? GlassButtons.main(brightness)
             : GlassButtons.plain(brightness),
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
         textStyle: _f(
           const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       );
+
+  /// Cancel and OK under a date or time picker, which builds them itself.
+  static ButtonStyle? _pickerButton(
+    Brightness brightness, {
+    bool main = false,
+  }) => GlassButtons.enabled
+      ? GlassButtons.small(
+          brightness,
+          ink: main ? GlassButtons.main(brightness) : null,
+          height: 36,
+          sides: 18,
+          fontSize: 14,
+          // Keeps them clear of the dialog's round corner.
+        ).copyWith(tapTargetSize: MaterialTapTargetSize.padded)
+      : null;
 
   static final ThemeData lightTheme = HapticSplashFactory.applyTo(_light);
   static final ThemeData darkTheme = HapticSplashFactory.applyTo(_dark);
@@ -248,7 +263,7 @@ class AppTheme {
       style: GlassButtons.enabled
           ? GlassButtons.style(
               Brightness.light,
-              ink: GlassButtons.accent(Brightness.light),
+              ink: GlassButtons.main(Brightness.light),
             )
           : FilledButton.styleFrom(
             backgroundColor: primaryBlue,
@@ -279,13 +294,18 @@ class AppTheme {
             ),
           ),
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: GlassButtons.enabled
+          ? GlassButtons.icon(Brightness.light)
+          : null,
+    ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
+      style: GlassButtons.wordsOnly(TextButton.styleFrom(
         foregroundColor: primaryBlue,
         textStyle: _f(
           const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
-      ),
+      )),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -362,19 +382,25 @@ class AppTheme {
         rim: GlassRim.floating,
       ),
     ),
-    datePickerTheme: const DatePickerThemeData(
+    datePickerTheme: DatePickerThemeData(
       backgroundColor: Glass.floatLight,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shadowColor: Colors.transparent,
       headerBackgroundColor: Colors.transparent,
-      headerForegroundColor: Color(0xFF1E293B),
+      headerForegroundColor: const Color(0xFF1E293B),
       dividerColor: Glass.lineLight,
-      shape: GlassBorder(
+      shape: const GlassBorder(
         borderRadius: _sheetCorners,
         brightness: Brightness.light,
         rim: GlassRim.floating,
       ),
+      cancelButtonStyle: _pickerButton(Brightness.light),
+      confirmButtonStyle: _pickerButton(Brightness.light, main: true),
+    ),
+    timePickerTheme: TimePickerThemeData(
+      cancelButtonStyle: _pickerButton(Brightness.light),
+      confirmButtonStyle: _pickerButton(Brightness.light, main: true),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -604,7 +630,7 @@ class AppTheme {
       style: GlassButtons.enabled
           ? GlassButtons.style(
               Brightness.dark,
-              ink: GlassButtons.accent(Brightness.dark),
+              ink: GlassButtons.main(Brightness.dark),
             )
           : FilledButton.styleFrom(
             backgroundColor: primaryBlue,
@@ -635,13 +661,18 @@ class AppTheme {
             ),
           ),
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: GlassButtons.enabled
+          ? GlassButtons.icon(Brightness.dark)
+          : null,
+    ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
+      style: GlassButtons.wordsOnly(TextButton.styleFrom(
         foregroundColor: Glass.accentDark,
         textStyle: _f(
           const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
-      ),
+      )),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -718,7 +749,7 @@ class AppTheme {
         rim: GlassRim.floating,
       ),
     ),
-    datePickerTheme: const DatePickerThemeData(
+    datePickerTheme: DatePickerThemeData(
       backgroundColor: Glass.floatDark,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -726,11 +757,17 @@ class AppTheme {
       headerBackgroundColor: Colors.transparent,
       headerForegroundColor: Colors.white,
       dividerColor: Glass.lineDark,
-      shape: GlassBorder(
+      shape: const GlassBorder(
         borderRadius: _sheetCorners,
         brightness: Brightness.dark,
         rim: GlassRim.floating,
       ),
+      cancelButtonStyle: _pickerButton(Brightness.dark),
+      confirmButtonStyle: _pickerButton(Brightness.dark, main: true),
+    ),
+    timePickerTheme: TimePickerThemeData(
+      cancelButtonStyle: _pickerButton(Brightness.dark),
+      confirmButtonStyle: _pickerButton(Brightness.dark, main: true),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

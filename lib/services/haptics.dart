@@ -5,12 +5,24 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// How firm the app's vibrations are.
+import 'sounds.dart';
+
+/// How firm the app's vibrations are, softest first. The names are saved on
+/// phones and sent to MainActivity.
 enum HapticStrength {
+  /// Barely there.
+  faint,
+
+  /// A small tick.
   light,
 
-  /// The phone's own touch feedback, as its maker tuned it.
+  /// A crisp click.
   normal,
+
+  /// A short, solid knock.
+  firm,
+
+  /// A full-force thump, long enough to feel through a case.
   strong,
 }
 
@@ -27,6 +39,7 @@ enum HapticStrength {
 /// * [impact] — something was recorded: a lecture marked present or absent.
 /// * [heavy] — something was removed: a delete, a log out.
 /// * [success] / [error] — how it turned out, next to the message saying so.
+///   These play their sound too, which has its own switch. See [Sounds].
 ///
 /// App only. Browsers mostly cannot vibrate, so on web every call is a no-op.
 class Haptics {
@@ -100,9 +113,15 @@ class Haptics {
   // softer than a plain tap. `vibrate` is LONG_PRESS, the firm one.
   static void heavy() => _play('heavy', HapticFeedback.vibrate);
 
-  static void success() => _play('success', HapticFeedback.successNotification);
+  static void success() {
+    Sounds.success();
+    _play('success', HapticFeedback.successNotification);
+  }
 
-  static void error() => _play('error', HapticFeedback.errorNotification);
+  static void error() {
+    Sounds.error();
+    _play('error', HapticFeedback.errorNotification);
+  }
 
   static void _play(String kind, Future<void> Function() system) {
     _tapPending = false;
@@ -110,20 +129,17 @@ class Haptics {
     unawaited(_perform(kind, system));
   }
 
-  /// Android's touch feedback has one fixed strength, so lighter and stronger
-  /// are played by MainActivity instead.
+  /// Android's touch feedback has one fixed strength, and how hard that is
+  /// differs by phone, so MainActivity plays every level to keep them apart.
   static Future<void> _perform(
     String kind,
     Future<void> Function() system,
   ) async {
-    if (_strength == HapticStrength.normal ||
-        defaultTargetPlatform != TargetPlatform.android) {
-      return system();
-    }
+    if (defaultTargetPlatform != TargetPlatform.android) return system();
     try {
       await _channel.invokeMethod<void>('play', {
         'kind': kind,
-        'strong': _strength == HapticStrength.strong,
+        'strength': _strength.name,
       });
     } catch (error) {
       debugPrint('[Haptics] strength skipped: $error');

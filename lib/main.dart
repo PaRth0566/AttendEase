@@ -19,6 +19,7 @@ import 'screens/web/web_rendering.dart';
 import 'screens/web/website_theme.dart';
 import 'services/auth_service.dart';
 import 'services/haptics.dart';
+import 'services/sounds.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
 import 'services/play_update_service.dart';
@@ -26,8 +27,10 @@ import 'services/scheduled_fetch_service.dart';
 import 'services/notification_service.dart';
 import 'services/web_account_session.dart';
 import 'services/web_report_store.dart';
+import 'widgets/app_messenger.dart';
 import 'widgets/clear_glass.dart';
 import 'widgets/device_glass_scope.dart';
+import 'widgets/glass_menu_picker.dart';
 import 'widgets/incoming_pdf_handler.dart';
 import 'widgets/theme_crossfade.dart';
 
@@ -117,6 +120,7 @@ void main() async {
   try {
     await LiquidGlassWidgets.initialize();
     await ClearGlass.load();
+    await GlassMenuPicker.load();
     await LiquidGlassShaders.ensureLoaded();
   } catch (error) {
     debugPrint('Liquid glass shader warm-up skipped: $error');
@@ -128,6 +132,7 @@ void main() async {
   final savedMode = prefs.getString('themeMode');
   themeProvider.initializeTheme(savedMode);
   Haptics.initialize(prefs);
+  Sounds.initialize(prefs);
   final androidVersion = await DeviceGlassScope.readAndroidVersion();
 
   SystemChrome.setPreferredOrientations([
@@ -321,9 +326,13 @@ class _AttendEaseAppState extends State<AttendEaseApp>
               // so nothing further down the tree is reliably alive to catch it.
               child: Theme(
                 data: overlayTheme,
-                child: kIsWeb
-                    ? WebRendering(child: ThemeCrossfade(child: content))
-                    : IncomingPdfHandler(child: ThemeCrossfade(child: content)),
+                child: AppMessenger(
+                  child: kIsWeb
+                      ? WebRendering(child: ThemeCrossfade(child: content))
+                      : IncomingPdfHandler(
+                          child: ThemeCrossfade(child: content),
+                        ),
+                ),
               ),
             );
           },

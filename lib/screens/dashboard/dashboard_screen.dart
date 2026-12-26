@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../models/subject.dart';
 import '../../services/attendance_report_sync_service.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../services/portal/portal_credentials_store.dart';
 import '../../services/portal/portal_scraper.dart'
     show fyjcSemester, periodName;
@@ -22,14 +24,18 @@ import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/container_transform.dart';
+import '../../theme/glass_button.dart';
 import '../../utils/calculation_utils.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/beak_bubble.dart';
+import '../../widgets/glass_tip.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/dashboard_actions.dart';
 import '../../widgets/glass_drops.dart';
+import '../../widgets/glass_group.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/jelly.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../../widgets/timetable_questions.dart';
@@ -370,6 +376,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     });
     if (result.isSuccess) Haptics.success();
     if (result.isError) Haptics.error();
+    if (!result.isSuccess && !result.isError) Sounds.notify();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -405,28 +412,30 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
                   ),
                 ],
               )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => _fetchPastSemesters([_activeSemester]),
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    label: Text(
-                      'Fetch ${periodName(_activeSemester)} from SAP',
-                    ),
-                  ),
-                  if (others) ...[
-                    const SizedBox(height: AppDimens.space8),
-                    OutlinedButton.icon(
-                      onPressed: () => _fetchPastSemesters(_missingPast),
-                      icon: const Icon(Icons.library_add_outlined),
+            : GlassGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => _fetchPastSemesters([_activeSemester]),
+                      icon: const Icon(Icons.cloud_download_outlined),
                       label: Text(
-                        'Fetch all ${_missingPast.length} missing semesters',
+                        'Fetch ${periodName(_activeSemester)} from SAP',
                       ),
                     ),
+                    if (others) ...[
+                      const SizedBox(height: AppDimens.space10),
+                      OutlinedButton.icon(
+                        onPressed: () => _fetchPastSemesters(_missingPast),
+                        icon: const Icon(Icons.library_add_outlined),
+                        label: Text(
+                          'Fetch all ${_missingPast.length} missing semesters',
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               );
       case _EmptySemesterKind.past:
         message =
@@ -1071,20 +1080,12 @@ class _SkippableDaysSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppDimens.space12),
-        Row(
-          children: [
-            for (var i = 0; i < plan.days.length; i++)
-              Expanded(
-                // The gutter lives inside each Expanded rather than as
-                // SizedBox separators, so all seven columns stay
-                // mathematically equal at any width. Halved on the two outer
-                // edges so the strip sits flush with the card's padding
-                // instead of inset by a half-gutter on each side.
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: i == 0 ? 0 : AppDimens.space4,
-                    right: i == plan.days.length - 1 ? 0 : AppDimens.space4,
-                  ),
+        GlassGroup(
+          child: Row(
+            spacing: AppDimens.space8,
+            children: [
+              for (var i = 0; i < plan.days.length; i++)
+                Expanded(
                   child: _DayCell(
                     day: plan.days[i],
                     label: _labels[i],
@@ -1095,40 +1096,34 @@ class _SkippableDaysSection extends StatelessWidget {
                     popover: popover,
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: AppDimens.space4),
         // Verdict icons in their own Row — separated from the tiles Row so
         // the AspectRatio squares never cause a cross-axis overflow on
         // narrow screens.
         Row(
+          spacing: AppDimens.space8,
           children: [
             for (var i = 0; i < plan.days.length; i++)
               Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: i == 0 ? 0 : AppDimens.space4,
-                    right: i == plan.days.length - 1 ? 0 : AppDimens.space4,
-                  ),
-                  child: Icon(
-                    switch (plan.days[i].verdict) {
-                      SkipVerdict.skippable =>
-                        Icons.check_circle_outline_rounded,
-                      SkipVerdict.unsafe ||
-                      SkipVerdict.past => Icons.cancel_outlined,
-                      // Marked-and-done reads as a completed day, not as an
-                      // out-of-session dash.
-                      SkipVerdict.settled => Icons.task_alt_rounded,
-                      SkipVerdict.noClasses =>
-                        Icons.remove_circle_outline_rounded,
-                    },
-                    size: 14,
-                    color: plan.days[i].verdict == SkipVerdict.skippable
-                        ? c.success
-                        : (theme.textTheme.bodyLarge?.color ?? c.success)
-                              .withValues(alpha: _iconAlpha(plan.days[i])),
-                  ),
+                child: Icon(
+                  switch (plan.days[i].verdict) {
+                    SkipVerdict.skippable => Icons.check_circle_outline_rounded,
+                    SkipVerdict.unsafe ||
+                    SkipVerdict.past => Icons.cancel_outlined,
+                    // Marked-and-done reads as a completed day, not as an
+                    // out-of-session dash.
+                    SkipVerdict.settled => Icons.task_alt_rounded,
+                    SkipVerdict.noClasses =>
+                      Icons.remove_circle_outline_rounded,
+                  },
+                  size: 14,
+                  color: plan.days[i].verdict == SkipVerdict.skippable
+                      ? c.success
+                      : (theme.textTheme.bodyLarge?.color ?? c.success)
+                            .withValues(alpha: _iconAlpha(plan.days[i])),
                 ),
               ),
           ],
@@ -1322,8 +1317,8 @@ class _DayCellState extends State<_DayCell> {
   /// Measures the square date tile so the popover anchors directly under it.
   final GlobalKey _tileKey = GlobalKey();
 
-  /// The live popover, or null when closed. A plain [OverlayEntry] that just
-  /// fades in place below the date — it does not expand or morph.
+  /// The live popover, or null when closed. An [OverlayEntry] whose glass
+  /// swells out of the date it hangs below.
   OverlayEntry? _popover;
 
   @override
@@ -1370,8 +1365,12 @@ class _DayCellState extends State<_DayCell> {
     final tileSize = tileBox.size;
     final screen = MediaQuery.sizeOf(context);
 
-    const bubbleWidth = 240.0;
     const edgePad = 8.0;
+    // Wider for larger text. A tall capsule's round ends would cut into it.
+    final bubbleWidth = math.max(
+      0.0,
+      math.min(264 * GlassTip.scaleOf(context), screen.width - edgePad * 2),
+    );
     const gap = 6.0;
 
     final targetCenterX = tilePos.dx + tileSize.width / 2;
@@ -1382,8 +1381,8 @@ class _DayCellState extends State<_DayCell> {
     final left = maxLeft <= edgePad
         ? edgePad
         : (targetCenterX - bubbleWidth / 2).clamp(edgePad, maxLeft);
-    // Keep the beak pointing at the tile after clamping, clear of the corners.
-    final beakCenterX = (targetCenterX - left).clamp(16.0, bubbleWidth - 16.0);
+    // Keep it aimed at the tile after clamping.
+    final beakCenterX = (targetCenterX - left).clamp(0.0, bubbleWidth);
 
     _popover = OverlayEntry(
       builder: (context) => Positioned(
@@ -1431,8 +1430,7 @@ class _DayCellState extends State<_DayCell> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final c = context.appColors;
-    final on = theme.textTheme.bodyLarge?.color ?? c.success;
+    final on = theme.textTheme.bodyLarge?.color ?? theme.colorScheme.onSurface;
     final day = widget.day;
     final label = widget.label;
     final isToday = widget.isToday;
@@ -1449,21 +1447,10 @@ class _DayCellState extends State<_DayCell> {
       SkipVerdict.skippable || SkipVerdict.unsafe => 1.0,
     };
 
-    // Skippable days are outlined in green with a whisper of fill; everything
-    // else is a plain hairline box, exactly as in the reference.
-    final Color fill = isSkippable
-        ? c.success.withValues(alpha: 0.10)
-        : Colors.transparent;
-    final Color border = isSkippable
-        ? c.success
-        : on.withValues(alpha: isPast ? 0.10 : 0.18);
+    // The glass is the same for every day. A skippable one has green words.
     final Color dateColor = isSkippable
-        ? c.success
+        ? GlassButtons.good(theme.brightness)
         : on.withValues(alpha: contentAlpha);
-
-    // A verdict that rests on a not-yet-happened day going as planned is
-    // hairline; one resting only on recorded facts is solid.
-    final double borderWidth = day.dependsOnFuture && isSkippable ? 0.8 : 1.2;
 
     return Semantics(
       label: _semanticLabel(),
@@ -1488,56 +1475,58 @@ class _DayCellState extends State<_DayCell> {
             // tile even at max text scale on a narrow device.
             // _tileKey measures this tile so the popover anchors under it.
             child: AspectRatio(
+              key: _tileKey,
               aspectRatio: 1,
-              child: AnimatedContainer(
-                key: _tileKey,
-                duration: AppMotion.duration(context, AppMotion.fast),
-                curve: AppMotion.enter,
-                decoration: BoxDecoration(
-                  color: fill,
-                  borderRadius: AppDimens.brSm,
-                  border: Border.all(color: border, width: borderWidth),
-                ),
-                // FittedBox scales the weekday-over-date stack down to fit the
-                // square on devices whose text scale (or a narrow width) would
-                // otherwise push the Column past the tile's height and trip a
-                // vertical overflow. Where it already fits, scaleDown is a no-op,
-                // so devices that render fine are untouched. Padding keeps a hair
-                // of breathing room from the border at any scale.
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 2,
+              child: Jelly(
+                glass: GlassPane(
+                  radius: 10,
+                  look: GlassButtons.look(
+                    theme.brightness,
+                    enabled: !isPast && day.verdict != SkipVerdict.noClasses,
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                            color: isSkippable
-                                ? c.success
-                                : on.withValues(alpha: isPast ? 0.35 : 0.55),
+                ),
+                child: Center(
+                  // FittedBox scales the weekday-over-date stack down to fit the
+                  // square on devices whose text scale (or a narrow width) would
+                  // otherwise push the Column past the tile's height and trip a
+                  // vertical overflow. Where it already fits, scaleDown is a no-op,
+                  // so devices that render fine are untouched. Padding keeps a hair
+                  // of breathing room from the border at any scale.
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 2,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                              color: isSkippable
+                                  ? GlassButtons.good(theme.brightness)
+                                  : on.withValues(alpha: isPast ? 0.35 : 0.55),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: AppDimens.space2),
-                        Text(
-                          '${day.date.day}',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: isToday
-                                ? FontWeight.w900
-                                : FontWeight.w700,
-                            color: dateColor,
+                          const SizedBox(height: AppDimens.space2),
+                          Text(
+                            '${day.date.day}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: isToday
+                                  ? FontWeight.w900
+                                  : FontWeight.w700,
+                              color: dateColor,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

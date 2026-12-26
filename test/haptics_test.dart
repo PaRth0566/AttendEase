@@ -31,7 +31,7 @@ void main() {
     messenger.setMockMethodCallHandler(window, (call) async {
       if (call.method == 'play') {
         final args = call.arguments as Map;
-        played.add('${args['kind']} ${args['strong'] ? 'strong' : 'light'}');
+        played.add('${args['kind']} ${args['strength']}');
       } else {
         windowCalls.add(call.arguments);
       }
@@ -73,7 +73,7 @@ void main() {
         await pump(tester, button, theme: theme);
         await tester.tap(find.byWidget(button));
         await tester.pumpAndSettle();
-        expect(played, ['lightImpact'], reason: '${button.runtimeType}');
+        expect(played, ['tap normal'], reason: '${button.runtimeType}');
       }
     });
   }
@@ -104,7 +104,7 @@ void main() {
     );
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    expect(played, ['vibrate']);
+    expect(played, ['heavy normal']);
   });
 
   testWidgets('a button that leaves the screen mid-splash is cleaned up', (
@@ -116,7 +116,7 @@ void main() {
     await pump(tester, const SizedBox());
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(played, ['lightImpact']);
+    expect(played, ['tap normal']);
   });
 
   testWidgets('the switch turns haptics off everywhere and back on', (
@@ -156,7 +156,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.getBool(Haptics.preferenceKey), isTrue);
     expect(windowCalls, [false, true]);
-    expect(played, ['selectionClick']);
+    expect(played, ['selection normal']);
   });
 
   testWidgets('off is restored at launch', (tester) async {
@@ -171,7 +171,7 @@ void main() {
   ) async {
     await pump(tester, TextButton(onPressed: () {}, child: const Text('b')));
     final prefs = await SharedPreferences.getInstance();
-    for (final strength in [HapticStrength.strong, HapticStrength.light]) {
+    for (final strength in HapticStrength.values.reversed) {
       played.clear();
       // Choosing one plays a sample of it.
       await Haptics.setStrength(strength);
@@ -185,11 +185,7 @@ void main() {
       expect(Haptics.strength, strength);
     }
 
-    // Normal is the phone's own feedback, and off is still off.
-    played.clear();
-    await Haptics.setStrength(HapticStrength.normal);
-    await tester.pumpAndSettle();
-    expect(played, ['mediumImpact']);
+    // Off is still off.
     await Haptics.setStrength(HapticStrength.strong);
     await Haptics.setEnabled(false);
     played.clear();

@@ -12,7 +12,8 @@ import '../services/timetable_service.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
 import 'callout_box.dart';
-import '../theme/glass_surface.dart';
+import '../theme/glass_button.dart';
+import 'glass_group.dart';
 
 const _dayNames = [
   'Monday',
@@ -151,10 +152,21 @@ class _TimetableQuestionSheetState extends State<TimetableQuestionSheet> {
           const SizedBox(height: AppDimens.space4),
           Text(_reason(question), style: theme.textTheme.bodyMedium),
           const SizedBox(height: AppDimens.space16),
-          for (final (label, detail, answer) in _choices(question)) ...[
-            _Choice(label: label, detail: detail, onTap: () => _pick(answer)),
-            const SizedBox(height: AppDimens.space8),
-          ],
+          GlassGroup(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppDimens.space10,
+              children: [
+                for (final (label, detail, answer) in _choices(question))
+                  _Choice(
+                    label: label,
+                    detail: detail,
+                    onTap: () => _pick(answer),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppDimens.space8),
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Ask me later'),
@@ -242,38 +254,26 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.cardTheme.color,
-      clipBehavior: Clip.antiAlias,
-      shape: GlassBorder(
-        borderRadius: AppDimens.brMd,
-        brightness: theme.brightness,
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimens.space16,
-              vertical: AppDimens.space12,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (detail != null)
-                  Text(detail!, style: theme.textTheme.bodySmall),
-              ],
+    return OutlinedButton(
+      onPressed: onTap,
+      style: GlassButtons.small(
+        theme.brightness,
+        height: 56,
+        sides: AppDimens.space16,
+        radius: AppDimens.radiusLg,
+      ).copyWith(alignment: AlignmentDirectional.centerStart),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ),
+          if (detail != null) Text(detail!, style: theme.textTheme.bodySmall),
+        ],
       ),
     );
   }

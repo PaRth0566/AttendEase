@@ -10,6 +10,7 @@ import 'package:showcaseview/showcaseview.dart';
 
 import '../services/haptics.dart';
 import '../theme/glass_button.dart';
+import 'glass_group.dart';
 
 /// App-wide guided tour: one walkthrough across Dashboard → Calendar → Profile.
 ///
@@ -477,43 +478,29 @@ class _TourBubbleState extends State<TourBubble> {
                       if (widget.counter != null)
                         Text(widget.counter!, style: TextStyle(fontSize: 12, color: p.muted)),
                       Expanded(
-                        child: Wrap(
-                          alignment: WrapAlignment.end,
-                          spacing: 4,
-                          children: [
-                            if (widget.onSkip != null)
+                        child: GlassGroup(
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (widget.onSkip != null)
+                                _FooterButton(
+                                  label: 'Skip',
+                                  onTap: widget.onSkip!,
+                                ),
+                              if (widget.onBack != null)
+                                _FooterButton(
+                                  label: 'Back',
+                                  onTap: widget.onBack!,
+                                ),
                               _FooterButton(
-                                label: 'Skip',
-                                color: p.muted,
-                                onTap: widget.onSkip!,
+                                label: widget.primaryLabel,
+                                main: true,
+                                onTap: widget.onNext,
                               ),
-                            if (widget.onBack != null)
-                              _FooterButton(
-                                label: 'Back',
-                                color: p.muted,
-                                onTap: widget.onBack!,
-                              ),
-                            _FooterButton(
-                              label: widget.primaryLabel,
-                              color: GlassButtons.enabled
-                                  ? GlassButtons.accent(
-                                      Theme.of(context).brightness,
-                                    )
-                                  : widget.primaryFilled
-                                  ? Colors.white
-                                  : p.accent,
-                              background: !widget.primaryFilled
-                                  ? null
-                                  : GlassButtons.enabled
-                                  ? GlassButtons.choiceFill(
-                                      Theme.of(context).brightness,
-                                      selected: true,
-                                    )
-                                  : p.accent,
-                              bold: true,
-                              onTap: widget.onNext,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -583,45 +570,28 @@ class _TourBubbleState extends State<TourBubble> {
 class _FooterButton extends StatelessWidget {
   const _FooterButton({
     required this.label,
-    required this.color,
     required this.onTap,
-    this.background,
-    this.bold = false,
+    this.main = false,
   });
 
   final String label;
-  final Color color;
-  final Color? background;
-  final bool bold;
+  final bool main;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: background ?? Colors.transparent,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          // A comfortable tap height without making the bubble taller.
-          constraints: const BoxConstraints(minHeight: 32, minWidth: 44),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: background != null ? 14 : 10, vertical: 7),
-            child: Center(
-              widthFactor: 1,
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: bold ? FontWeight.w600 : FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ),
-          ),
-        ),
+    final brightness = Theme.of(context).brightness;
+    return OutlinedButton(
+      onPressed: onTap,
+      style: GlassButtons.small(
+        brightness,
+        ink: main ? GlassButtons.main(brightness) : null,
+        height: 34,
+        minWidth: 44,
+        sides: 13,
+        fontSize: 12.5,
       ),
+      child: Text(label),
     );
   }
 }

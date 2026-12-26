@@ -22,6 +22,7 @@ import '../../widgets/app_tooltip.dart';
 import '../setup/restore_failed_screen.dart';
 import '../web/web_account_navigation.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/glass_group.dart';
 
 /// Which sign-in path is currently in flight. Used to scope the loading
 /// spinner to the button the user actually pressed, and to disable the other
@@ -619,6 +620,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 24),
 
+                      GlassGroup(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                       OutlinedButton.icon(
                         onPressed: _isLoading ? null : _loginWithGoogle,
                         icon: _loadingAction == _LoadingAction.google
@@ -653,9 +658,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
 
-                      const SizedBox(height: 16),
-
-                      // 🔥 NEW: Continue as Guest Button 🔥
+                      const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: _isLoading ? null : _loginAsGuest,
                         icon: _loadingAction == _LoadingAction.guest
@@ -671,6 +674,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: const Text('Continue as Guest'),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                      ),
+                          ],
                         ),
                       ),
 

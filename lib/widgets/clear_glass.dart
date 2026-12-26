@@ -16,6 +16,7 @@ class ClearGlass extends StatefulWidget {
     this.drops,
     this.bud,
     this.isBud = false,
+    this.tint,
     required this.child,
   });
 
@@ -30,6 +31,10 @@ class ClearGlass extends StatefulWidget {
   /// and [isBud] to the smaller.
   final GlassBud? bud;
   final bool isBud;
+
+  /// Laid over the glass, under its bright edge. Joined capsules need the same
+  /// one, or the neck between them shows a seam.
+  final Color? tint;
 
   /// The most [drops] the shader takes.
   static const int maxDrops = 3;
@@ -66,6 +71,7 @@ class _ClearGlassState extends State<ClearGlass> {
     drops: widget.drops,
     bud: widget.bud,
     isBud: widget.isBud,
+    tint: widget.tint,
     dark: Theme.of(context).brightness == Brightness.dark,
     pixelRatio: MediaQuery.devicePixelRatioOf(context),
     child: widget.child,
@@ -79,6 +85,7 @@ class _ClearGlassBox extends SingleChildRenderObjectWidget {
     required this.drops,
     required this.bud,
     required this.isBud,
+    required this.tint,
     required this.dark,
     required this.pixelRatio,
     required super.child,
@@ -89,12 +96,13 @@ class _ClearGlassBox extends SingleChildRenderObjectWidget {
   final Set<GlassDropBox>? drops;
   final GlassBud? bud;
   final bool isBud;
+  final Color? tint;
   final bool dark;
   final double pixelRatio;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderClearGlass(shader, softens, drops, dark, pixelRatio)
+      _RenderClearGlass(shader, softens, drops, tint, dark, pixelRatio)
         ..joinTo(bud, isBud: isBud);
 
   @override
@@ -106,6 +114,7 @@ class _ClearGlassBox extends SingleChildRenderObjectWidget {
       ..softens = softens
       ..drops = drops
       ..joinTo(bud, isBud: isBud)
+      ..tint = tint
       ..dark = dark
       ..pixelRatio = pixelRatio
       ..markNeedsPaint();
@@ -117,6 +126,7 @@ class _RenderClearGlass extends RenderProxyBox {
     this.shader,
     this.softens,
     this.drops,
+    this.tint,
     this.dark,
     this.pixelRatio,
   );
@@ -124,6 +134,7 @@ class _RenderClearGlass extends RenderProxyBox {
   final ui.FragmentShader shader;
   bool softens;
   Set<GlassDropBox>? drops;
+  Color? tint;
   bool dark;
   double pixelRatio;
 
@@ -196,6 +207,11 @@ class _RenderClearGlass extends RenderProxyBox {
         ? drawn.shortestSide
         : drops.first.size.shortestSide;
     final double d = pixelRatio;
+    // The glass's own shade, with [tint] over it.
+    final Color shade = Color.alphaBlend(
+      tint ?? const Color(0x00000000),
+      Color.from(alpha: dark ? 0.16 : 0.05, red: 0, green: 0, blue: 0),
+    );
     final values = <double>[
       center.dx, center.dy, //
       drawn.width / 2 * d, drawn.height / 2 * d,
@@ -206,7 +222,7 @@ class _RenderClearGlass extends RenderProxyBox {
       // GlassRecipe.ControlDark and ControlLight.
       ...(dark ? [1.3, 0.125, 1.125, 0.4] : [1.2, 0.4, 1.03, 0.0]),
       dark ? 0 : 0.2,
-      0, 0, 0, dark ? 0.16 : 0.05,
+      shade.r, shade.g, shade.b, shade.a,
       dark ? 0.2588 : -0.2756, dark ? 1 : 0.55,
       if (rects != null)
         for (var i = 0; i < ClearGlass.maxDrops; i++)

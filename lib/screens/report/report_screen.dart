@@ -25,6 +25,8 @@ import '../../widgets/pressable.dart';
 import 'subject_detail_screen.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/glass_group.dart';
+import '../../widgets/glass_switch_bar.dart';
 
 class ReportScreen extends StatefulWidget {
   final List<Subject>? overrideSubjects;
@@ -843,112 +845,25 @@ class _ReportScreenState extends State<ReportScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        RadioGroup<int>(
-                          groupValue: _reportType,
-                          onChanged: (val) {
+                        GlassSwitchBar(
+                          items: [
+                            (
+                              label: _collegeType == 'junior'
+                                  ? 'Term'
+                                  : 'Semester',
+                              name: null,
+                              icon: null,
+                            ),
+                            (label: 'Custom Dates', name: null, icon: null),
+                          ],
+                          selectedIndex: _reportType,
+                          onChanged: (type) {
                             Haptics.selection();
                             setState(() {
-                              if (val != null) {
-                                _reportType = val;
-                                _reportGenerated = false;
-                              }
+                              _reportType = type;
+                              _reportGenerated = false;
                             });
                           },
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setState(() {
-                                    _reportType = 0;
-                                    _reportGenerated = false;
-                                  }),
-                                  borderRadius: BorderRadius.circular(
-                                    AppDimens.radiusSm,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 4,
-                                      horizontal: 2,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Radio<int>(
-                                          value: 0,
-                                          activeColor:
-                                              theme.colorScheme.primary,
-                                          materialTapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Flexible(
-                                          child: Text(
-                                            _collegeType == 'junior'
-                                                ? 'Term'
-                                                : 'Semester',
-                                            style: TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.bold,
-                                              color: theme
-                                                  .textTheme
-                                                  .bodyLarge
-                                                  ?.color,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setState(() {
-                                    _reportType = 1;
-                                    _reportGenerated = false;
-                                  }),
-                                  borderRadius: BorderRadius.circular(
-                                    AppDimens.radiusSm,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 4,
-                                      horizontal: 2,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Radio<int>(
-                                          value: 1,
-                                          activeColor:
-                                              theme.colorScheme.primary,
-                                          materialTapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Flexible(
-                                          child: Text(
-                                            'Custom Dates',
-                                            style: TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.bold,
-                                              color: theme
-                                                  .textTheme
-                                                  .bodyLarge
-                                                  ?.color,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                         const SizedBox(height: 14),
                         if (_reportType == 0)
@@ -966,52 +881,32 @@ class _ReportScreenState extends State<ReportScreen> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              InkWell(
-                                onTap: _showSemesterPicker,
-                                borderRadius: BorderRadius.circular(
-                                  AppDimens.radiusMd,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.brightness == Brightness.dark
-                                        ? Colors.white.withAlpha(12)
-                                        : Colors.black.withAlpha(8),
-                                    borderRadius: BorderRadius.circular(
-                                      AppDimens.radiusMd,
-                                    ),
-                                    border: Border.all(
-                                      color: theme.dividerColor,
-                                    ),
+                              Flexible(
+                                child: OutlinedButton(
+                                  onPressed: _showSemesterPicker,
+                                  style: GlassButtons.small(
+                                    theme.brightness,
+                                    ink: GlassButtons.main(theme.brightness),
+                                    height: 40,
+                                    fontSize: 14,
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.school_outlined,
-                                        size: 18,
-                                        color: theme.colorScheme.primary,
-                                      ),
+                                      const Icon(Icons.school_outlined, size: 18),
                                       const SizedBox(width: 8),
-                                      Text(
-                                        _collegeType == 'junior'
-                                            ? (_selectedTerm ?? 'Select Term')
-                                            : 'Semester $_selectedSemester',
-                                        style: TextStyle(
-                                          color:
-                                              theme.textTheme.bodyLarge?.color,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 14,
+                                      Flexible(
+                                        child: Text(
+                                          _collegeType == 'junior'
+                                              ? (_selectedTerm ?? 'Select Term')
+                                              : 'Semester $_selectedSemester',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       const SizedBox(width: 6),
-                                      Icon(
+                                      const Icon(
                                         Icons.keyboard_arrow_down_rounded,
-                                        color:
-                                            theme.textTheme.bodyMedium?.color,
                                         size: 20,
                                       ),
                                     ],
@@ -1021,7 +916,7 @@ class _ReportScreenState extends State<ReportScreen> {
                             ],
                           )
                         else
-                          Row(
+                          GlassGroup(child: Row(
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
@@ -1081,7 +976,7 @@ class _ReportScreenState extends State<ReportScreen> {
                                 ),
                               ),
                             ],
-                          ),
+                          )),
                         // The pickers already refuse everything outside the
                         // record span; saying what the span *is* saves the user
                         // discovering it by tapping greyed-out days.

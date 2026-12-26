@@ -13,6 +13,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/setup_page.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
 
 class AddSubjectsScreen extends StatefulWidget {
   final bool isEditMode;
@@ -130,7 +131,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
           'timetable slots will be deleted too when you save. This can\'t be '
           'undone.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
@@ -140,7 +141,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
-        ],
+        ]),
       ),
     );
     return confirmed ?? false;
@@ -279,7 +280,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
               ListTile(
                 contentPadding: const EdgeInsetsDirectional.only(
                   start: 16,
-                  end: 4,
+                  end: 8,
                 ),
                 minTileHeight: 56,
                 title: Text(
@@ -343,13 +344,13 @@ class _RenameDialogState extends State<_RenameDialog> {
         onSubmitted: (_) => _save(),
         decoration: const InputDecoration(hintText: 'Subject name'),
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        TextButton(onPressed: _save, child: const Text('Save')),
-      ],
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ]),
     );
   }
 }

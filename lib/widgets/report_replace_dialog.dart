@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
 import '../theme/glass_button.dart';
+import 'app_buttons.dart';
 
 /// Asks whether to throw away everything the app holds and rebuild it from a
 /// report belonging to a different student or course.
@@ -136,29 +137,17 @@ class _ReportReplaceDialog extends StatelessWidget {
         AppDimens.space20,
         AppDimens.space20,
       ),
-      // "Replace all data" beside "Cancel" overruns a narrow phone's dialog, and
-      // the default row would wrap the label inside the pill. Stacking stays
-      // legible at any width — same treatment as the parse-error dialog.
-      actionsOverflowDirection: VerticalDirection.up,
-      actionsOverflowButtonSpacing: AppDimens.space8,
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
-        const SizedBox(width: AppDimens.space4),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
-          style: GlassButtons.destructive(
-            context,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimens.space20,
-              vertical: AppDimens.space12,
-            ),
-          ),
+          style: GlassButtons.destructive(context),
           child: const Text('Replace all data'),
         ),
-      ],
+      ]),
     );
   }
 

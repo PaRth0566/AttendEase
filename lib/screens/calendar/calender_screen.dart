@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:table_calendar/table_calendar.dart';
 
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
@@ -14,24 +13,28 @@ import '../../models/subject.dart';
 import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
-import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
 import '../../widgets/app_tour.dart';
-import '../../widgets/empty_state.dart';
+import '../../widgets/day_sweep.dart';
 import '../../widgets/glass_action_button.dart';
 import '../../widgets/nav_bar_bud.dart';
 import '../../widgets/app_overlays.dart';
+import '../../widgets/month_calendar.dart';
 import '../../widgets/beak_tooltip.dart';
 import '../../widgets/calendar_day_header.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/sync_conflict_dialog.dart';
 import '../root/tab_page_state.dart';
 import '../../widgets/app_tooltip.dart';
+import '../../widgets/glass_menu_picker.dart';
 import '../web/web_account_navigation.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
+import '../../widgets/glass_group.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -72,14 +75,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   final TimetableDao _timetableDao = TimetableDao();
 
   DateTime _focusedDay = DateTime.now();
-  late PageController _calendarPageController;
   DateTime? _selectedDay;
   DateTime _firstDay = DateTime.now().subtract(const Duration(days: 365));
   DateTime _lastDay = DateTime.now().add(const Duration(days: 365));
   late final AppLifecycleListener _calendarLifecycle;
 
-  // A semester starting in a later month leaves the current page visible
-  // with no selectable dates until its starting month arrives.
+  // Before a semester has started there is no day in it to look at yet.
   DateTime get _calendarFirstDay =>
       _firstDay.isAfter(_lastDay) ? _lastDay : _firstDay;
 
@@ -89,21 +90,52 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     return day;
   }
 
-  bool _loading = true;
-  // Bumped on every load so the loading spinner gets a fresh AnimatedSwitcher
-  // key each time. Without this, reloading the same date (refresh/sync) while
-  // the previous spinner is still animating out puts two identical keys in the
-  // switcher's transition Stack and crashes on duplicate keys.
+  /// The day [_dayRecords] belongs to, or null while there are none to show.
+  DateTime? _loadedDay;
+
+  /// Whether the open day's records are still to come. Re-reading a day already
+  /// on screen is not loading: its list stays up until the new one replaces it.
+  /// A spinner there flashed every time the tab was opened.
+  bool get _loading => _selectedDay == null
+      ? !_isCalendarReady
+      : !DateUtils.isSameDay(_loadedDay, _selectedDay);
+
+  /// Bumped on every load, so that only the last one asked for is shown.
   int _loadSeq = 0;
   bool _isCalendarReady = false;
+
+  /// The page's content, to find the scroll view it sits in.
+  final GlobalKey _pageKey = GlobalKey();
+
+  /// How tall the page must stay for the current scroll offset to remain valid.
+  ///
+  /// Taken as each day starts loading: the spinner and a day without lectures
+  /// are far shorter than a list of them, and a page that shrank past its own
+  /// scroll offset sprang back, sliding the calendar down under the finger. Just
+  /// the viewport's height when the page is at the top, so it adds no scroll.
+  double _heldPageHeight = 0;
+
+  double _pageHeightInUse() {
+    final pageContext = _pageKey.currentContext;
+    if (pageContext == null) return 0;
+    final position = Scrollable.maybeOf(pageContext)?.position;
+    if (position == null || !position.hasContentDimensions) return 0;
+    // Clamped, so letting go of a bounce past either end is not held.
+    final offset = position.pixels.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    return offset + position.viewportDimension;
+  }
 
   // The month shows at once, but the day under it only exists once the semester
   // has loaded.
   @override
   bool get isReadyForTour => _isCalendarReady;
 
-  // Heatmap: normalized UTC date -> status string
-  Map<DateTime, String> _monthStatuses = {};
+  /// What each day with attendance came to, by its UTC date. It holds every
+  /// month looked at so far, so that one sliding away keeps its colours.
+  Map<DateTime, DayMark> _marks = {};
 
   // Records for the selected date: subjectId, subjectName, timetableEntryId, status
   List<Map<String, dynamic>> _dayRecords = [];
@@ -117,7 +149,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     10,
     0,
   );
-  static const double _calendarRadius = AppDimens.radiusXl;
+  static const double _calendarRadius = 34;
 
   // All subjects for the semester (used in the add-record sheet)
   List<Subject> _allSubjects = [];
@@ -240,11 +272,14 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     if (!mounted) return false;
     // Clamp focus/selection into the new range *in the same setState* that
     // narrows the bounds. The screen is a kept-alive tab, so on a semester
-    // switch these still hold the previous semester's dates; committing the
-    // tighter bounds first (and clamping in a later frame) would rebuild
-    // TableCalendar with focusedDay outside [firstDay, lastDay], which its base
-    // asserts — the calendar's "sometimes errors, sometimes breaks on tap" bug.
+    // switch these still hold the previous semester's dates, and for a frame
+    // the calendar would show a month it has no way to turn to.
     setState(() {
+      // Another semester's records are not this one's, even for the same day.
+      if (_activeSemester != sem) {
+        _loadedDay = null;
+        _marks = {};
+      }
       _activeSemester = sem;
       _firstDay = newFirst;
       _lastDay = newLast;
@@ -252,7 +287,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       if (_firstDay.isAfter(_lastDay)) {
         _selectedDay = null;
         _dayRecords = [];
-        _loading = false;
+        _loadedDay = null;
       } else if (_isCalendarReady) {
         _selectedDay = _clampCalendarDay(_selectedDay ?? normalize(now));
       }
@@ -287,64 +322,46 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     await _loadForDate(_selectedDay);
   }
 
+  /// Reads the marks of [month] and of the ones either side of it, which are
+  /// then there before they slide in.
   Future<void> _fetchMonthData(DateTime month) async {
-    final monthStart = DateTime(month.year, month.month, 1);
-    final monthEnd = DateTime(month.year, month.month + 1, 0);
-
-    final startStr = DateFormat('yyyy-MM-dd').format(monthStart);
-    final endStr = DateFormat('yyyy-MM-dd').format(monthEnd);
+    final int semester = _activeSemester;
+    final from = DateTime.utc(month.year, month.month - 1);
+    final to = DateTime.utc(month.year, month.month + 2, 0);
+    final dateFormat = DateFormat('yyyy-MM-dd');
 
     final dateStatuses = await _attendanceDao.getMonthlyAttendanceStatus(
-      startStr,
-      endStr,
-      _activeSemester,
+      dateFormat.format(from),
+      dateFormat.format(to),
+      semester,
     );
+    if (!mounted || semester != _activeSemester) return;
 
-    final Map<DateTime, String> newStatuses = {};
-    final today = DateTime.utc(
-      DateTime.now().year,
-      DateTime.now().month,
-      DateTime.now().day,
-    );
-
-    for (int i = 1; i <= monthEnd.day; i++) {
-      final day = DateTime.utc(month.year, month.month, i);
-
-      if (day.isBefore(_firstDay) || day.isAfter(_lastDay)) {
-        newStatuses[day] = 'outside';
-      } else if (day.weekday == DateTime.sunday) {
-        newStatuses[day] = 'holiday';
-      } else if (day.isAfter(today)) {
-        newStatuses[day] = 'future';
-      } else {
-        final dateKey = DateFormat('yyyy-MM-dd').format(day);
-        final statuses = dateStatuses[dateKey] ?? [];
-
-        if (statuses.isEmpty) {
-          newStatuses[day] = 'no_record';
-        } else if (statuses.every((s) => s == 'NU' || s == 'NC')) {
-          newStatuses[day] = 'all_nu';
-        } else {
-          // Only conducted lectures determine the attendance heatmap state.
-          final paStatuses = statuses
-              .where((s) => s == 'P' || s == 'A')
-              .toList();
-          if (paStatuses.isEmpty) {
-            newStatuses[day] = 'all_nu';
-          } else if (paStatuses.every((s) => s == 'P')) {
-            newStatuses[day] = 'all_p';
-          } else if (paStatuses.every((s) => s == 'A')) {
-            newStatuses[day] = 'all_a';
-          } else {
-            newStatuses[day] = 'mixed';
-          }
-        }
-      }
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final marks = {
+      for (final MapEntry(key: day, value: mark) in _marks.entries)
+        if (day.isBefore(from) || day.isAfter(to)) day: mark,
+    };
+    for (final MapEntry(:key, value: statuses) in dateStatuses.entries) {
+      final date = DateTime.tryParse(key);
+      if (date == null) continue;
+      final day = DateTime.utc(date.year, date.month, date.day);
+      if (day.isAfter(today)) continue;
+      // Only conducted lectures decide a day's colour. One with none that are
+      // marked yet is amber too.
+      final conducted = statuses.where((s) => s == 'P' || s == 'A').toSet();
+      marks[day] = conducted.length != 1
+          ? DayMark.mixed
+          : conducted.single == 'P'
+          ? DayMark.present
+          : DayMark.absent;
     }
-
-    if (!mounted) return;
-    setState(() => _monthStatuses = newStatuses);
+    setState(() => _marks = marks);
   }
+
+  DayMark? _markOf(DateTime day) =>
+      day.weekday == DateTime.sunday ? DayMark.off : _marks[day];
 
   /// Re-reads the month heatmap and, if a day is open, that day's schedule.
   ///
@@ -354,7 +371,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   @override
   Future<void> reloadData() async {
     // Already up to date: this is the app-wide refresh *this* screen just fired
-    // after its own write, and re-reading here would only cost a spinner flash.
+    // after its own write, which it follows with a re-read of its own.
     if (_ignoreBusReload) return;
 
     // Re-read bounds first so an end date the user just edited in Profile (or a
@@ -378,13 +395,14 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   /// Loads actual SAP records for imported report dates. Timetable-only slots
   /// appear as "Not Updated" only while that date has no imported SAP coverage.
   Future<void> _loadForDate(DateTime? date) async {
-    if (!mounted || date == null || !isSameDay(_selectedDay, date)) return;
-    setState(() {
-      _loading = true;
-      _loadSeq++;
-    });
+    if (!mounted || date == null || !DateUtils.isSameDay(_selectedDay, date)) {
+      return;
+    }
+    final loadSeq = ++_loadSeq;
+    if (_loading) {
+      setState(() => _heldPageHeight = _pageHeightInUse());
+    }
 
-    final loadSeq = _loadSeq;
     final dateKey = DateFormat('yyyy-MM-dd').format(date);
 
     final records = await _attendanceDao.getDaySchedule(
@@ -392,12 +410,15 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       _activeSemester,
     );
 
-    if (!mounted || _loadSeq != loadSeq || !isSameDay(_selectedDay, date)) {
+    if (!mounted ||
+        _loadSeq != loadSeq ||
+        !DateUtils.isSameDay(_selectedDay, date)) {
       return;
     }
     setState(() {
+      if (!_loading) _heldPageHeight = _pageHeightInUse();
       _dayRecords = records;
-      _loading = false;
+      _loadedDay = date;
     });
   }
 
@@ -506,7 +527,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       // but a background refresh could have. Writing keys planned for a day that
       // is no longer open would edit records the user cannot see, so the safe
       // answer is to do nothing.
-      if (!isSameDay(_selectedDay, day)) return;
+      if (!DateUtils.isSameDay(_selectedDay, day)) return;
     }
 
     await _applyMarkWholeDay(plan);
@@ -679,34 +700,24 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
           AppDimens.space20,
           AppDimens.space20,
         ),
-        // "Mark all present" beside "Cancel" overruns a narrow phone's dialog,
-        // and the default row would wrap the label inside the pill. Stacking
-        // stays legible at any width — same treatment the replace dialog gets.
-        actionsOverflowDirection: VerticalDirection.up,
-        actionsOverflowButtonSpacing: AppDimens.space8,
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
           ),
-          const SizedBox(width: AppDimens.space4),
           FilledButton(
             // Green or red words, as on the pill that opened this dialog.
             style: GlassButtons.words(
               dialogCtx,
               present
-                  ? c.onSuccessContainer
+                  ? GlassButtons.good(theme.brightness)
                   : GlassButtons.danger(theme.brightness),
               fill: tint,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimens.space20,
-                vertical: AppDimens.space12,
-              ),
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: Text('Mark all ${word.toLowerCase()}'),
           ),
-        ],
+        ]),
       ),
     );
     return result ?? false;
@@ -868,7 +879,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             ],
           ),
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('Cancel'),
@@ -882,7 +893,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             icon: const Icon(Icons.delete_outline_rounded, size: 18),
             label: const Text('Delete'),
           ),
-        ],
+        ]),
       ),
     );
     return result ?? false;
@@ -939,6 +950,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     final deleted = _lastDeleted;
     if (deleted == null) return;
 
+    Sounds.notify();
     final snack = messenger.showSnackBar(
       SnackBar(
         duration: _undoWindow,
@@ -1109,41 +1121,14 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                 const SizedBox(height: 20),
 
                 // Subject picker
-                DropdownButtonFormField<Subject>(
-                  onTap: Haptics.tap,
-                  initialValue: selectedSubject,
-                  decoration: InputDecoration(
-                    labelText: 'Select Subject',
-                    labelStyle: TextStyle(
-                      color: theme.textTheme.bodyMedium?.color,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: theme.dividerColor),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.primary,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                  dropdownColor:
-                      theme.dialogTheme.backgroundColor ?? theme.cardColor,
-                  // Theme-derived: a DropdownButton replaces its text style
-                  // rather than merging, so a bare TextStyle here left
-                  // fontFamily null and the items painted blank on web.
-                  //
-                  style: theme.textTheme.bodyLarge,
-                  items: available
-                      .map(
-                        (s) => DropdownMenuItem(value: s, child: Text(s.name)),
-                      )
-                      .toList(),
+                GlassMenuPicker<Subject>(
+                  semanticLabel: 'Subject',
+                  hint: 'Select subject',
+                  value: selectedSubject,
+                  items: [
+                    for (final subject in available)
+                      (value: subject, label: subject.name),
+                  ],
                   onChanged: (v) => setSheetState(() => selectedSubject = v),
                 ),
 
@@ -1159,32 +1144,32 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _statusToggleButton(
-                        label: 'Present',
-                        icon: Icons.check_circle_outline_rounded,
-                        value: 'P',
-                        selected: selectedStatus == 'P',
-                        color: context.appColors.success,
-                        theme: theme,
-                        onTap: () => setSheetState(() => selectedStatus = 'P'),
+                GlassGroup(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _statusToggleButton(
+                          label: 'Present',
+                          icon: Icons.check_circle_outline_rounded,
+                          selected: selectedStatus == 'P',
+                          color: GlassButtons.good(theme.brightness),
+                          onTap: () =>
+                              setSheetState(() => selectedStatus = 'P'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _statusToggleButton(
-                        label: 'Absent',
-                        icon: Icons.cancel_outlined,
-                        value: 'A',
-                        selected: selectedStatus == 'A',
-                        color: context.appColors.danger,
-                        theme: theme,
-                        onTap: () => setSheetState(() => selectedStatus = 'A'),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _statusToggleButton(
+                          label: 'Absent',
+                          icon: Icons.cancel_outlined,
+                          selected: selectedStatus == 'A',
+                          color: GlassButtons.danger(theme.brightness),
+                          onTap: () =>
+                              setSheetState(() => selectedStatus = 'A'),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
 
                 const SizedBox(height: 24),
@@ -1257,165 +1242,28 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
   Widget _statusToggleButton({
     required String label,
     required IconData icon,
-    required String value,
     required bool selected,
     required Color color,
-    required ThemeData theme,
     required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        Haptics.selection();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: selected
-            ? Glass.tinted(
-                color,
-                fill: color.withAlpha(38),
-                radius: AppDimens.radiusMd,
-              )
-            : ShapeDecoration(
-                color: Glass.raised(theme.brightness),
-                shape: GlassBorder(
-                  borderRadius: AppDimens.brMd,
-                  brightness: theme.brightness,
-                ),
-              ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              color: selected ? color : theme.iconTheme.color,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: selected ? color : theme.textTheme.bodyLarge?.color,
-              ),
-            ),
-          ],
-        ),
+  }) => Semantics(
+    selected: selected,
+    child: OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      style: GlassButtons.small(
+        Theme.of(context).brightness,
+        ink: selected ? color : null,
+        chosen: selected,
+        height: 48,
+        fontSize: 15,
       ),
-    );
-  }
-
-  Widget _buildLegendItem(
-    Color color,
-    String title,
-    String subtitle,
-    ThemeData theme,
-  ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 5),
-        // No Flexible/Expanded here: the item reports its natural width so the
-        // parent FittedBox can measure the true one-line width of all four and
-        // scale the group as a unit. softWrap: false keeps a label on its own
-        // single line even while being measured unbounded.
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.visible,
-              style: TextStyle(
-                fontSize: 11,
-                color: theme.textTheme.bodyLarge?.color,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
-              ),
-            ),
-            Text(
-              subtitle,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.visible,
-              style: TextStyle(
-                fontSize: 9,
-                color: theme.textTheme.bodySmall?.color,
-                fontWeight: FontWeight.w400,
-                height: 1.2,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMonthHeader(BuildContext context, DateTime focusedDay) {
-    final theme = Theme.of(context);
-    final canGoBack = !DateUtils.isSameMonth(focusedDay, _calendarFirstDay);
-    final canGoForward = !DateUtils.isSameMonth(focusedDay, _lastDay);
-    const duration = Duration(milliseconds: 300);
-    const curve = Curves.easeOut;
-    final arrowBackground = theme.brightness == Brightness.dark
-        ? Colors.white.withAlpha(25)
-        : Colors.grey.withAlpha(30);
-
-    return Row(
-      children: [
-        _MonthArrow(
-          icon: Icons.chevron_left,
-          tooltip: 'Previous month',
-          backgroundColor: arrowBackground,
-          onPressed: canGoBack
-              ? () => _calendarPageController.previousPage(
-                  duration: duration,
-                  curve: curve,
-                )
-              : null,
-        ),
-        Expanded(
-          child: Text(
-            DateFormat.yMMMM().format(focusedDay),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: theme.textTheme.bodyLarge?.color,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        _MonthArrow(
-          icon: Icons.chevron_right,
-          tooltip: 'Next month',
-          backgroundColor: arrowBackground,
-          onPressed: canGoForward
-              ? () => _calendarPageController.nextPage(
-                  duration: duration,
-                  curve: curve,
-                )
-              : null,
-        ),
-      ],
-    );
-  }
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
-    // The day list's rows are built lazily, after this method returns. Reading
-    // the field from inside its itemBuilder let a reload swap in a shorter list
-    // between the count and the rows (RangeError on an app-wide refresh), so
-    // the list is pinned here and the count and rows always agree.
     final dayRecords = _dayRecords;
     final today = DateTime.utc(
       DateTime.now().year,
@@ -1424,22 +1272,6 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     );
     final isFutureDay = _selectedDay != null && _selectedDay!.isAfter(today);
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final c = context.appColors;
-
-    // Each day is a filled, bordered rounded tile. The fill tints the whole
-    // box; the border is a touch more saturated so the edge stays crisp.
-    final colorPresentBg = c.success.withAlpha(isDark ? 46 : 40);
-    final colorPresentBorder = c.success.withAlpha(isDark ? 150 : 120);
-    final colorAbsentBg = c.danger.withAlpha(isDark ? 52 : 44);
-    final colorAbsentBorder = c.danger.withAlpha(isDark ? 160 : 130);
-    // Matched to the present/absent alphas — the mixed tiles used to run hotter
-    // (56/170), which read as a glow next to the calmer green/red boxes.
-    final colorMixedBg = c.warning.withAlpha(isDark ? 46 : 40);
-    final colorMixedBorder = c.warning.withAlpha(isDark ? 150 : 120);
-    final colorHolidayBg = isDark
-        ? Colors.white.withAlpha(14)
-        : Colors.grey.withAlpha(24);
 
     // Date key for selected day
     final selectedDateKey = _selectedDay != null
@@ -1527,8 +1359,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             )
           : null,
       body: Center(
-        child: ConstrainedBox(
+        child: Container(
           constraints: const BoxConstraints(maxWidth: 700),
+          // All of the screen, however little is on the page. The calendar's
+          // height changes with the month, and would move it if it were centred.
+          height: double.infinity,
           child: RefreshIndicator(
             edgeOffset: GlassTopBar.inset(context),
             onRefresh: _syncAndReload,
@@ -1540,430 +1375,145 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.only(top: GlassTopBar.inset(context)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Calendar widget
-                  AppTour.step(
-                    context,
-                    key: AppTour.calCalendar,
-                    // The card's corners and its margin below, so the ring
-                    // hugs the card rather than the space around it.
-                    targetRadius: _calendarRadius,
-                    targetInsets: _calendarMargin,
-                    title: 'Your attendance calendar',
-                    description:
-                        'Each day is colour-coded by attendance. Tap a day to see '
-                        'or add what was marked.',
-                    autoScroll: true,
-                    child: Container(
-                      margin: _calendarMargin,
-                      padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
-                      decoration: Glass.card(context, radius: _calendarRadius),
-                      child: Column(
-                        children: [
-                          !_isCalendarReady
-                              ? const SizedBox(
-                                  height: 80,
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              : TableCalendar(
-                                  // The page index is relative to the first day.
-                                  key: ValueKey(_calendarFirstDay),
-                                  firstDay: _calendarFirstDay,
-                                  lastDay: _lastDay,
-                                  focusedDay: _focusedDay,
-                                  enabledDayPredicate: (day) =>
-                                      !day.isBefore(_firstDay),
-                                  onCalendarCreated: (controller) {
-                                    _calendarPageController = controller;
-                                  },
-                                  selectedDayPredicate: (day) =>
-                                      isSameDay(_selectedDay, day),
-                                  calendarFormat: CalendarFormat.month,
-                                  availableCalendarFormats: const {
-                                    CalendarFormat.month: 'Month',
-                                  },
-                                  // Match row height to the cell width (~width/7)
-                                  // so each filled tile reads as a rounded square.
-                                  rowHeight:
-                                      (MediaQuery.sizeOf(context).width / 7.2)
-                                          .clamp(44.0, 58.0),
-                                  daysOfWeekHeight: 16,
-                                  headerStyle: const HeaderStyle(
-                                    formatButtonVisible: false,
-                                    leftChevronVisible: false,
-                                    rightChevronVisible: false,
-                                    headerPadding: EdgeInsets.zero,
-                                  ),
-                                  daysOfWeekStyle: DaysOfWeekStyle(
-                                    weekdayStyle: TextStyle(
-                                      color: theme.textTheme.bodyMedium?.color,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.2,
-                                    ),
-                                    weekendStyle: TextStyle(
-                                      color: theme.textTheme.bodyMedium?.color,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.2,
-                                    ),
-                                    dowTextFormatter: (date, locale) =>
-                                        DateFormat.E(
-                                          locale,
-                                        ).format(date).toUpperCase(),
-                                  ),
-                                  calendarBuilders: CalendarBuilders(
-                                    headerTitleBuilder: _buildMonthHeader,
-                                    prioritizedBuilder: (context, day, focusedDay) {
-                                      final normalizedDay = DateTime.utc(
-                                        day.year,
-                                        day.month,
-                                        day.day,
-                                      );
-                                      final bool isSelected = isSameDay(
-                                        _selectedDay,
-                                        day,
-                                      );
-                                      final bool isToday = isSameDay(
-                                        DateTime.now(),
-                                        day,
-                                      );
-
-                                      final status =
-                                          _monthStatuses[normalizedDay];
-                                      Color? bgColor;
-                                      Color? borderColor;
-                                      Color textColor =
-                                          theme.textTheme.bodyLarge?.color ??
-                                          Colors.black;
-                                      // Selection no longer has a fill to carry it,
-                                      // so it takes the same bold the current date
-                                      // gets — otherwise the only thing separating a
-                                      // picked day from an unpicked one is a 2px
-                                      // border it may already share with its status.
-                                      final FontWeight weight =
-                                          isToday || isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.w600;
-
-                                      switch (status) {
-                                        case 'outside':
-                                          textColor = isDark
-                                              ? Colors.white.withAlpha(50)
-                                              : Colors.black.withAlpha(50);
-                                        case 'holiday':
-                                          bgColor = colorHolidayBg;
-                                          textColor =
-                                              theme
-                                                  .textTheme
-                                                  .bodyMedium
-                                                  ?.color ??
-                                              Colors.grey;
-                                        case 'all_p':
-                                          bgColor = colorPresentBg;
-                                          borderColor = colorPresentBorder;
-                                        case 'all_a':
-                                          bgColor = colorAbsentBg;
-                                          borderColor = colorAbsentBorder;
-                                        case 'mixed':
-                                          bgColor = colorMixedBg;
-                                          borderColor = colorMixedBorder;
-                                        case 'all_nu':
-                                          bgColor = colorMixedBg;
-                                          borderColor = colorMixedBorder;
-                                      }
-
-                                      // Fill the whole grid cell with an equal
-                                      // margin on every side, so the gaps between
-                                      // day tiles are the same horizontally and
-                                      // vertically. A rounded rect gives the tile
-                                      // its soft-square shape.
-                                      Widget dayCell({
-                                        required Color? fill,
-                                        required Border? border,
-                                        required Widget child,
-                                      }) {
-                                        return Container(
-                                          width: double.infinity,
-                                          height: double.infinity,
-                                          margin: const EdgeInsets.all(3),
-                                          decoration: BoxDecoration(
-                                            color: fill,
-                                            border: border,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: child,
-                                        );
-                                      }
-
-                                      // The date itself. Today is marked by a short
-                                      // rounded underline beneath the number rather
-                                      // than a border or a disc, which leaves the
-                                      // border free to mean one thing only —
-                                      // selection — so a selected day that is not
-                                      // today can no longer be confused with the
-                                      // current date. An underline also sits clear
-                                      // of the tile's attendance fill instead of
-                                      // covering it, which is what the old solid
-                                      // chip (and its 8px blurred shadow, the glow)
-                                      // got wrong.
-                                      //
-                                      // The stack is 14px of text + 3 gap + 3 rule =
-                                      // ~26, safe at every row height: rowHeight
-                                      // clamps to 44…58 and dayCell insets 3 a side,
-                                      // so the cell is never shorter than 38.
-                                      Widget label = Text(
-                                        '${day.day}',
-                                        style: TextStyle(
-                                          color: textColor,
-                                          fontWeight: weight,
-                                          fontSize: 14,
-                                        ),
-                                      );
-                                      if (isToday) {
-                                        label = Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            label,
-                                            const SizedBox(height: 3),
-                                            Container(
-                                              width: 16,
-                                              height: 3,
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    theme.colorScheme.primary,
-                                                borderRadius:
-                                                    BorderRadius.circular(3),
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                      }
-
-                                      return dayCell(
-                                        fill: bgColor,
-                                        border: isSelected
-                                            ? Border.all(
-                                                color:
-                                                    theme.colorScheme.primary,
-                                                width: 2,
-                                              )
-                                            : borderColor != null
-                                            ? Border.all(
-                                                color: borderColor,
-                                                width: 1.2,
-                                              )
-                                            : null,
-                                        child: label,
-                                      );
-                                    },
-                                  ),
-                                  onDaySelected: (selectedDay, focusedDay) {
-                                    if (!isSameDay(_selectedDay, selectedDay)) {
-                                      Haptics.selection();
-                                      setState(() {
-                                        _selectedDay = selectedDay;
-                                        _focusedDay = focusedDay;
-                                      });
-                                      _loadForDate(selectedDay);
-                                    }
-                                  },
-                                  onPageChanged: (focusedDay) {
-                                    Haptics.selection();
-                                    final clamped = _clampCalendarDay(
-                                      focusedDay,
-                                    );
-                                    _focusedDay = clamped;
-                                    _fetchMonthData(clamped);
-                                  },
-                                ),
-
-                          // Divider above legend
-                          if (_isCalendarReady)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                              child: Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: c.cardBorder,
-                              ),
-                            ),
-
-                          // Legend
-                          if (_isCalendarReady)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-                              // The legend must read as a single row on every
-                              // device. Three things guarantee that:
-                              //  1. the row is pinned to its own text scale (below)
-                              //     so a large system font cannot widen it;
-                              //  2. mainAxisSize.min + explicit gutters — under a
-                              //     FittedBox the main axis is unbounded, where
-                              //     spaceBetween is undefined and used to leave a
-                              //     few pixels of overflow;
-                              //  3. scaleDown as the final fit, which on a narrow
-                              //     phone trims a few percent rather than wrapping.
-                              child: MediaQuery(
-                                data: MediaQuery.of(
-                                  context,
-                                ).copyWith(textScaler: TextScaler.linear(1.0)),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.center,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      _buildLegendItem(
-                                        c.success,
-                                        'All Present',
-                                        'Attended all',
-                                        theme,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      _buildLegendItem(
-                                        c.danger,
-                                        'All Absent',
-                                        'Absent all',
-                                        theme,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      _buildLegendItem(
-                                        c.warning,
-                                        'Mixed',
-                                        'Partial attendance',
-                                        theme,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      _buildLegendItem(
-                                        isDark
-                                            ? Colors.white.withAlpha(100)
-                                            : Colors.grey,
-                                        'Off',
-                                        'No classes',
-                                        theme,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+              child: ConstrainedBox(
+                key: _pageKey,
+                constraints: BoxConstraints(
+                  minHeight: math.max(
+                    0,
+                    _heldPageHeight - GlassTopBar.inset(context),
                   ),
-
-                  // Selected day label, with the day's two bulk-mark pills on
-                  // the same line.
-                  if (_selectedDay != null)
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Calendar widget
                     AppTour.step(
                       context,
-                      key: AppTour.calEdit,
-                      title: 'Correct an attendance mark',
+                      key: AppTour.calCalendar,
+                      // The card's corners and its margin below, so the ring
+                      // hugs the card rather than the space around it.
+                      targetRadius: _calendarRadius,
+                      targetInsets: _calendarMargin,
+                      title: 'Your attendance calendar',
                       description:
-                          'Select the date, then tap Present or Absent beside '
-                          'the lecture below to switch its mark.',
-                      above: true,
+                          'Each day is colour-coded by attendance. Tap a day to see '
+                          'or add what was marked.',
                       autoScroll: true,
-                      targetInsets: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                      child: CalendarDayHeader(
-                        day: _selectedDay!,
-                        showBulkActions: canBulkMark,
-                        onMarkAllPresent: () => _markWholeDay('P'),
-                        onMarkAllAbsent: () => _markWholeDay('A'),
+                      child: Container(
+                        margin: _calendarMargin,
+                        decoration: Glass.card(
+                          context,
+                          radius: _calendarRadius,
+                        ),
+                        child: Column(
+                          children: [
+                            !_isCalendarReady
+                                ? const SizedBox(
+                                    height: 80,
+                                    child: Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  )
+                                : MonthCalendar(
+                                    // A swipe here changes the tab, as it does
+                                    // everywhere else on the screen.
+                                    swipes: false,
+                                    firstDay: _firstDay,
+                                    lastDay: _lastDay,
+                                    month: _focusedDay,
+                                    onMonthChanged: (month) {
+                                      final day = _clampCalendarDay(month);
+                                      setState(() => _focusedDay = day);
+                                      _fetchMonthData(day);
+                                    },
+                                    selectedDay: _selectedDay,
+                                    onDaySelected: (day) {
+                                      setState(() {
+                                        _selectedDay = day;
+                                        _focusedDay = day;
+                                      });
+                                      _loadForDate(day);
+                                    },
+                                    markOf: _markOf,
+                                  ),
+
+                            if (_isCalendarReady) const CalendarLegend(),
+                          ],
+                        ),
                       ),
                     ),
 
-                  // Records list. Flows within the page scroll (no Expanded):
-                  // the list shrink-wraps and the transient states get a fixed
-                  // height so the AnimatedSwitcher cross-fade has a stable box.
-                  AnimatedSwitcher(
-                    duration: AppMotion.standard,
-                    switchInCurve: AppMotion.enter,
-                    switchOutCurve: AppMotion.exit,
-                    child: _loading
-                        // Keyed by load sequence (see _loadSeq): each load gets
-                        // a unique key so a re-load's spinner never shares a key
-                        // with the previous one still animating out of the
-                        // switcher's transition Stack.
-                        ? SizedBox(
-                            height: 320,
-                            key: ValueKey('loading-$_loadSeq'),
-                            child: Center(
-                              child: CircularProgressIndicator(
-                                color: theme.colorScheme.primary,
+                    // Selected day label, with the day's two bulk-mark pills on
+                    // the same line.
+                    if (_selectedDay != null)
+                      AppTour.step(
+                        context,
+                        key: AppTour.calEdit,
+                        title: 'Correct an attendance mark',
+                        description:
+                            'Select the date, then tap Present or Absent beside '
+                            'the lecture below to switch its mark.',
+                        above: true,
+                        autoScroll: true,
+                        targetInsets: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: CalendarDayHeader(
+                          day: _selectedDay!,
+                          showBulkActions: canBulkMark,
+                          onMarkAllPresent: () => _markWholeDay('P'),
+                          onMarkAllAbsent: () => _markWholeDay('A'),
+                        ),
+                      ),
+
+                    // Records list. Flows within the page scroll (no Expanded),
+                    // and slides in from the side the day is on.
+                    DaySweep(
+                      day: _selectedDay,
+                      padding: EdgeInsets.fromLTRB(
+                        AppDimens.space16,
+                        AppDimens.space4,
+                        AppDimens.space16,
+                        // Clear the whole floating stack so the last card
+                        // never tucks under it: nav bar + its float off
+                        // the edge, then the gap + the "Add record" pill
+                        // sitting above it, plus a little breathing room.
+                        // (A flat 100 was ~32 short of the pill's top.)
+                        GlassNavTheme.verticalInset +
+                            GlassNavTheme.barHeight +
+                            GlassNavTheme.actionGap +
+                            GlassNavTheme.actionHeight +
+                            AppDimens.space16 +
+                            MediaQuery.paddingOf(context).bottom,
+                      ),
+                      items: _loading
+                          ? null
+                          : _selectedDay == null
+                          ? const [
+                              SweepDrop(
+                                icon: DropIcon.calendar,
+                                message: 'This semester hasn’t started yet',
                               ),
-                            ),
-                          )
-                        : _selectedDay == null
-                        ? const SizedBox(
-                            height: 320,
-                            key: ValueKey('semester-not-started'),
-                            child: EmptyState(
-                              icon: Icons.event_note_outlined,
-                              message: 'This semester hasn’t started yet',
-                              compact: true,
-                            ),
-                          )
-                        : isSunday
-                        ? const SizedBox(
-                            height: 320,
-                            key: ValueKey('sunday'),
-                            child: EmptyState(
-                              icon: Icons.weekend_rounded,
-                              message: 'Sunday — no classes',
-                              compact: true,
-                            ),
-                          )
-                        // Future days fall through to the record list:
-                        // getDaySchedule projects the weekday timetable for them,
-                        // so they preview as read-only "Scheduled" rows (controls
-                        // suppressed below). This is the §4 fix that removes the
-                        // daily re-upload requirement.
-                        : dayRecords.isEmpty
-                        ? const SizedBox(
-                            height: 320,
-                            key: ValueKey('empty'),
-                            child: EmptyState(
-                              icon: Icons.event_note_outlined,
-                              message:
-                                  'No records for this date\nTap + to add one',
-                              compact: true,
-                            ),
-                          )
-                        : ListView.builder(
-                            key: ValueKey(_selectedDay),
-                            // Shrink-wrapped into the page scroll instead of
-                            // owning its own viewport, so the whole screen is
-                            // one pull-to-refresh surface (§ calendar refresh).
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                              AppDimens.space16,
-                              AppDimens.space4,
-                              AppDimens.space16,
-                              // Clear the whole floating stack so the last card
-                              // never tucks under it: nav bar + its float off
-                              // the edge, then the gap + the "Add record" pill
-                              // sitting above it, plus a little breathing room.
-                              // (A flat 100 was ~32 short of the pill's top.)
-                              GlassNavTheme.verticalInset +
-                                  GlassNavTheme.barHeight +
-                                  GlassNavTheme.actionGap +
-                                  GlassNavTheme.actionHeight +
-                                  AppDimens.space16 +
-                                  MediaQuery.paddingOf(context).bottom,
-                            ),
-                            itemCount: dayRecords.length,
-                            itemBuilder: (_, i) {
+                            ]
+                          : isSunday
+                          ? const [
+                              SweepDrop(
+                                icon: DropIcon.sofa,
+                                message: 'Sunday — no classes',
+                              ),
+                            ]
+                          // Future days fall through to the record list:
+                          // getDaySchedule projects the weekday timetable for them,
+                          // so they preview as read-only "Scheduled" rows (controls
+                          // suppressed below). This is the §4 fix that removes the
+                          // daily re-upload requirement.
+                          : dayRecords.isEmpty
+                          ? const [
+                              SweepDrop(
+                                icon: DropIcon.calendar,
+                                message:
+                                    'No records for this date\nTap + to add one',
+                              ),
+                            ]
+                          : List.generate(dayRecords.length, (i) {
                               final record = dayRecords[i];
                               final recordId = record['record_id'] as int?;
                               final subjectName =
@@ -2039,126 +1589,118 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                   ? c.success
                                   : c.danger;
 
-                              return TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: 1),
-                                duration: Duration(
-                                  milliseconds: 260 + (i * 40).clamp(0, 220),
-                                ),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, value, child) => Opacity(
-                                  opacity: value.clamp(0.0, 1.0),
-                                  child: child,
-                                ),
-                                child: Card(
-                                  key: ValueKey(recordId ?? 'rec_$i'),
-                                  margin: const EdgeInsets.only(bottom: 10),
+                              return SweepCard(
+                                key: ValueKey(recordId ?? 'rec_$i'),
+                                surface: Card(
                                   shape: GlassBorder(
                                     borderRadius: AppDimens.brLg,
                                     brightness: theme.brightness,
                                     tint: statusColor.withValues(alpha: 0.7),
                                   ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 10,
-                                          height: 10,
-                                          margin: const EdgeInsets.only(
-                                            right: 12,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: statusColor,
-                                            shape: BoxShape.circle,
-                                          ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        margin: const EdgeInsets.only(
+                                          right: 12,
                                         ),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              // Wraps to a second line rather
-                                              // than ellipsizing: the whole
-                                              // point of the row is knowing
-                                              // which subject it is, and at a
-                                              // larger font setting a single
-                                              // line cut most names to
-                                              // "Software Eng…". The card grows
-                                              // a line instead.
+                                        decoration: BoxDecoration(
+                                          color: statusColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            // Wraps to a second line rather
+                                            // than ellipsizing: the whole
+                                            // point of the row is knowing
+                                            // which subject it is, and at a
+                                            // larger font setting a single
+                                            // line cut most names to
+                                            // "Software Eng…". The card grows
+                                            // a line instead.
+                                            Text(
+                                              subjectName,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w600,
+                                                height: 1.25,
+                                                color: theme
+                                                    .textTheme
+                                                    .bodyLarge
+                                                    ?.color,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              // A future row is a virtual NU
+                                              // slot, but "tap to set status"
+                                              // is a lie there — it is a
+                                              // preview, not markable (§4).
+                                              isFutureDay
+                                                  ? (hasDuplicates
+                                                        ? 'Scheduled - Lecture $lectureNum'
+                                                        : 'Scheduled')
+                                                  : isNotConducted
+                                                  ? (hasDuplicates
+                                                        ? 'Not Conducted - Lecture $lectureNum'
+                                                        : 'Not Conducted')
+                                                  : isNU
+                                                  ? (hasDuplicates
+                                                        ? 'Not Updated - Lecture $lectureNum'
+                                                        : 'Not Updated - tap to set status')
+                                                  : (hasDuplicates
+                                                        ? '${isPresent ? 'Present' : 'Absent'} - Lecture $lectureNum'
+                                                        : (isPresent
+                                                              ? 'Present'
+                                                              : 'Absent')),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                                height: 1.25,
+                                                color: statusColor,
+                                              ),
+                                            ),
+                                            if (isManual && !isNU)
                                               Text(
-                                                subjectName,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
+                                                'Manual',
                                                 style: TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.w600,
-                                                  height: 1.25,
+                                                  fontSize: 10,
                                                   color: theme
                                                       .textTheme
-                                                      .bodyLarge
-                                                      ?.color,
+                                                      .bodyMedium
+                                                      ?.color
+                                                      ?.withAlpha(160),
                                                 ),
                                               ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                // A future row is a virtual NU
-                                                // slot, but "tap to set status"
-                                                // is a lie there — it is a
-                                                // preview, not markable (§4).
-                                                isFutureDay
-                                                    ? (hasDuplicates
-                                                          ? 'Scheduled - Lecture $lectureNum'
-                                                          : 'Scheduled')
-                                                    : isNotConducted
-                                                    ? (hasDuplicates
-                                                          ? 'Not Conducted - Lecture $lectureNum'
-                                                          : 'Not Conducted')
-                                                    : isNU
-                                                    ? (hasDuplicates
-                                                          ? 'Not Updated - Lecture $lectureNum'
-                                                          : 'Not Updated - tap to set status')
-                                                    : (hasDuplicates
-                                                          ? '${isPresent ? 'Present' : 'Absent'} - Lecture $lectureNum'
-                                                          : (isPresent
-                                                                ? 'Present'
-                                                                : 'Absent')),
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w500,
-                                                  height: 1.25,
-                                                  color: statusColor,
-                                                ),
-                                              ),
-                                              if (isManual && !isNU)
-                                                Text(
-                                                  'Manual',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    color: theme
-                                                        .textTheme
-                                                        .bodyMedium
-                                                        ?.color
-                                                        ?.withAlpha(160),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
+                                          ],
                                         ),
-                                        // Future days show no controls: attendance
-                                        // for a lecture that has not happened is
-                                        // not assertable. The FAB is already
-                                        // suppressed by canAddRecord; this closes
-                                        // the per-row path (§4).
-                                        if (timetableId != null && !isFutureDay)
-                                          // Trailing controls — fixed block, right-aligned so the
-                                          // P/A cluster and delete icon land on the same x on
-                                          // every row regardless of subject-name length.
-                                          Row(
+                                      ),
+                                      // Future days show no controls: attendance
+                                      // for a lecture that has not happened is
+                                      // not assertable. The FAB is already
+                                      // suppressed by canAddRecord; this closes
+                                      // the per-row path (§4).
+                                      if (timetableId != null && !isFutureDay)
+                                        // Trailing controls — fixed block, right-aligned so the
+                                        // P/A cluster and delete icon land on the same x on
+                                        // every row regardless of subject-name length.
+                                        GlassGroup(
+                                          child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             mainAxisAlignment:
                                                 MainAxisAlignment.end,
@@ -2169,8 +1711,9 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                 _inlineToggle(
                                                   label: 'P',
                                                   selected: false,
-                                                  color: c.success,
-                                                  theme: theme,
+                                                  color: GlassButtons.good(
+                                                    theme.brightness,
+                                                  ),
                                                   onTap: () async {
                                                     // Preserve NU baseline so this can be reverted later.
                                                     await _saveRecord(
@@ -2186,12 +1729,13 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                     );
                                                   },
                                                 ),
-                                                const SizedBox(width: 4),
+                                                const SizedBox(width: 8),
                                                 _inlineToggle(
                                                   label: 'A',
                                                   selected: false,
-                                                  color: c.danger,
-                                                  theme: theme,
+                                                  color: GlassButtons.danger(
+                                                    theme.brightness,
+                                                  ),
                                                   onTap: () async {
                                                     await _saveRecord(
                                                       timetableId,
@@ -2213,9 +1757,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                       : 'Absent',
                                                   selected: true,
                                                   color: isPresent
-                                                      ? c.success
-                                                      : c.danger,
-                                                  theme: theme,
+                                                      ? GlassButtons.good(
+                                                          theme.brightness,
+                                                        )
+                                                      : GlassButtons.danger(
+                                                          theme.brightness,
+                                                        ),
                                                   onTap: () async {
                                                     await _saveRecord(
                                                       timetableId,
@@ -2229,12 +1776,13 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                                 ),
                                                 // Only offer revert-to-NU when the PDF itself reported NU.
                                                 if (canRevertToNu) ...[
-                                                  const SizedBox(width: 4),
+                                                  const SizedBox(width: 8),
                                                   _inlineToggle(
                                                     label: 'NU',
                                                     selected: false,
-                                                    color: c.warning,
-                                                    theme: theme,
+                                                    color: GlassButtons.caution(
+                                                      theme.brightness,
+                                                    ),
                                                     onTap: () =>
                                                         _revertToNotUpdated(
                                                           timetableId,
@@ -2363,15 +1911,15 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                               ],
                                             ],
                                           ),
-                                      ],
-                                    ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               );
-                            },
-                          ),
-                  ),
-                ],
+                            }),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2380,87 +1928,40 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
     );
   }
 
+  /// The row's own status is pressed in, in its colour. What it can be changed
+  /// to stands beside it, in the colour it would take.
   Widget _inlineToggle({
     required String label,
     required bool selected,
     required Color color,
-    required ThemeData theme,
     required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        Haptics.impact();
-        onTap();
-      },
-      // Min width keeps the 'P'/'A'/'NU' pills the same size as the wider
-      // 'Present'/'Absent' pills so clusters line up across rows. The max is
-      // what stops a larger system font from inflating the 'Present' pill until
-      // it crowds the subject name out of the row — past that the label
-      // ellipsizes and the name keeps its space.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 40, maxWidth: 92),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? color.withAlpha(38) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: selected ? color : theme.dividerColor),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: selected ? color : theme.textTheme.bodyMedium?.color,
-            ),
-          ),
-        ),
+  }) => Semantics(
+    selected: selected,
+    // Min width keeps the 'P'/'A'/'NU' pills round. The max is what stops a
+    // larger system font from inflating the 'Present' pill until it crowds the
+    // subject name out of the row — past that the label ellipsizes and the name
+    // keeps its space.
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 92),
+      child: OutlinedButton(
+        onPressed: () {
+          Haptics.impact();
+          Sounds.tap();
+          onTap();
+        },
+        style: GlassButtons.small(
+          Theme.of(context).brightness,
+          ink: color,
+          chosen: selected,
+          height: 34,
+          minWidth: 40,
+          sides: 11,
+          // Its own, stronger one is felt instead.
+        ).copyWith(splashFactory: NoSplash.splashFactory),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
-    );
-  }
-}
-
-class _MonthArrow extends StatelessWidget {
-  const _MonthArrow({
-    required this.icon,
-    required this.tooltip,
-    required this.backgroundColor,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final Color backgroundColor;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        color: theme.iconTheme.color,
-        disabledColor: theme.disabledColor,
-        constraints: const BoxConstraints(minWidth: 37, minHeight: 37),
-        padding: const EdgeInsets.all(8),
-        iconSize: 15,
-        icon: Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// A deleted attendance record plus everything needed to put it back.

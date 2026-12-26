@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/battery_settings.dart';
+import '../services/sounds.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
 import '../theme/glass_surface.dart';
+import 'app_buttons.dart';
+import '../theme/glass_button.dart';
 
 /// The one-time pop-up, on the first open of the app, asking the student to
 /// set AttendEase's battery use to "Unrestricted" — without it Android delays
@@ -33,6 +36,7 @@ class BatteryPrompt {
     // in Settings), it never pops up a second time.
     await prefs.setBool(_shownKey, true);
     if (!context.mounted) return;
+    Sounds.notify();
     final open = await showAppDialog<bool>(
       context: context,
       builder: (context) => const _BatteryPromptDialog(),
@@ -68,7 +72,7 @@ class _BatteryPromptDialog extends StatelessWidget {
           ),
         ],
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Not now'),
@@ -77,7 +81,7 @@ class _BatteryPromptDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Open settings'),
         ),
-      ],
+      ]),
     );
   }
 }
@@ -133,7 +137,7 @@ class _BatteryUnrestrictedNoticeState extends State<BatteryUnrestrictedNotice>
         AppDimens.space12,
         AppDimens.space12,
         AppDimens.space12,
-        AppDimens.space4,
+        AppDimens.space12,
       ),
       decoration: Glass.tinted(warning, radius: AppDimens.radiusMd),
       child: Column(
@@ -153,9 +157,11 @@ class _BatteryUnrestrictedNoticeState extends State<BatteryUnrestrictedNotice>
               ),
             ],
           ),
+          const SizedBox(height: AppDimens.space8),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(
+            child: OutlinedButton(
+              style: GlassButtons.small(theme.brightness),
               onPressed: () => _openBatterySettings(context),
               child: const Text('Open battery settings'),
             ),

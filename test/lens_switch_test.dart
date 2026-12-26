@@ -162,4 +162,20 @@ void main() {
     await tester.pumpAndSettle();
     await expectThumb(tester, on: false);
   });
+
+  for (final start in [true, false]) {
+    testWidgets('the thumb crosses on the very first change, from $start', (
+      tester,
+    ) async {
+      value = start;
+      await tester.pumpWidget(host());
+      await tester.tap(find.byType(LensSwitch));
+      await tester.pumpAndSettle();
+      expect(changes, [!start]);
+      expectThumb(tester, on: !start);
+      await tester.tap(find.byType(LensSwitch));
+      await tester.pumpAndSettle();
+      expectThumb(tester, on: start);
+    });
+  }
 }

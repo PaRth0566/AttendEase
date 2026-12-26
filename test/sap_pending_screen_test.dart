@@ -110,7 +110,10 @@ void main() {
         expect(find.text('Your first SAP report'), findsOneWidget);
         expect(find.text('6:03 PM IST'), findsOneWidget);
         expect(find.byType(NavigationBar), findsNothing);
-        final settingsButton = find.widgetWithText(TextButton, 'SAP settings');
+        final settingsButton = find.widgetWithText(
+          OutlinedButton,
+          'SAP settings',
+        );
         await tester.ensureVisible(settingsButton);
         await tester.tap(settingsButton);
         await tester.pumpAndSettle();

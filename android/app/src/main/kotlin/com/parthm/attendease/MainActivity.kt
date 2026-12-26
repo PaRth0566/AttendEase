@@ -14,6 +14,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -243,13 +244,16 @@ class MainActivity : FlutterActivity() {
                     "play" -> {
                         playHaptic(
                             call.argument<String>("kind") ?: "tap",
-                            call.argument<Boolean>("strong") ?: false,
+                            call.argument<String>("strength") ?: "normal",
                         )
                         result.success(null)
                     }
                     else -> result.notImplemented()
                 }
             }
+
+        // The sounds of the main buttons, and Profile's "Sounds" switch.
+        UiSounds.attach(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
 
         // The nightly SAP fetch's alarm (see NightlyFetch.kt).
         NightlyChannel.attach(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
@@ -261,18 +265,28 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Touch feedback lighter or stronger than the phone's own, which Android
-     * only plays at one strength. Uses the motor's crisp clicks where they can
-     * be scaled, then plain pulses of the right force, then of the right length.
+     * Touch feedback at the strength picked in Profile.
+     *
+     * Fingers tell vibrations apart by length and texture far better than by
+     * force, so the five differ in kind: faint and light are the motor's tick,
+     * normal its crisp click, and firm and strong ever longer pulses. Motors
+     * without ticks and clicks get plain pulses, each level about half as long
+     * again as the one below so they differ even where force cannot be set.
      */
     @Suppress("DEPRECATION")
-    private fun playHaptic(kind: String, strong: Boolean) {
+    private fun playHaptic(kind: String, strength: String) {
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
         if (!vibrator.hasVibrator()) return
+        // Newer versions apply the phone's touch feedback switch themselves.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            Settings.System.getInt(contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0
+        ) {
+            return
+        }
 
         val pulses = when (kind) {
             "success" -> 2
@@ -281,32 +295,47 @@ class MainActivity : FlutterActivity() {
         }
         // A tap is the smallest of these and a removal the firmest.
         val weight = when (kind) {
-            "tap", "selection" -> 0.6f
+            "tap", "selection" -> 0.65f
             "heavy" -> 1f
             else -> 0.8f
         }
+        val (fullLength, force) = when (strength) {
+            "faint" -> 14 to 55
+            "light" -> 21 to 95
+            "firm" -> 48 to 205
+            "strong" -> 72 to 255
+            else -> 32 to 150
+        }
+        val length = (fullLength * weight).toLong()
+        val timings = LongArray(pulses * 2) { if (it % 2 == 1) length else if (it == 0) 0L else 80L }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            val length = ((if (strong) 40 else 10) * weight).toLong()
-            vibrator.vibrate(LongArray(pulses * 2) { if (it % 2 == 1) length else if (it == 0) 0L else 80L }, -1)
+            vibrator.vibrate(timings, -1)
             return
         }
 
-        val click = VibrationEffect.Composition.PRIMITIVE_CLICK
+        val ticks = strength == "faint" || strength == "light"
+        val primitive = if (ticks) {
+            VibrationEffect.Composition.PRIMITIVE_TICK
+        } else {
+            VibrationEffect.Composition.PRIMITIVE_CLICK
+        }
         val effect = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && vibrator.areAllPrimitivesSupported(click)
+            (ticks || strength == "normal") &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            vibrator.areAllPrimitivesSupported(primitive)
         ) {
-            val scale = (if (strong) 1f else 0.5f) * (if (strong) maxOf(weight, 0.8f) else weight)
+            val scale = when (strength) {
+                "faint" -> weight * 0.4f
+                "light" -> weight * 0.8f
+                else -> weight
+            }
             VibrationEffect.startComposition().apply {
-                repeat(pulses) { addPrimitive(click, scale, if (it == 0) 0 else 80) }
-                // One click is as hard as a motor hits; a second makes it firmer.
-                if (strong && kind == "heavy") addPrimitive(click, scale, 0)
+                repeat(pulses) { addPrimitive(primitive, scale, if (it == 0) 0 else 80) }
             }.compose()
         } else {
-            val length = ((if (strong) 34 else 12) * weight).toLong()
-            val force = ((if (strong) 255 else 70) * weight).toInt().coerceIn(1, 255)
             VibrationEffect.createWaveform(
-                LongArray(pulses * 2) { if (it % 2 == 1) length else if (it == 0) 0L else 80L },
+                timings,
                 IntArray(pulses * 2) { if (it % 2 == 1) force else 0 },
                 -1,
             )

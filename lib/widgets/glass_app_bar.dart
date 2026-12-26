@@ -53,18 +53,15 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final bool clear = GlassNavTheme.isClear(context);
-    final Widget? leading =
-        this.leading ?? (clear ? _impliedLeading(context) : null);
+    final Widget? leading = this.leading ?? _impliedLeading(context);
     return AppBar(
-      leading: clear && leading != null ? _Bare(child: leading) : leading,
+      leading: leading == null ? null : _Bare(clear: clear, child: leading),
       automaticallyImplyLeading: automaticallyImplyLeading,
       title: title,
-      actions: clear
-          ? [
-              for (final action in actions ?? const <Widget>[])
-                _Bare(child: action),
-            ]
-          : actions,
+      actions: [
+        for (final action in actions ?? const <Widget>[])
+          _Bare(clear: clear, child: action),
+      ],
       flexibleSpace: flexibleSpace,
       elevation: elevation,
       backgroundColor: backgroundColor,
@@ -76,14 +73,22 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Takes the grey disc off the icon buttons in [child]. It has to be inside the
-/// [AppBar], which gives its buttons a disc of its own choosing.
+/// Takes the glass that other icon buttons have off the ones in [child], whose
+/// icons bring their own, and the grey disc where that glass is [clear]. It has
+/// to be inside the [AppBar], which gives its buttons a disc of its own choosing.
 class _Bare extends StatelessWidget {
-  const _Bare({required this.child});
+  const _Bare({required this.clear, required this.child});
 
+  final bool clear;
   final Widget child;
 
-  static final ButtonStyle _style = ButtonStyle(
+  static Widget _noGlass(BuildContext _, Set<WidgetState> _, Widget? child) =>
+      child ?? const SizedBox.shrink();
+
+  static const ButtonStyle _plain = ButtonStyle(backgroundBuilder: _noGlass);
+
+  static final ButtonStyle _clear = ButtonStyle(
+    backgroundBuilder: _noGlass,
     splashFactory: NoSplash.splashFactory,
     overlayColor: WidgetStateProperty.resolveWith(
       (states) =>
@@ -94,7 +99,7 @@ class _Bare extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButtonTheme(
     data: IconButtonThemeData(
-      style: _style.merge(IconButtonTheme.of(context).style),
+      style: (clear ? _clear : _plain).merge(IconButtonTheme.of(context).style),
     ),
     child: child,
   );

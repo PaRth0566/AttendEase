@@ -14,6 +14,7 @@ import '../../widgets/callout_box.dart';
 import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
+import '../../theme/glass_button.dart';
 
 class UploadPdfScreen extends StatefulWidget {
   const UploadPdfScreen({super.key});
@@ -220,7 +221,8 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
                     ),
                     const SizedBox(height: AppDimens.space16),
                     Center(
-                      child: TextButton.icon(
+                      child: OutlinedButton.icon(
+                        style: GlassButtons.small(theme.brightness, height: 44),
                         onPressed: _launchWebVersion,
                         icon: const Icon(
                           Icons.open_in_browser_rounded,

@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
 import '../services/haptics.dart';
+import '../services/sounds.dart';
 import '../theme/glass_nav_theme.dart';
 import 'clear_glass.dart';
 import 'glass_drops.dart';
@@ -112,6 +113,7 @@ class GlassActionButton extends StatelessWidget {
               : GlassButton.custom(
                   onTap: () {
                     Haptics.tap();
+                    Sounds.tap();
                     onPressed();
                   },
                   label: label,
@@ -214,6 +216,7 @@ class _ClearGlassButtonState extends State<_ClearGlassButton>
 
   void _tap() {
     Haptics.tap();
+    Sounds.tap();
     widget.onPressed();
   }
 
@@ -253,12 +256,7 @@ class _ClearGlassButtonState extends State<_ClearGlassButton>
                       child: Transform.scale(
                         scaleX: swell + _longer * stretch.dx.abs(),
                         scaleY: swell + _taller * stretch.dy.abs(),
-                        // The tint would show where the button ends and the
-                        // neck begins.
-                        child: _glass(
-                          context,
-                          tinted: 1 - math.max(0, stretch.dy),
-                        ),
+                        child: _glass(context),
                       ),
                     ),
                     Transform.scale(
@@ -275,9 +273,8 @@ class _ClearGlassButtonState extends State<_ClearGlassButton>
     ),
   );
 
-  Widget _glass(BuildContext context, {required double tinted}) {
+  Widget _glass(BuildContext context) {
     final Brightness brightness = Theme.of(context).brightness;
-    final Color tint = GlassNavTheme.actionTint(brightness);
     const Color shadow = GlassNavTheme.shadow;
     return CustomPaint(
       painter: brightness == Brightness.dark
@@ -288,16 +285,8 @@ class _ClearGlassButtonState extends State<_ClearGlassButton>
       child: ClearGlass(
         bud: widget.bud,
         isBud: true,
-        child: Padding(
-          // Leaves the bright edge of the glass untouched.
-          padding: const EdgeInsets.all(1),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              color: tint.withValues(alpha: tint.a * widget.opacity * tinted),
-            ),
-          ),
-        ),
+        tint: GlassNavTheme.actionTint(brightness),
+        child: const SizedBox.expand(),
       ),
     );
   }

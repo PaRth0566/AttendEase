@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import '../services/haptics.dart';
+import '../services/sounds.dart';
 import 'glass_drops.dart' show GlassJelly;
 
 /// The app's on/off switch: a slim track and a pill of a thumb.
@@ -84,7 +85,7 @@ class _LensSwitchState extends State<LensSwitch> with TickerProviderStateMixin {
   double _from = 0;
 
   /// The side the thumb is on, or on its way to.
-  late bool _headedFor = widget.value;
+  late bool _headedFor;
 
   /// What [LensSwitch.slideFirst] is on its way to and has yet to report.
   bool? _unreported;
@@ -94,6 +95,14 @@ class _LensSwitchState extends State<LensSwitch> with TickerProviderStateMixin {
 
   double get _up => math.max(_held.value, _sliding.value);
   bool get _still => MediaQuery.disableAnimationsOf(context);
+
+  @override
+  void initState() {
+    super.initState();
+    // Not where it is declared: first read there after a change, it would take
+    // the new side for the old one, and the thumb would stay put.
+    _headedFor = widget.value;
+  }
 
   @override
   void didUpdateWidget(LensSwitch oldWidget) {
@@ -187,6 +196,7 @@ class _LensSwitchState extends State<LensSwitch> with TickerProviderStateMixin {
 
   Future<void> _tap() async {
     Haptics.selection();
+    Sounds.toggle(!(_unreported ?? widget.value));
     if (!widget.slideFirst) {
       // The new value sets it moving. If it is turned down, nothing moves.
       widget.onChanged?.call(!widget.value);
@@ -229,7 +239,10 @@ class _LensSwitchState extends State<LensSwitch> with TickerProviderStateMixin {
     final bool next = _on.value >= 0.5;
     _headedFor = next;
     final bool changed = next != (_unreported ?? widget.value);
-    if (changed) Haptics.selection();
+    if (changed) {
+      Haptics.selection();
+      Sounds.toggle(next);
+    }
     if (widget.slideFirst) {
       _unreported = next;
     } else if (changed) {

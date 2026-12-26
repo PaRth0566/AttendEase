@@ -110,7 +110,7 @@ class SetupPage extends StatelessWidget {
   );
 }
 
-/// The plus beside a field, the same height and corners as the field.
+/// The plus beside a field, the same height as the field.
 class SetupAddButton extends StatelessWidget {
   const SetupAddButton({
     super.key,
@@ -131,9 +131,9 @@ class SetupAddButton extends StatelessWidget {
       style: GlassButtons.enabled
           ? GlassButtons.style(
               brightness,
-              ink: GlassButtons.accent(brightness),
-              radius: AppDimens.radiusMd,
+              ink: GlassButtons.main(brightness),
               fixedSize: const Size.square(52),
+              disc: 52,
             )
           : IconButton.styleFrom(
               backgroundColor: AppTheme.primaryBlue,

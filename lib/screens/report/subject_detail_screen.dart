@@ -10,6 +10,7 @@ import '../../models/subject.dart';
 import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../utils/calculation_utils.dart';
@@ -17,6 +18,8 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_line_chart.dart';
 import '../../theme/glass_surface.dart';
 import '../../widgets/glass_app_bar.dart';
+import '../../widgets/app_buttons.dart';
+import '../../theme/glass_button.dart';
 
 class SubjectDetailScreen extends StatefulWidget {
   final Subject subject;
@@ -290,6 +293,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     CloudSyncService().backupDataToCloud(); // Auto-sync
 
     if (!mounted) return;
+    Sounds.notify();
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Attendance record deleted')));
@@ -304,6 +308,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     String? originalStatus,
   ) async {
     Haptics.impact();
+    Sounds.tap();
     String newStatus;
     if (currentStatus == 'NU') {
       newStatus = 'P';
@@ -908,7 +913,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                               theme.textTheme.bodyMedium?.color,
                                         ),
                                       ),
-                                      actions: [
+                                      actions: dialogActions([
                                         TextButton(
                                           onPressed: () =>
                                               Navigator.pop(ctx, false),
@@ -919,15 +924,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                             Haptics.heavy();
                                             Navigator.pop(ctx, true);
                                           },
-                                          child: const Text(
-                                            'Delete',
-                                            style: TextStyle(
-                                              color: Colors.red,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
+                                          style: GlassButtons.destructive(ctx),
+                                          child: const Text('Delete'),
                                         ),
-                                      ],
+                                      ]),
                                     ),
                                   );
                                 },

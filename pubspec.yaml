@@ -102,6 +102,13 @@ flutter:
     - shaders/clear_glass.frag
     # The blur behind page titles. See lib/widgets/progressive_blur.dart.
     - shaders/progressive_blur.frag
+    # The weekday row, whose pill clears into a lens. See
+    # lib/widgets/liquid_tab_bar.dart.
+    - shaders/liquid_tab.frag
+    # The slider that clears into a lens. See lib/widgets/liquid_slider.dart.
+    - shaders/liquid_slider.frag
+    # A picker opening into its menu. See lib/widgets/glass_menu_picker.dart.
+    - shaders/menu_glass.frag
 
   assets:
     - assets/icon/app_icon2.png

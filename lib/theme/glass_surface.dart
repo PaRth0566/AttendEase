@@ -372,8 +372,9 @@ class _GlassTopBarState extends State<GlassTopBar> {
   static const double _reveal = 20;
 
   /// How far below the bar the page is still fading in. Paint only: the bar is
-  /// no taller, and nothing under this strip loses a touch.
-  static const double _tail = 36;
+  /// no taller, and nothing under this strip loses a touch. Shorter than this,
+  /// the end of the fade reads as a line across the page.
+  static const double _tail = 72;
 
   /// The strip at the bar's foot, below the title, where the tint may start to
   /// go. Higher up it has the title to keep readable.
@@ -438,9 +439,9 @@ class _GlassTopBarState extends State<GlassTopBar> {
                       // Soft enough to be a shape and a colour behind the
                       // title, not so soft that there is nothing left to see.
                       sigma: 12,
-                      // Easing off from the status bar down, so the whole bar
-                      // is the fade rather than a strip at its foot.
-                      solidUntil: 0.22,
+                      // Easing off from behind the title down, so the page
+                      // comes into focus over a long way.
+                      solidUntil: 0.38,
                       saturation: 1.7,
                       tint: page,
                       // No more than the title needs: 4.5:1 over anything.

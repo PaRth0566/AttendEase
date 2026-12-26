@@ -12,6 +12,7 @@ import '../../theme/app_dimens.dart';
 import '../../widgets/glass_app_bar.dart';
 import '../../widgets/report_replace_dialog.dart';
 import '../../theme/glass_surface.dart';
+import '../../widgets/glass_group.dart';
 
 typedef _FetchStatus = ({
   String title,
@@ -259,19 +260,27 @@ class _SapPendingScreenState extends State<SapPendingScreen>
                         ),
                       ),
                       const SizedBox(height: AppDimens.space24),
-                      OutlinedButton.icon(
-                        onPressed: _importing ? null : _importPdf,
-                        icon: const Icon(Icons.file_upload_outlined),
-                        label: Text(
-                          _importing
-                              ? 'Importing report…'
-                              : 'Upload an existing PDF',
+                      GlassGroup(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _importing ? null : _importPdf,
+                              icon: const Icon(Icons.file_upload_outlined),
+                              label: Text(
+                                _importing
+                                    ? 'Importing report…'
+                                    : 'Upload an existing PDF',
+                              ),
+                            ),
+                            const SizedBox(height: AppDimens.space10),
+                            OutlinedButton.icon(
+                              onPressed: _importing ? null : _openSettings,
+                              icon: const Icon(Icons.settings_outlined),
+                              label: const Text('SAP settings'),
+                            ),
+                          ],
                         ),
-                      ),
-                      TextButton.icon(
-                        onPressed: _importing ? null : _openSettings,
-                        icon: const Icon(Icons.settings_outlined),
-                        label: const Text('SAP settings'),
                       ),
                     ],
                   ),

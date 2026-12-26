@@ -14,10 +14,12 @@ import '../services/haptics.dart';
 import '../services/incoming_pdf_service.dart';
 import '../services/local_pdf_parser.dart';
 import '../services/report_owner_check.dart';
+import '../services/sounds.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import 'app_overlays.dart';
 import 'report_replace_dialog.dart';
+import 'app_buttons.dart';
 
 /// Asks about, and then performs, an import of a PDF opened from outside the app.
 ///
@@ -265,15 +267,8 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
-          const SizedBox(width: AppDimens.space4),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimens.space20,
-                vertical: AppDimens.space12,
-              ),
-            ),
             child: const Text('Choose another PDF'),
           ),
         ],
@@ -313,6 +308,7 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   Future<bool?> _askToSync(String fileName) {
     final uiContext = _uiContext;
     if (uiContext == null) return Future<bool?>.value(null);
+    Sounds.notify();
     return showAppDialog<bool>(
       context: uiContext,
       barrierDismissible: false,
@@ -394,26 +390,16 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
             AppDimens.space20,
             AppDimens.space20,
           ),
-          actions: [
+          actions: dialogActions([
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('Not now'),
             ),
-            const SizedBox(width: AppDimens.space4),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              // The dismiss button is a bare label while this one is a filled
-              // pill, so a little breathing room inside it keeps the pair from
-              // reading lopsided.
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppDimens.space20,
-                  vertical: AppDimens.space12,
-                ),
-              ),
               child: const Text('Sync now'),
             ),
-          ],
+          ]),
         );
       },
     );
@@ -495,12 +481,7 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
         AppDimens.space20,
         AppDimens.space20,
       ),
-      // "Choose another PDF" beside "Cancel" is wider than a narrow phone's
-      // dialog, and the default row would let the label wrap inside the pill.
-      // Overflowing stacks them instead, which stays legible at any width.
-      actionsOverflowDirection: VerticalDirection.up,
-      actionsOverflowButtonSpacing: AppDimens.space8,
-      actions: actions,
+      actions: dialogActions(actions),
     );
   }
 

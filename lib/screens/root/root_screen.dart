@@ -14,6 +14,7 @@ import '../../services/auto_refresh_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/glass_nav_theme.dart';
@@ -201,6 +202,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   Future<void> _tellNightlyTimeMoved() async {
     final time = await ScheduledFetchService.takeMovedTime();
     if (time == null || !mounted) return;
+    Sounds.notify();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 10),

@@ -6,6 +6,7 @@
 // blur with a gradient, where this one changes the blur itself.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -103,13 +104,27 @@ class ProgressiveBlur extends StatefulWidget {
     }
   }
 
-  /// How much of the effect is left at [down], from 0 at the top to 1 at the
+  /// How much of the tint is left at [down], from 0 at the top to 1 at the
   /// bottom. It leaves and arrives flat, so neither end shows. The shader has
   /// the same curve.
   static double falloff(double down, double solidUntil) {
     final double t = ((down - solidUntil) / (1 - solidUntil)).clamp(0.0, 1.0);
     return 1 - t * t * t * (t * (t * 6 - 15) + 10);
   }
+
+  /// How much of the blur is left at [down].
+  ///
+  /// The eye goes by how many times stronger one blur is than another: 12 to 6
+  /// looks like the same step as 2 to 1. Faded evenly, the page would snap into
+  /// focus along a line near the bottom. This halves the blur at a steady pace
+  /// instead. The shader has the same curve.
+  static double blurFalloff(double down, double solidUntil) {
+    final double t = ((down - solidUntil) / (1 - solidUntil)).clamp(0.0, 1.0);
+    final double end = math.exp(-_blurDecay);
+    return (math.exp(-_blurDecay * t) - end) / (1 - end);
+  }
+
+  static const double _blurDecay = 4;
 
   /// [color] going from the opacity [top] to [bottom] along the same curve as
   /// the blur, for a tint that ends without a line.
@@ -212,7 +227,17 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
                   widget.strength,
                 )!,
                 pixelRatio: pixelRatio,
-                child: _tint(),
+                tint: (
+                  color: widget.tint ?? const Color(0x00000000),
+                  solidUntil: widget.tintSolidUntil ?? widget.solidUntil,
+                  top: widget.tint == null
+                      ? 0
+                      : widget.tintTop * widget.strength,
+                  bottom: widget.tint == null
+                      ? 0
+                      : widget.tintBottom * widget.strength,
+                ),
+                child: const SizedBox.expand(),
               ),
             ),
     );
@@ -300,7 +325,7 @@ class _BlurFade extends CustomPainter {
     final double weaker = level(layer - 1);
     final double own = level(layer);
     double opacity(double t) =>
-        ((ProgressiveBlur.falloff(t, 0) - weaker) / (own - weaker)).clamp(
+        ((ProgressiveBlur.blurFalloff(t, 0) - weaker) / (own - weaker)).clamp(
           0.0,
           1.0,
         );
@@ -325,6 +350,9 @@ class _BlurFade extends CustomPainter {
       old.layer != layer || old.solidUntil != solidUntil;
 }
 
+/// What the shader lays over the blur, and how it fades.
+typedef _Tint = ({Color color, double solidUntil, double top, double bottom});
+
 class _ShaderBlur extends SingleChildRenderObjectWidget {
   const _ShaderBlur({
     required this.program,
@@ -332,6 +360,7 @@ class _ShaderBlur extends SingleChildRenderObjectWidget {
     required this.solidUntil,
     required this.saturation,
     required this.pixelRatio,
+    required this.tint,
     super.child,
   });
 
@@ -340,14 +369,22 @@ class _ShaderBlur extends SingleChildRenderObjectWidget {
   final double solidUntil;
   final double saturation;
   final double pixelRatio;
+  final _Tint tint;
 
   @override
   _RenderShaderBlur createRenderObject(BuildContext context) =>
-      _RenderShaderBlur(program, sigma, solidUntil, saturation, pixelRatio);
+      _RenderShaderBlur(
+        program,
+        sigma,
+        solidUntil,
+        saturation,
+        pixelRatio,
+        tint,
+      );
 
   @override
   void updateRenderObject(BuildContext context, _RenderShaderBlur renderObject) =>
-      renderObject.update(sigma, solidUntil, saturation, pixelRatio);
+      renderObject.update(sigma, solidUntil, saturation, pixelRatio, tint);
 }
 
 class _RenderShaderBlur extends RenderProxyBox {
@@ -357,6 +394,7 @@ class _RenderShaderBlur extends RenderProxyBox {
     this._solidUntil,
     this._saturation,
     this._pixelRatio,
+    this._tint,
   ) : _across = program.fragmentShader(),
       _down = program.fragmentShader();
 
@@ -366,23 +404,27 @@ class _RenderShaderBlur extends RenderProxyBox {
   double _solidUntil;
   double _saturation;
   double _pixelRatio;
+  _Tint _tint;
 
   void update(
     double sigma,
     double solidUntil,
     double saturation,
     double pixelRatio,
+    _Tint tint,
   ) {
     if (sigma == _sigma &&
         solidUntil == _solidUntil &&
         saturation == _saturation &&
-        pixelRatio == _pixelRatio) {
+        pixelRatio == _pixelRatio &&
+        tint == _tint) {
       return;
     }
     _sigma = sigma;
     _solidUntil = solidUntil;
     _saturation = saturation;
     _pixelRatio = pixelRatio;
+    _tint = tint;
     markNeedsPaint();
   }
 
@@ -397,6 +439,7 @@ class _RenderShaderBlur extends RenderProxyBox {
       double x,
       double y,
       double saturation,
+      double tint,
     ) {
       // 0 and 1 are the size of the page behind, which the engine fills in.
       shader
@@ -406,7 +449,13 @@ class _RenderShaderBlur extends RenderProxyBox {
         ..setFloat(5, size.height * _pixelRatio)
         ..setFloat(6, _sigma * _pixelRatio)
         ..setFloat(7, _solidUntil)
-        ..setFloat(8, saturation);
+        ..setFloat(8, saturation)
+        ..setFloat(9, _tint.color.r)
+        ..setFloat(10, _tint.color.g)
+        ..setFloat(11, _tint.color.b)
+        ..setFloat(12, _tint.top * tint)
+        ..setFloat(13, _tint.solidUntil)
+        ..setFloat(14, _tint.bottom * tint);
       return ui.ImageFilter.shader(shader);
     }
 
@@ -414,8 +463,8 @@ class _RenderShaderBlur extends RenderProxyBox {
         (layer as BackdropFilterLayer?) ?? BackdropFilterLayer();
     blur.filter = ui.ImageFilter.compose(
       // Once is enough for the colours.
-      inner: pass(_across, 1, 0, 1),
-      outer: pass(_down, 0, 1, _saturation),
+      inner: pass(_across, 1, 0, 1, 0),
+      outer: pass(_down, 0, 1, _saturation, 1),
     );
     context.pushLayer(blur, super.paint, offset);
     layer = blur;

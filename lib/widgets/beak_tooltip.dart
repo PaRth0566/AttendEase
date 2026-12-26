@@ -11,9 +11,8 @@ import 'beak_bubble.dart';
 /// A tap-triggered tooltip that shows a [BeakBubble] aimed at its child.
 ///
 /// Why not a themed Material [Tooltip]: a tooltip's decoration is a
-/// [Decoration], which cannot draw a beak, and its position delegate does not
-/// report where the bubble ended up after clamping — so the beak could not be
-/// aimed. This keeps the parts of `Tooltip` that matter (tap to open, auto-hide,
+/// [Decoration], which cannot be the glass, and its position delegate does not
+/// report where the bubble ended up after clamping — so it could not be aimed. This keeps the parts of `Tooltip` that matter (tap to open, auto-hide,
 /// a screen-reader label) and does the anchoring itself, the same way the
 /// dashboard's day popover does.
 ///
@@ -55,7 +54,7 @@ class _BeakTooltipState extends State<BeakTooltip> {
   OverlayEntry? _bubble;
   Timer? _hideTimer;
 
-  /// Gap between the anchor and the beak's tip.
+  /// Gap between the anchor and the bubble.
   static const double _gap = 6;
 
   /// Minimum breathing room from the left and right screen edges.
@@ -124,11 +123,10 @@ class _BeakTooltipState extends State<BeakTooltip> {
     )..layout(maxWidth: maxTextWidth < 0 ? 0 : maxTextWidth);
 
     final double bubbleWidth =
-        (painter.width + BeakBubble.horizontalPadding * 2)
+        (painter.width.ceilToDouble() + BeakBubble.horizontalPadding * 2)
             .clamp(0.0, maxBubbleWidth);
-    final double bubbleHeight = painter.height +
-        BeakBubble.verticalPadding * 2 +
-        BeakBubble.beakHeight;
+    final double bubbleHeight =
+        painter.height + BeakBubble.verticalPadding * 2;
     painter.dispose();
 
     // ── Place it ──────────────────────────────────────────────────────
@@ -146,8 +144,7 @@ class _BeakTooltipState extends State<BeakTooltip> {
     final double left = maxLeft <= _edgePad
         ? _edgePad
         : (anchorCenterX - bubbleWidth / 2).clamp(_edgePad, maxLeft);
-    // Keep the beak on the anchor after clamping. BeakBubble clamps this clear
-    // of its own corners too; this bound just keeps it inside the body.
+    // Keep it aimed at the anchor after clamping.
     final double beakCenterX =
         (anchorCenterX - left).clamp(0.0, bubbleWidth);
 
@@ -156,7 +153,7 @@ class _BeakTooltipState extends State<BeakTooltip> {
         left: left,
         top: below ? belowTop : null,
         // Anchored to the overlay's bottom when flipped, so the bubble's lower
-        // edge — where its beak now is — lands _gap above the child.
+        // edge lands _gap above the child.
         bottom: below ? null : space.height - anchor.dy + _gap,
         width: bubbleWidth,
         child: TapRegion(

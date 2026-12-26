@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../theme/app_dimens.dart';
-import '../theme/glass_surface.dart';
+
+import 'glass_switch_bar.dart';
 
 /// The Degree College / Junior College choice, shared by the setup wizard and
 /// the screens that sign in to the SVKM portal.
@@ -31,80 +31,15 @@ class CollegeSectionSelector extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: Glass.card(context, radius: AppDimens.radiusMd),
-          child: Row(
-            children: [
-              Expanded(child: _pill(theme, 'Degree College', junior: false)),
-              const SizedBox(width: 4),
-              Expanded(child: _pill(theme, 'Junior College', junior: true)),
-            ],
-          ),
+        GlassSwitchBar(
+          items: const [
+            (label: 'Degree College', name: null, icon: null),
+            (label: 'Junior College', name: null, icon: null),
+          ],
+          selectedIndex: isJunior ? 1 : 0,
+          onChanged: (index) => onChanged(index == 1),
         ),
       ],
-    );
-  }
-
-  Widget _pill(ThemeData theme, String label, {required bool junior}) {
-    final primary = theme.colorScheme.primary;
-    final isDark = theme.brightness == Brightness.dark;
-    final isSelected = isJunior == junior;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          if (!isSelected) onChanged(junior);
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            color: isSelected
-                ? primary.withValues(alpha: isDark ? 0.25 : 0.15)
-                : Colors.transparent,
-            border: Border.all(
-              color: isSelected ? primary : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          // Shrinks instead of overflowing inside the narrower settings card.
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isSelected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  size: 16,
-                  color: isSelected
-                      ? primary
-                      : theme.textTheme.bodyMedium?.color?.withValues(
-                          alpha: 0.5,
-                        ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: isSelected
-                        ? (isDark ? Colors.white : primary)
-                        : theme.textTheme.bodyMedium?.color,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/haptics.dart';
 import 'sync_conflict_dialog.dart';
+import '../theme/glass_button.dart';
 
 class BackupSyncCard extends StatefulWidget {
   /// Called after a successful sync so parent screens can reload data.
@@ -131,7 +132,7 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
     final theme = Theme.of(context);
     return ListTile(
       minTileHeight: 60,
-      contentPadding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+      contentPadding: const EdgeInsets.fromLTRB(16, 2, 14, 2),
       horizontalTitleGap: 16,
       minLeadingWidth: 24,
       leading: Icon(Icons.cloud_sync_rounded, color: theme.colorScheme.primary),
@@ -153,7 +154,14 @@ class _BackupSyncCardState extends State<BackupSyncCard> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          : TextButton(onPressed: _handleSync, child: const Text('Sync now')),
+          : OutlinedButton(
+              style: GlassButtons.small(
+                theme.brightness,
+                ink: GlassButtons.main(theme.brightness),
+              ),
+              onPressed: _handleSync,
+              child: const Text('Sync now'),
+            ),
     );
   }
 }

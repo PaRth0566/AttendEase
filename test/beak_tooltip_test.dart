@@ -157,6 +157,10 @@ void main() {
       );
       expect(ctx.appColors.cardBorder, isNotNull);
       expect(find.byType(BeakBubble), findsOneWidget);
+
+      // Outside a page Flutter underlines text in yellow by default.
+      final words = tester.renderObject<RenderParagraph>(find.text(kNcReason));
+      expect(words.text.style!.decoration, TextDecoration.none);
     });
   }
 

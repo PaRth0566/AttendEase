@@ -61,6 +61,7 @@ class JellyNavBar extends StatelessWidget {
               : const CapsuleShadowPainter(color: GlassNavTheme.shadow),
           child: ClearGlass(
             bud: NavBarBud.maybeOf(context)?.glass,
+            tint: GlassNavTheme.actionTint(brightness),
             child: const SizedBox.expand(),
           ),
         ),

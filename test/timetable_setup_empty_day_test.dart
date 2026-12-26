@@ -79,6 +79,10 @@ void main() {
       }
     }
 
+    // The bar paints its words, so a day is found by what a screen reader says.
+    Future<void> tapDay(String name) =>
+        tester.tapAt(tester.getCenter(find.bySemanticsLabel(name)));
+
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -89,10 +93,12 @@ void main() {
     expect(find.text('Maths'), findsOneWidget);
 
     // The second tap lands while the first day is still loading.
-    await tester.tap(find.text('Tue'));
-    await tester.tap(find.text('Wed'));
+    await tapDay('Tuesday');
+    await tapDay('Wednesday');
     await settle();
-    await tester.tap(find.text('Thu'));
+    // The last day tapped is the one the bar shows, so it is the one to open.
+    expect(find.text('No lectures on Wednesday'), findsOneWidget);
+    await tapDay('Thursday');
     await settle();
 
     final lectures = (await tester.runAsync(

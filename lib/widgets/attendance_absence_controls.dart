@@ -5,6 +5,8 @@ import 'package:table_calendar/table_calendar.dart';
 import '../theme/app_colors.dart';
 import '../utils/attendance_absence.dart';
 import 'app_overlays.dart';
+import 'app_buttons.dart';
+import 'glass_group.dart';
 
 enum ForecastAbsenceMode {
   recurring,
@@ -57,21 +59,24 @@ class ForecastTermEndNotice extends StatelessWidget {
           title: const Text('Tentative term end'),
           subtitle: Text(format.format(end)),
           onTap: onPick,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (onReset != null)
+          trailing: GlassGroup(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (onReset != null)
+                  IconButton(
+                    tooltip: 'Use estimated date',
+                    onPressed: onReset,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                  ),
                 IconButton(
-                  tooltip: 'Use estimated date',
-                  onPressed: onReset,
-                  icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                  tooltip: 'Edit term end',
+                  onPressed: onPick,
+                  icon: const Icon(Icons.edit_outlined, size: 20),
                 ),
-              IconButton(
-                tooltip: 'Edit term end',
-                onPressed: onPick,
-                icon: const Icon(Icons.edit_outlined, size: 20),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -187,7 +192,7 @@ class AttendanceAbsencePicker extends StatelessWidget {
             child: ListTile(
               contentPadding: const EdgeInsetsDirectional.only(
                 start: 12,
-                end: 4,
+                end: 10,
               ),
               leading: const Icon(Icons.calendar_month_outlined, size: 20),
               title: Text(
@@ -201,22 +206,25 @@ class AttendanceAbsencePicker extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               onTap: canPick ? () => _pick(context, last) : null,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: range != null
-                        ? 'Edit date range'
-                        : 'Edit specific dates',
-                    onPressed: canPick ? () => _pick(context, last) : null,
-                    icon: const Icon(Icons.edit_outlined, size: 19),
-                  ),
-                  IconButton(
-                    tooltip: 'Clear selection',
-                    onPressed: () => onChanged(null),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                  ),
-                ],
+              trailing: GlassGroup(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    IconButton(
+                      tooltip: range != null
+                          ? 'Edit date range'
+                          : 'Edit specific dates',
+                      onPressed: canPick ? () => _pick(context, last) : null,
+                      icon: const Icon(Icons.edit_outlined, size: 19),
+                    ),
+                    IconButton(
+                      tooltip: 'Clear selection',
+                      onPressed: () => onChanged(null),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -430,7 +438,7 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
           ),
         ],
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -446,7 +454,7 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
             rangeMode ? 'Apply range' : 'Apply (${_selected.length})',
           ),
         ),
-      ],
+      ]),
     );
   }
 }

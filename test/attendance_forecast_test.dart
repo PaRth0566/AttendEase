@@ -19,7 +19,9 @@ import 'package:attend_ease/utils/forecast_plan.dart';
 import 'package:attend_ease/widgets/attendance_history_chart.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/widgets/attendance_line_chart.dart';
+import 'package:attend_ease/widgets/glass_menu_picker.dart';
 import 'package:attend_ease/widgets/glass_tip.dart';
+import 'package:attend_ease/widgets/liquid_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -295,7 +297,7 @@ void main() {
     await tester.tap(weekly);
     await tester.pumpAndSettle();
     final choose = find.text('Choose times');
-    expect(find.widgetWithText(FilterChip, 'Mon'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Mon'), findsOneWidget);
     // Nothing is planned until the student picks something.
     expect(find.text('No times selected'), findsOneWidget);
     expect(tester.widget<AttendanceLineChart>(chart).projected, hasLength(2));
@@ -434,7 +436,7 @@ void main() {
     expect(find.text('End of term with this plan'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    final scope = find.byType(DropdownButton<int>);
+    final scope = find.byType(GlassMenuPicker<int>);
     await bringIntoView(tester, scope);
     await tester.pumpAndSettle();
     await tester.tap(scope);
@@ -567,7 +569,7 @@ void main() {
     await bringIntoView(tester, count);
     await tester.tap(count);
     await tester.pumpAndSettle();
-    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(LiquidSlider), findsOneWidget);
 
     final termEnd = find.text('Term ends 5 Oct 2026');
     await bringIntoView(tester, termEnd);
@@ -720,19 +722,121 @@ void main() {
 
         final first = await tester.startGesture(point(firstDay));
         final second = await tester.startGesture(point(lastDay));
-        await tester.pump();
+        await tester.pumpAndSettle();
         final comparison = appTooltipFor('100% → 70%');
         expect(comparison, findsOneWidget);
         await first.up();
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(comparison, findsOneWidget);
         await second.up();
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(comparison, findsNothing);
         expect(projected, findsNothing);
       },
     );
   }
+
+  group('a graph\'s tip keeps out from under the fingers', () {
+    const room = Rect.fromLTRB(0, 40, 360, 800);
+    const size = Size(200, 70);
+    Rect place(Offset at, List<Offset> fingers, {Size size = size}) =>
+        tipClearOfFingers(
+          wants: at & size,
+          fingers: fingers,
+          room: room,
+          screenTop: 4,
+        );
+
+    test('it stays by the line while the finger is lower', () {
+      const at = Offset(80, 300);
+      expect(place(at, const []), at & size);
+      expect(place(at, const [Offset(180, 420)]), at & size);
+    });
+
+    test('it rises above the highest finger', () {
+      final tip = place(const Offset(80, 300), const [
+        Offset(120, 330),
+        Offset(240, 280),
+      ]);
+      expect(tip.left, 80);
+      expect(tip.bottom, 280 - tipFingerClearance);
+    });
+
+    test('with no room above, it goes beside or over the status bar', () {
+      final beside = place(const Offset(0, 60), const [Offset(60, 110)]);
+      expect(beside.left, greaterThan(60 + 24));
+      expect(beside.right, lessThanOrEqualTo(room.right));
+      final mirrored = place(const Offset(160, 60), const [Offset(300, 110)]);
+      expect(mirrored.right, lessThan(300 - 24));
+      expect(mirrored.left, greaterThanOrEqualTo(room.left));
+      final wide = place(
+        const Offset(20, 60),
+        const [Offset(180, 110)],
+        size: const Size(300, 70),
+      );
+      expect(wide.top, 4);
+      expect(wide.bottom, lessThan(110));
+    });
+
+    testWidgets('all over the graph, as they move', (tester) async {
+      final history = [
+        for (final (week, pct) in const [100.0, 60.0, 85.0, 97.0].indexed)
+          ProjPoint(DateTime(2026, 9, 7 + week * 7), pct),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Center(
+            child: SizedBox(
+              width: 330,
+              height: 200,
+              child: AttendanceLineChart(history: history),
+            ),
+          ),
+        ),
+      );
+      final chart = find.byType(AttendanceHistoryChart);
+      final plot = tester
+          .widget<AttendanceHistoryChart>(chart)
+          .geometry
+          .plot
+          .shift(tester.getTopLeft(chart));
+      Rect tip() => tester.getRect(find.byType(LiquidPane));
+
+      final finger = await tester.startGesture(plot.center);
+      await finger.moveBy(const Offset(30, 0));
+      for (final x in [0.02, 0.35, 0.65, 0.98]) {
+        for (final y in [0.0, 0.5, 1.0]) {
+          final at = plot.topLeft + Offset(plot.width * x, plot.height * y);
+          await finger.moveTo(at);
+          await tester.pumpAndSettle();
+          expect(tip().bottom, lessThanOrEqualTo(at.dy - 39.9));
+        }
+      }
+      // Lifting it does not drop the tip on the way out.
+      await finger.moveTo(plot.topCenter);
+      await tester.pumpAndSettle();
+      final bottom = tip().bottom;
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(tip().bottom, closeTo(bottom, 0.5));
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidPane), findsNothing);
+
+      final first = await tester.startGesture(
+        plot.topLeft + const Offset(4, 90),
+      );
+      final second = await tester.startGesture(plot.topRight);
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassRangeTip), findsOneWidget);
+      expect(tip().bottom, lessThanOrEqualTo(plot.top - 39.9));
+      await first.up();
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidPane), findsNothing);
+    });
+  });
 
   testWidgets('the subject chart reveals its solid history line', (tester) async {
     final history = [
@@ -806,7 +910,7 @@ void main() {
     final finger = await tester.startGesture(lastPoint);
     await finger.moveTo(firstPoint);
     await tester.pumpAndSettle();
-    final dateTip = find.textContaining('·  7 Sep');
+    final dateTip = find.text('7 Sep');
     expect(dateTip, findsOneWidget);
     await finger.cancel();
     await tester.pumpAndSettle();
@@ -841,7 +945,7 @@ void main() {
 
     await first.up();
     await second.up();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('100% → 100%'), findsNothing);
 
     await tester.dragFrom(firstPoint, const Offset(0, 65));

@@ -17,6 +17,7 @@ import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pdf_source_widgets.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
 
 class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({super.key});
@@ -130,7 +131,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             ],
           ),
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
@@ -152,7 +153,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             },
             child: const Text('Confirm'),
           ),
-        ],
+        ]),
       ),
     );
     return success;
@@ -231,7 +232,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
               ],
             ),
           ),
-          actions: [
+          actions: dialogActions([
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
@@ -287,7 +288,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
               },
               child: const Text('Set Password'),
             ),
-          ],
+          ]),
         ),
       );
     }
@@ -426,7 +427,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             ],
           ),
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
@@ -451,7 +452,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
             },
             child: const Text('Delete Permanently'),
           ),
-        ],
+        ]),
       ),
     );
   }

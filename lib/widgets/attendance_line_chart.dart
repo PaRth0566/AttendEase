@@ -144,6 +144,18 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
           low,
           100,
         );
+        // Centred over the line. [LiquidTipLayer] lifts it off the finger.
+        Positioned place(Size wanted, double x, double lineTop, Widget child) {
+          final width = math.min(wanted.width, bounds.maxWidth);
+          return Positioned(
+            left: (x - width / 2).clamp(0.0, bounds.maxWidth - width),
+            top: lineTop - 14 - wanted.height,
+            width: width,
+            height: wanted.height,
+            child: child,
+          );
+        }
+
         return AttendanceHistoryChart(
           history: history,
           geometry: geometry,
@@ -180,7 +192,8 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
               markerSurface: surface,
             ),
           ),
-          hoverLayer: (tip) => LiquidTipLayer(tip: tip),
+          hoverLayer: (tip, fingers) =>
+              LiquidTipLayer(tip: tip, fingers: fingers),
           hoverTip: (day, _) {
             final projectedDay =
                 forecastStart != null && day.isAfter(forecastStart);
@@ -224,35 +237,18 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
               }
             }
 
-            final wanted = GlassTip.sizeFor(context, entries.length);
-            final width = math.min(wanted.width, bounds.maxWidth);
-            const gap = 16.0;
-            // Above the lines, clear of the finger. Under them when they run
-            // too near the top for that.
-            final above = heights.reduce(math.min) - gap - wanted.height;
-            final below = heights.reduce(math.max) + gap;
-            final top = above >= -12
-                ? above
-                : below + wanted.height <= bounds.maxHeight
-                ? below
-                : -12.0;
-            return Positioned(
-              left: (geometry.x(day) - width / 2).clamp(
-                0.0,
-                bounds.maxWidth - width,
-              ),
-              top: top,
-              width: width,
-              height: wanted.height,
-              child: GlassTip(
-                title: [
-                  (isForecast ? DateFormat('EEE d MMM') : dayFormat).format(
-                    day,
-                  ),
-                  if (projectedDay) 'Projected',
-                ].join(' · '),
-                entries: entries,
-              ),
+            final tip = GlassTip(
+              title: [
+                (isForecast ? DateFormat('EEE d MMM') : dayFormat).format(day),
+                if (projectedDay) 'Projected',
+              ].join(' · '),
+              entries: entries,
+            );
+            return place(
+              tip.sizeFor(context),
+              geometry.x(day),
+              heights.reduce(math.min),
+              tip,
             );
           },
           rangeTip: (first, last) {
@@ -265,47 +261,24 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
             final format = first.day.year == last.day.year
                 ? dayFormat
                 : DateFormat('d MMM yyyy');
-            final scale = GlassTip.scaleOf(context);
-            final text = GlassTip.textStyle(context);
-            return SizedBox(
-              width: 168 * scale,
-              height: 72 * scale,
-              child: LiquidPane(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            title,
-                            style: text.copyWith(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: change.abs() < 1e-9
-                                  ? scheme.onSurfaceVariant
-                                  : change > 0
-                                  ? colors.onSuccessContainer
-                                  : colors.onDangerContainer,
-                            ),
-                          ),
-                          Text(
-                            '${format.format(first.day)} – '
-                            '${format.format(last.day)}',
-                            style: text,
-                          ),
-                          Text(
-                            '${percent.format(first.pct)}% → '
-                            '${percent.format(last.pct)}%',
-                            style: text,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+            final a = geometry.point(first);
+            final b = geometry.point(last);
+            return place(
+              GlassRangeTip.sizeFor(context),
+              (a.dx + b.dx) / 2,
+              math.min(a.dy, b.dy),
+              GlassRangeTip(
+                title: title,
+                color: change.abs() < 1e-9
+                    ? scheme.onSurfaceVariant
+                    : change > 0
+                    ? colors.onSuccessContainer
+                    : colors.onDangerContainer,
+                dates:
+                    '${format.format(first.day)} – ${format.format(last.day)}',
+                values:
+                    '${percent.format(first.pct)}% → '
+                    '${percent.format(last.pct)}%',
               ),
             );
           },
@@ -394,10 +367,10 @@ class _AttendanceLinePainter extends CustomPainter {
     }
   }
 
-  void _dot(Canvas canvas, ProjPoint point, Color color) {
+  void _dot(Canvas canvas, ProjPoint point, Color color, {bool held = false}) {
     final offset = geometry.point(point);
-    canvas.drawCircle(offset, 5, Paint()..color = surface);
-    canvas.drawCircle(offset, 3, Paint()..color = color);
+    canvas.drawCircle(offset, held ? 7 : 5, Paint()..color = surface);
+    canvas.drawCircle(offset, held ? 4.5 : 3, Paint()..color = color);
   }
 
   @override
@@ -516,15 +489,15 @@ class _AttendanceLinePainter extends CustomPainter {
       canvas.drawLine(
         Offset(x, plot.top),
         Offset(x, plot.bottom),
-        Paint()..color = axis.color!,
+        Paint()..color = axis.color!.withValues(alpha: .7),
       );
       for (final point in history.where((point) => point.day == day)) {
-        _dot(canvas, point, actualColor);
+        _dot(canvas, point, actualColor, held: true);
       }
       for (final (index, line) in projected.indexed) {
         for (final point
             in line.points.skip(1).where((point) => point.day == day)) {
-          _dot(canvas, point, seriesColors[index]);
+          _dot(canvas, point, seriesColors[index], held: true);
         }
       }
     }

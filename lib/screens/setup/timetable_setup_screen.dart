@@ -12,9 +12,10 @@ import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/glass_menu_picker.dart';
+import '../../widgets/liquid_tab_bar.dart';
 import '../../widgets/setup_page.dart';
 import '../../widgets/timetable_questions.dart';
-import '../../theme/glass_button.dart';
 
 class TimetableSetupScreen extends StatefulWidget {
   final bool isEditMode;
@@ -49,6 +50,9 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   List<int?> _storedDay = const [];
   Subject? _selectedSubject;
   bool _switchingDay = false;
+
+  /// The day last asked for. It can be ahead of the one on show.
+  int _wantedDay = 1;
 
   @override
   void initState() {
@@ -156,15 +160,19 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   }
 
   Future<void> _selectDay(int day) async {
+    _wantedDay = day;
     // Saving and loading use the same list, so one day has to finish before
-    // the next starts, or its lectures end up on the wrong day.
-    if (_switchingDay || day == _selectedDay) return;
+    // the next starts, or its lectures end up on the wrong day. The bar has
+    // already moved, so the day it is on by then is the one to end on.
+    if (_switchingDay) return;
     _switchingDay = true;
     try {
-      await _saveDay();
-      if (!mounted) return;
-      setState(() => _selectedDay = day);
-      await _loadDay();
+      while (mounted && _wantedDay != _selectedDay) {
+        await _saveDay();
+        if (!mounted) return;
+        setState(() => _selectedDay = _wantedDay);
+        await _loadDay();
+      }
     } finally {
       _switchingDay = false;
     }
@@ -200,9 +208,9 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
             const TimetableQuestionsCard(
               padding: EdgeInsets.only(bottom: AppDimens.space16),
             ),
-          _dayPicker(theme),
+          _dayPicker(),
           const SizedBox(height: AppDimens.space16),
-          _addField(theme),
+          _addField(),
           const SizedBox(height: AppDimens.space16),
           Expanded(child: _lectureList(theme)),
         ],
@@ -211,80 +219,39 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
   }
 
   /// All six days at once, so none hides off the edge of the screen.
-  Widget _dayPicker(ThemeData theme) {
-    return Row(
-      spacing: AppDimens.space6,
-      children: [
-        for (final MapEntry(key: day, value: name) in _days.entries)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: day == _selectedDay,
-              label: name,
-              excludeSemantics: true,
-              onTap: () => _selectDay(day),
-              child: Material(
-                color: GlassButtons.choiceFill(
-                  theme.brightness,
-                  selected: day == _selectedDay,
-                ),
-                clipBehavior: Clip.antiAlias,
-                shape: GlassButtons.choiceShape(theme.brightness),
-                child: InkWell(
-                  onTap: () => _selectDay(day),
-                  child: SizedBox(
-                    height: 48,
-                    child: Center(
-                      child: Text(
-                        name.substring(0, 3),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: day == _selectedDay
-                              ? GlassButtons.accent(theme.brightness)
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+  Widget _dayPicker() {
+    final days = _days.keys.toList();
+    return Padding(
+      // Room for the lens to be pulled past either end.
+      padding: const EdgeInsets.symmetric(horizontal: AppDimens.space8),
+      child: LiquidTabBar(
+        tabs: [
+          for (final name in _days.values)
+            (label: name.substring(0, 3), name: name),
+        ],
+        // The day last tapped, so the bar never goes back to one still loading.
+        selectedIndex: days.indexOf(_wantedDay),
+        onChanged: (index) {
+          Haptics.selection();
+          _selectDay(days[index]);
+        },
+      ),
     );
   }
 
-  Widget _addField(ThemeData theme) {
+  Widget _addField() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppDimens.space8,
       children: [
         Expanded(
-          child: DropdownButtonFormField<Subject>(
-            onTap: Haptics.tap,
-            initialValue: _selectedSubject,
-            isExpanded: true,
-            borderRadius: AppDimens.brMd,
-            dropdownColor: theme.dialogTheme.backgroundColor ?? theme.cardColor,
-            icon: const Icon(Icons.expand_more_rounded),
-            // Theme-derived: a DropdownButton replaces its text style rather
-            // than merging, so a bare TextStyle here left fontFamily null and
-            // the items painted blank on web.
-            style: theme.textTheme.bodyLarge,
-            decoration: InputDecoration(
-              hintText: 'Select subject',
-              filled: true,
-              fillColor: theme.cardColor,
-            ),
+          child: GlassMenuPicker<Subject>(
+            semanticLabel: 'Subject',
+            hint: 'Select subject',
+            value: _selectedSubject,
             items: [
               for (final subject in _allSubjects)
-                DropdownMenuItem(
-                  value: subject,
-                  child: Text(
-                    subject.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                (value: subject, label: subject.name),
             ],
             onChanged: (subject) => setState(() => _selectedSubject = subject),
           ),
@@ -329,7 +296,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
               ListTile(
                 contentPadding: const EdgeInsetsDirectional.only(
                   start: 16,
-                  end: 4,
+                  end: 8,
                 ),
                 minTileHeight: 56,
                 minLeadingWidth: 20,

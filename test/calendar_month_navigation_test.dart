@@ -1,6 +1,7 @@
 import 'package:attend_ease/database/db_helper.dart';
 import 'package:attend_ease/screens/calendar/calender_screen.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/widgets/month_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
@@ -11,13 +12,34 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   late String databasePath;
 
+  // Last month's first day with lectures.
+  final now = DateTime.now();
+  final marked = [
+    for (var day = 1; day <= 2; day++) DateTime(now.year, now.month - 1, day),
+  ].firstWhere((day) => day.weekday != DateTime.sunday);
+
   setUpAll(() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     DBHelper.databaseFileName = 'calendar_month_navigation_test.db';
     databasePath = '${await getDatabasesPath()}/${DBHelper.databaseFileName}';
     await databaseFactory.deleteDatabase(databasePath);
-    await DBHelper.instance.database;
+    final db = await DBHelper.instance.database;
+    final subject = await db.insert('subjects', {
+      'name': 'Physics',
+      'required_percent': 75.0,
+      'semester': 1,
+    });
+    final slot = await db.insert('timetable', {
+      'day_of_week': 0,
+      'subject_id': subject,
+      'lecture_order': 0,
+    });
+    await db.insert('attendance_records', {
+      'timetable_entry_id': slot,
+      'date': DateFormat('yyyy-MM-dd').format(marked),
+      'status': 'P',
+    });
   });
 
   tearDownAll(() async {
@@ -25,8 +47,7 @@ void main() {
     await databaseFactory.deleteDatabase(databasePath);
   });
 
-  testWidgets('arrows and swipes stop at both month limits', (tester) async {
-    final now = DateTime.now();
+  testWidgets('arrows stop at both month limits, and a swipe turns no month', (tester) async {
     final currentMonth = DateTime(now.year, now.month);
     final previousMonth = DateTime(now.year, now.month - 1);
     final nextMonth = DateTime(now.year, now.month + 1);
@@ -39,7 +60,7 @@ void main() {
     final calendarKey = GlobalKey<CalendarScreenState>();
     final previous = find.widgetWithIcon(IconButton, Icons.chevron_left);
     final next = find.widgetWithIcon(IconButton, Icons.chevron_right);
-    final page = find.byType(PageView);
+    final page = find.byType(MonthCalendar);
 
     void expectMonth(
       DateTime month, {
@@ -68,16 +89,30 @@ void main() {
     expect(loading, findsNothing);
 
     expectMonth(currentMonth, back: true, forward: false);
+    final top = tester.getTopLeft(page).dy;
     await tester.tap(next);
-    await tester.fling(page, const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+    expectMonth(currentMonth, back: true, forward: false);
+
+    // The swipe belongs to the tabs: it turns no month, not even one there is.
+    await tester.fling(page, const Offset(400, 0), 1000);
     await tester.pumpAndSettle();
     expectMonth(currentMonth, back: true, forward: false);
 
     await tester.tap(previous);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    // Its colours are there as it slides in, not some time after.
+    expect(
+      find.bySemanticsLabel(
+        '${DateFormat.yMMMMEEEEd().format(marked)}, All present',
+      ),
+      findsOneWidget,
+    );
     await tester.pumpAndSettle();
     expectMonth(previousMonth, back: false, forward: true);
+    expect(tester.getTopLeft(page).dy, top);
     await tester.tap(previous);
-    await tester.fling(page, const Offset(400, 0), 1000);
     await tester.pumpAndSettle();
     expectMonth(previousMonth, back: false, forward: true);
 

@@ -22,9 +22,13 @@ import '../../widgets/attendance_absence_controls.dart';
 import '../../widgets/attendance_line_chart.dart';
 import '../../widgets/callout_box.dart';
 import '../../widgets/glass_app_bar.dart';
+import '../../widgets/glass_menu_picker.dart';
+import '../../widgets/glass_switch_bar.dart';
+import '../../widgets/liquid_slider.dart';
 import '../../widgets/timetable_questions.dart';
-import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../theme/glass_surface.dart';
+import '../../widgets/glass_group.dart';
 
 const attendanceForecastLabel = 'Attendance Forecast';
 
@@ -232,9 +236,12 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
   Widget _buildContent(BuildContext context) {
     final forecast = _forecast;
     if (_loadFailed) {
-      return TextButton(
-        onPressed: _refresh,
-        child: const Text('Could not load the forecast. Try again'),
+      return Center(
+        child: OutlinedButton(
+          onPressed: _refresh,
+          style: GlassButtons.small(Theme.of(context).brightness, height: 44),
+          child: const Text('Could not load the forecast. Try again'),
+        ),
       );
     }
     if (forecast == null) {
@@ -391,11 +398,18 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
         ],
         if (budgets.isNotEmpty)
           _SubjectBudgets(budgets: budgets, onOpen: _openSubject),
-        ContainerTransformAnchor(
-          child: TextButton.icon(
-            onPressed: () => context.push('/app/profile/timetable'),
-            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-            label: const Text('Numbers look off? Check your timetable'),
+        Center(
+          child: ContainerTransformAnchor(
+            borderRadius: AppDimens.radiusPill,
+            child: OutlinedButton.icon(
+              onPressed: () => context.push('/app/profile/timetable'),
+              style: GlassButtons.small(
+                Theme.of(context).brightness,
+                height: 44,
+              ),
+              icon: const Icon(Icons.edit_calendar_outlined),
+              label: const Text('Numbers look off? Check your timetable'),
+            ),
           ),
         ),
       ],
@@ -455,30 +469,45 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
                 style: theme.textTheme.titleSmall,
               ),
             ),
-            IconButton.outlined(
-              tooltip: 'Miss one fewer',
-              onPressed: miss == 0
-                  ? null
-                  : () => setState(() => _missCount = miss - 1),
-              icon: const Icon(Icons.remove_rounded),
-            ),
-            const SizedBox(width: AppDimens.space8),
-            IconButton.outlined(
-              tooltip: 'Miss one more',
-              onPressed: miss == overall.left
-                  ? null
-                  : () => setState(() => _missCount = miss + 1),
-              icon: const Icon(Icons.add_rounded),
+            GlassGroup(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppDimens.space8,
+                children: [
+                  IconButton(
+                    tooltip: 'Miss one fewer',
+                    onPressed: miss == 0
+                        ? null
+                        : () => setState(() => _missCount = miss - 1),
+                    icon: const Icon(Icons.remove_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Miss one more',
+                    onPressed: miss == overall.left
+                        ? null
+                        : () => setState(() => _missCount = miss + 1),
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
-        Slider(
-          value: miss.toDouble(),
-          max: overall.left.toDouble(),
-          divisions: overall.left,
-          label: '$miss',
-          inactiveColor: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-          onChanged: (value) => setState(() => _missCount = value.round()),
+        Padding(
+          // Room for the lens past the ends of the track, where this is cut off.
+          padding: const EdgeInsets.fromLTRB(
+            AppDimens.space32,
+            0,
+            AppDimens.space32,
+            AppDimens.space8,
+          ),
+          child: LiquidSlider(
+            value: miss,
+            max: overall.left,
+            semanticLabel: 'Lectures to miss',
+            semanticValue: (count) => '$count of ${overall.left}',
+            onChanged: (count) => setState(() => _missCount = count),
+          ),
         ),
       ],
     };
@@ -537,11 +566,13 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
       ),
       Align(
         alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          style: TextButton.styleFrom(
-            padding: const EdgeInsetsDirectional.only(end: 12),
+        child: OutlinedButton.icon(
+          style: GlassButtons.small(
+            Theme.of(context).brightness,
+            ink: GlassButtons.main(Theme.of(context).brightness),
+            height: 40,
           ),
-          icon: const Icon(Icons.calendar_month_outlined, size: 18),
+          icon: const Icon(Icons.calendar_month_outlined),
           label: const Text('Pick from calendar'),
           onPressed: () async {
             final next = await showAppDialog<AbsencePlan>(
@@ -747,25 +778,16 @@ class _HeroCard extends StatelessWidget {
     return _ForecastCard(
       spacing: AppDimens.space12,
       children: [
-        DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
-            value: subject?.id ?? -1,
-            isDense: true,
-            isExpanded: true,
-            borderRadius: AppDimens.brMd,
-            dropdownColor: theme.cardColor,
-            icon: const Icon(Icons.expand_more_rounded),
-            style: theme.textTheme.titleSmall,
-            items: [
-              const DropdownMenuItem(value: -1, child: Text('All subjects')),
-              for (final subject in subjects)
-                DropdownMenuItem(
-                  value: subject.id,
-                  child: Text(subject.name, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: (value) => onSubject(value == -1 ? null : value),
-          ),
+        GlassMenuPicker<int>(
+          semanticLabel: 'Subject',
+          fillsWidth: false,
+          value: subject?.id ?? -1,
+          items: [
+            (value: -1, label: 'All subjects'),
+            for (final subject in subjects)
+              if (subject.id case final int id) (value: id, label: subject.name),
+          ],
+          onChanged: (value) => onSubject(value == -1 ? null : value),
         ),
         if (result == null || answer == null)
           Text(
@@ -855,20 +877,29 @@ class _HeroCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppDimens.space8),
-            if (!estimated)
-              IconButton(
-                tooltip: 'Use an estimated date',
-                onPressed: onResetEnd,
-                icon: const Icon(Icons.restart_alt_rounded, size: 20),
+            GlassGroup(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppDimens.space8,
+                children: [
+                  if (!estimated)
+                    IconButton(
+                      tooltip: 'Use an estimated date',
+                      onPressed: onResetEnd,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                    ),
+                  OutlinedButton(
+                    style: GlassButtons.small(
+                      theme.brightness,
+                      ink: GlassButtons.main(theme.brightness),
+                      height: 40,
+                      fontSize: 14,
+                    ),
+                    onPressed: onPickEnd,
+                    child: Text(estimated ? 'Set date' : 'Change'),
+                  ),
+                ],
               ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: theme.textTheme.labelLarge,
-              ),
-              onPressed: onPickEnd,
-              child: Text(estimated ? 'Set date' : 'Change'),
             ),
           ],
         ),
@@ -1034,28 +1065,15 @@ class _PlannerCard extends StatelessWidget {
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: AppDimens.space2),
-        LayoutBuilder(
-          builder: (context, bounds) {
-            // Four across only where the labels fit on one line.
-            final columns = bounds.maxWidth >= 460 ? 4 : 2;
-            const gap = AppDimens.space8;
-            final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final (value, label, icon) in _modes)
-                  SizedBox(
-                    width: width,
-                    child: _ForecastModeButton(
-                      label: label,
-                      icon: icon,
-                      selected: value == mode,
-                      onPressed: () => onMode(value),
-                    ),
-                  ),
-              ],
-            );
+        GlassSwitchBar(
+          items: [
+            for (final (_, label, icon) in _modes)
+              (label: label, name: null, icon: icon),
+          ],
+          selectedIndex: _modes.indexWhere((choice) => choice.$1 == mode),
+          onChanged: (index) {
+            Haptics.selection();
+            onMode(_modes[index].$1);
           },
         ),
         const SizedBox(height: AppDimens.space4),
@@ -1211,10 +1229,11 @@ class _PlanResult extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: ink),
               ),
             if (summary case final summary? when result.missed > 0)
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: ink,
-                  padding: EdgeInsets.zero,
+              OutlinedButton(
+                style: GlassButtons.small(
+                  theme.brightness,
+                  ink: ink,
+                  height: 40,
                 ),
                 onPressed: () => showAppModalSheet<void>(
                   context: context,
@@ -1336,66 +1355,6 @@ class _BudgetBadge extends StatelessWidget {
   }
 }
 
-class _ForecastModeButton extends StatelessWidget {
-  const _ForecastModeButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = GlassButtons.accent(theme.brightness);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        shape: GlassButtons.choiceShape(theme.brightness),
-        clipBehavior: Clip.antiAlias,
-        color: GlassButtons.choiceFill(theme.brightness, selected: selected),
-        child: InkWell(
-          onTap: onPressed,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 6,
-              children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: selected ? accent : theme.colorScheme.onSurfaceVariant,
-                ),
-                Flexible(
-                  child: Text(
-                    label,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? accent
-                          : theme.colorScheme.onSurfaceVariant,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SkipTimesButton extends StatelessWidget {
   const _SkipTimesButton({required this.labels, required this.onPressed});
 
@@ -1410,23 +1369,33 @@ class _SkipTimesButton extends StatelessWidget {
       1 || 2 => labels.join(' · '),
       _ => '${labels.first} · +${labels.length - 1} more',
     };
-    return Material(
-      borderRadius: AppDimens.brSm,
-      clipBehavior: Clip.antiAlias,
-      color: theme.colorScheme.onSurface.withValues(alpha: 0.05),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        dense: true,
-        minTileHeight: 52,
-        leading: Icon(
-          Icons.schedule_outlined,
-          color: theme.colorScheme.primary,
-          size: 20,
-        ),
-        title: Text('Choose times', style: theme.textTheme.titleSmall),
-        subtitle: Text(summary, style: theme.textTheme.bodySmall),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: onPressed,
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: GlassButtons.small(
+        theme.brightness,
+        height: 56,
+        sides: AppDimens.space16,
+        radius: AppDimens.radiusLg,
+      ),
+      child: Row(
+        spacing: AppDimens.space12,
+        children: [
+          Icon(
+            Icons.schedule_outlined,
+            color: theme.colorScheme.primary,
+            size: 20,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Choose times', style: theme.textTheme.titleSmall),
+                Text(summary, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, size: 22),
+        ],
       ),
     );
   }
@@ -1505,10 +1474,10 @@ class _SkipTimesSheetState extends State<_SkipTimesSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
+            GlassGroup(child: Row(
               spacing: 8,
               children: [
-                TextButton(
+                OutlinedButton(
                   onPressed: _selection.isEmpty
                       ? null
                       : () => setState(_selection.clear),
@@ -1521,7 +1490,7 @@ class _SkipTimesSheetState extends State<_SkipTimesSheet> {
                   ),
                 ),
               ],
-            ),
+            )),
           ],
         ),
       ),
@@ -1571,7 +1540,6 @@ class _ForecastChipGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final textScale = MediaQuery.textScalerOf(context).scale(13) / 13;
     const gap = AppDimens.space8;
     return LayoutBuilder(
@@ -1581,7 +1549,7 @@ class _ForecastChipGrid extends StatelessWidget {
             .floor()
             .clamp(1, maxColumns);
         final width = (bounds.maxWidth - (columns - 1) * gap) / columns;
-        return Wrap(
+        return GlassGroup(child: Wrap(
           spacing: gap,
           // Chips bring their own touch margin above and below.
           runSpacing: 0,
@@ -1589,29 +1557,46 @@ class _ForecastChipGrid extends StatelessWidget {
             for (final entry in labels.entries)
               SizedBox(
                 width: width,
-                child: FilterChip(
-                  label: Center(
-                    heightFactor: 1,
-                    child: Text(entry.value, textAlign: TextAlign.center),
-                  ),
-                  labelStyle: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: selection.contains(entry.key)
-                        ? FontWeight.w700
-                        : null,
-                  ),
-                  labelPadding: EdgeInsets.zero,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppDimens.space4,
-                  ),
-                  showCheckmark: false,
+                child: _GlassChip(
+                  label: entry.value,
                   selected: selection.contains(entry.key),
                   onSelected: (selected) => onChanged(entry.key, selected),
                 ),
               ),
           ],
-        );
+        ));
       },
     );
   }
+}
+
+/// A day or a time to pick, pressed in with blue words once it is picked, like
+/// the choice in the bar above.
+class _GlassChip extends StatelessWidget {
+  const _GlassChip({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: OutlinedButton(
+      onPressed: () => onSelected(!selected),
+      style: GlassButtons.small(
+        Theme.of(context).brightness,
+        chosen: selected,
+        height: 38,
+        sides: AppDimens.space4,
+        // The gap to the next row belongs to the chip, so that a near miss
+        // counts.
+      ).copyWith(tapTargetSize: MaterialTapTargetSize.padded),
+      child: Text(label, textAlign: TextAlign.center),
+    ),
+  );
 }

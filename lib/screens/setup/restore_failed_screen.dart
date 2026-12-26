@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/glass_group.dart';
 
 /// Shown when a signed-in account has nothing on this device and its cloud
 /// backup could not be checked. Sending the student to setup instead would tell
@@ -69,14 +70,22 @@ class _RestoreFailedScreenState extends State<RestoreFailedScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: _checking ? null : _retry,
-                    child: Text(_checking ? 'Checking…' : 'Try again'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _checking ? null : widget.onSetUp,
-                    child: const Text('Set up as new'),
+                  GlassGroup(
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 10,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _checking ? null : widget.onSetUp,
+                          child: const Text('Set up as new'),
+                        ),
+                        ElevatedButton(
+                          onPressed: _checking ? null : _retry,
+                          child: Text(_checking ? 'Checking…' : 'Try again'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

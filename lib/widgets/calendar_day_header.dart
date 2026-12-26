@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
-import 'pressable.dart';
+import '../theme/glass_button.dart';
+import 'glass_group.dart';
 import 'app_tooltip.dart';
 
 /// The calendar's selected-day heading: the date, and — when the day is one that
@@ -55,7 +55,6 @@ class CalendarDayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final c = context.appColors;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
@@ -84,25 +83,29 @@ class CalendarDayHeader extends StatelessWidget {
             // none. Same treatment as the calendar's legend row.
             MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.15,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _pill(
-                    label: presentLabel,
-                    tooltip: 'Mark every lecture on this day present',
-                    icon: Icons.done_all_rounded,
-                    color: c.success,
-                    onTap: onMarkAllPresent,
-                  ),
-                  const SizedBox(width: AppDimens.space6),
-                  _pill(
-                    label: absentLabel,
-                    tooltip: 'Mark every lecture on this day absent',
-                    icon: Icons.remove_done_rounded,
-                    color: c.danger,
-                    onTap: onMarkAllAbsent,
-                  ),
-                ],
+              child: GlassGroup(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _pill(
+                      context,
+                      label: presentLabel,
+                      tooltip: 'Mark every lecture on this day present',
+                      icon: Icons.done_all_rounded,
+                      color: GlassButtons.good(theme.brightness),
+                      onTap: onMarkAllPresent,
+                    ),
+                    const SizedBox(width: AppDimens.space8),
+                    _pill(
+                      context,
+                      label: absentLabel,
+                      tooltip: 'Mark every lecture on this day absent',
+                      icon: Icons.remove_done_rounded,
+                      color: GlassButtons.danger(theme.brightness),
+                      onTap: onMarkAllAbsent,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -111,11 +114,10 @@ class CalendarDayHeader extends StatelessWidget {
     );
   }
 
-  /// One bulk-mark pill.
-  ///
-  /// Deliberately the same outlined-pill language as the per-row P/A toggles, in
-  /// the same success/danger pair the day's cards and the month heatmap use.
-  Widget _pill({
+  /// One bulk-mark pill, in the same glass and colours as the per-row P/A
+  /// buttons.
+  Widget _pill(
+    BuildContext context, {
     required String label,
     required String tooltip,
     required IconData icon,
@@ -126,38 +128,22 @@ class CalendarDayHeader extends StatelessWidget {
       // The colour and the day below carry the meaning; this is the long form for
       // anyone who wants it, and the hint a screen reader reads out.
       message: tooltip,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: color.withAlpha(30),
-          borderRadius: AppDimens.brSm,
-          border: Border.all(color: color.withAlpha(120)),
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: GlassButtons.small(
+          Theme.of(context).brightness,
+          ink: color,
+          height: 34,
+          sides: 10,
+          fontSize: 12.5,
         ),
-        child: Pressable(
-          onTap: onTap,
-          borderRadius: AppDimens.brSm,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimens.space8,
-              vertical: AppDimens.space6,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 14, color: color),
-                const SizedBox(width: AppDimens.space4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    height: 1.2,
-                    color: color,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15),
+            const SizedBox(width: AppDimens.space4),
+            Text(label, maxLines: 1),
+          ],
         ),
       ),
     );

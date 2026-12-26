@@ -1,16 +1,19 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/widgets/shared/capsule_shadow.dart';
 
-import 'app_dimens.dart';
-import 'app_motion.dart';
+import '../widgets/glass_disc.dart';
+import '../widgets/glass_group.dart';
+import '../widgets/jelly.dart';
 import 'app_theme.dart';
 import 'glass_nav_theme.dart';
 
-/// The app's buttons: clear glass, told apart by the colour of their words.
+/// The app's buttons: the glass of the calendar's "Add record" button, told
+/// apart by the colour of their words.
 ///
-/// Blue words mean the main thing to do, plain words anything else, and red
-/// words something that cannot be undone. The glass is the same for all three,
-/// with one thin edge and nothing else on it.
+/// Blue words mean the main thing to do, plain words (white in dark mode)
+/// anything else, and red words something that cannot be undone. The glass is
+/// the same for all three.
 ///
 /// [AppTheme] gives this to every button. Call it directly only to say that a
 /// button is [destructive], or that its words carry another meaning ([words]).
@@ -19,7 +22,12 @@ import 'glass_nav_theme.dart';
 abstract final class GlassButtons {
   static const bool enabled = !kIsWeb;
 
-  /// Blue for words on glass. In dark mode the brand blue is too dim on it.
+  /// The blue of a main button's words, as on "Add record".
+  static Color main(Brightness brightness) =>
+      GlassNavTheme.selectedIcon(brightness);
+
+  /// Blue for the words of a chosen option, whose pane is lighter than a
+  /// button's in dark mode.
   static Color accent(Brightness brightness) => brightness == Brightness.dark
       ? const Color(0xFF8FB4FF)
       : GlassNavTheme.selectedLabel(brightness);
@@ -32,20 +40,34 @@ abstract final class GlassButtons {
       ? const Color(0xFFFF9A92)
       : const Color(0xFFB91C1C);
 
+  /// For the words that mark a lecture present, absent ([danger]) or not
+  /// updated: the status colours, readable on glass, pressed in or not.
+  static Color good(Brightness brightness) => brightness == Brightness.dark
+      ? const Color(0xFF86D993)
+      : const Color(0xFF166534);
+
+  static Color caution(Brightness brightness) => brightness == Brightness.dark
+      ? const Color(0xFFF2BE62)
+      : const Color(0xFF8F4A06);
+
   /// What a spinner is drawn in inside a main button.
   static Color spinner(BuildContext context) =>
-      enabled ? accent(Theme.of(context).brightness) : Colors.white;
+      enabled ? main(Theme.of(context).brightness) : Colors.white;
 
   /// The look of a button whose words are [ink]. The size, padding and text
-  /// style are the button's own.
+  /// style are the button's own. One that is an icon alone sits on a [disc] this
+  /// wide, in place of a capsule, and [radius] is for one that is a tile.
+  /// [chosen] is for the one picked of several.
   static ButtonStyle style(
     Brightness brightness, {
     required Color ink,
-    double? radius,
     EdgeInsetsGeometry? padding,
     Size? minimumSize,
     Size? fixedSize,
     TextStyle? textStyle,
+    double? disc,
+    double? radius,
+    bool chosen = false,
   }) {
     final Color faded = ink.withValues(alpha: 0.38);
     final foreground = WidgetStateProperty.resolveWith<Color>(
@@ -62,13 +84,7 @@ abstract final class GlassButtons {
       surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
       elevation: const WidgetStatePropertyAll(0),
       side: const WidgetStatePropertyAll(BorderSide.none),
-      shape: WidgetStatePropertyAll(
-        radius == null
-            ? const StadiumBorder()
-            : RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(radius),
-              ),
-      ),
+      shape: const WidgetStatePropertyAll(_OpenStadium()),
       padding: padding == null ? null : WidgetStatePropertyAll(padding),
       minimumSize: minimumSize == null
           ? null
@@ -79,11 +95,73 @@ abstract final class GlassButtons {
         states: states,
         dark: brightness == Brightness.dark,
         ink: ink,
+        disc: disc,
         radius: radius,
+        chosen: chosen,
         child: child,
       ),
     );
   }
+
+  /// A button beside other things in a row: the same glass, no taller than a
+  /// line of text needs. Side by side, put them in a [GlassGroup].
+  ///
+  /// [chosen] presses it in, for the one picked of several. The colour of what
+  /// it means goes in [ink], never in the glass.
+  static ButtonStyle small(
+    Brightness brightness, {
+    Color? ink,
+    bool chosen = false,
+    double height = 36,
+    double minWidth = 0,
+    double sides = 14,
+    double fontSize = 13,
+    double? radius,
+  }) => style(
+    brightness,
+    ink: ink ?? (chosen ? accent(brightness) : plain(brightness)),
+    padding: EdgeInsets.symmetric(horizontal: sides, vertical: 6),
+    minimumSize: Size(minWidth, height),
+    textStyle: TextStyle(
+      fontFamily: AppTheme.fontFamily,
+      fontSize: fontSize,
+      height: 1.2,
+      fontWeight: FontWeight.w700,
+    ),
+    radius: radius,
+    chosen: chosen,
+  ).copyWith(
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+    iconSize: WidgetStatePropertyAll(fontSize + 4),
+  );
+
+  /// An icon in a round piece of the same glass. It gives like the back arrow
+  /// and the dashboard's actions, whose glass it is made to look like.
+  static ButtonStyle icon(Brightness brightness, {double size = 40}) => style(
+    brightness,
+    ink: plain(brightness),
+    padding: EdgeInsets.all(size / 5),
+    minimumSize: Size.square(size),
+    disc: size,
+  );
+
+  /// For a button that is words alone: no glass, but it gives the same.
+  static ButtonStyle wordsOnly(ButtonStyle style) => enabled
+      ? style.copyWith(
+          shape: const WidgetStatePropertyAll(_OpenStadium()),
+          // The words answer a touch by themselves. The rest is for a keyboard.
+          overlayColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.pressed)
+                ? Colors.transparent
+                : style.overlayColor?.resolve(states),
+          ),
+          backgroundBuilder: (context, states, child) => Jelly(
+            enabled: !states.contains(WidgetState.disabled),
+            child: child ?? const SizedBox.shrink(),
+          ),
+        )
+      : style;
 
   /// For a button that deletes or replaces something.
   static ButtonStyle destructive(
@@ -119,81 +197,128 @@ abstract final class GlassButtons {
         (Brightness.light, false) => const Color(0xFFF7F8FA),
       };
 
-  static ShapeBorder choiceShape(Brightness brightness) =>
-      RoundedRectangleBorder(
-        borderRadius: AppDimens.brMd,
-        side: BorderSide(color: edge(brightness)),
-      );
+  /// Painted glass, for where it lies on one flat colour. "Add record" floats
+  /// over a page that scrolls behind it, and bends that with a shader. Here
+  /// there is nothing to bend, and the same sums come down to a single
+  /// see-through fill: `navGlassOver` with [GlassNavTheme.actionTint] on top.
+  static Color fill(Brightness brightness) => brightness == Brightness.dark
+      ? const Color(0xA91F1F20)
+      : const Color(0xCFFBFBFB);
+
+  /// All of the painted glass of a button.
+  static GlassLook look(
+    Brightness brightness, {
+    bool enabled = true,
+    bool chosen = false,
+    Color? focusRing,
+  }) => GlassLook(
+    fill: !enabled
+        ? Color(brightness == Brightness.dark ? 0x0DFFFFFF : 0xFFF4F5F7)
+        : chosen
+        ? choiceFill(brightness, selected: true)
+        : fill(brightness),
+    edge: focusRing ?? edge(brightness),
+    edgeWidth: focusRing == null ? 1 : 2,
+    // A chosen one lies in the page, and dark mode draws no shadows.
+    shadow: Color(
+      brightness == Brightness.dark || chosen || !enabled
+          ? 0x00000000
+          : 0x1C000000,
+    ),
+  );
+
+  /// What lifts glass off a light page. Closer and softer than under the nav bar,
+  /// which floats higher. Dark mode draws none.
+  static CustomPainter? shadow(Brightness brightness) =>
+      brightness == Brightness.dark
+      ? null
+      : const CapsuleShadowPainter(
+          color: Color(0x1C000000),
+          blurRadius: 14,
+          offset: Offset(0, 4),
+        );
 
   /// The one line around a piece of glass.
   static Color edge(Brightness brightness) => brightness == Brightness.dark
-      ? const Color(0x1FFFFFFF)
+      ? const Color(0x29FFFFFF)
       : const Color(0x1A1B2333);
 }
 
-/// The glass under a button's words. It gives a little under the finger, words
-/// and all.
+/// A capsule that does not cut off what is drawn past its edge.
+///
+/// Flutter clips a button with a background of its own to the button's shape,
+/// and offers no way out in a [ButtonStyle]. The glass has a shadow, and
+/// stretches past the button.
+class _OpenStadium extends StadiumBorder {
+  const _OpenStadium({super.side});
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRect(rect.inflate(48));
+
+  @override
+  _OpenStadium copyWith({BorderSide? side}) =>
+      _OpenStadium(side: side ?? this.side);
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
+      a is _OpenStadium ? this : super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
+      b is _OpenStadium ? b : super.lerpTo(b, t);
+}
+
+/// The glass under a button's words, or under its icon.
 class _GlassFace extends StatelessWidget {
   const _GlassFace({
     required this.states,
     required this.dark,
     required this.ink,
+    required this.disc,
     required this.radius,
+    required this.chosen,
     required this.child,
   });
 
   final Set<WidgetState> states;
   final bool dark;
   final Color ink;
+  final double? disc;
   final double? radius;
+  final bool chosen;
   final Widget? child;
 
+  bool get _off => states.contains(WidgetState.disabled);
+
   @override
-  Widget build(BuildContext context) {
-    final bool off = states.contains(WidgetState.disabled);
-    final bool pressed = states.contains(WidgetState.pressed);
-    final bool focused = states.contains(WidgetState.focused);
-    final bool lifted = pressed || states.contains(WidgetState.hovered);
-    final Color fill = dark
-        ? Color(
-            off
-                ? 0x0DFFFFFF
-                : lifted
-                ? 0x2BFFFFFF
-                : 0x1CFFFFFF,
+  Widget build(BuildContext context) => Jelly(
+    round: disc != null,
+    enabled: !_off,
+    // On its own, a disc is clear glass like the back arrow's. Among others it is
+    // cut from the same glass as they are, so that they can run together.
+    glass: disc != null && GlassGroup.maybeOf(context) == null
+        ? GlassDisc(
+            size: disc!,
+            enabled: !_off,
+            focusRing: states.contains(WidgetState.focused) ? ink : null,
           )
-        : Color(
-            off
-                ? 0xFFF4F5F7
-                : lifted
-                ? 0xFFEBEDF1
-                : 0xFFF7F8FA,
-          );
-    final BorderSide side = focused
-        ? BorderSide(color: ink, width: 2)
-        : BorderSide(
-            color: GlassButtons.edge(dark ? Brightness.dark : Brightness.light),
-          );
-    return AnimatedScale(
-      scale: pressed ? 0.97 : 1,
-      duration: AppMotion.duration(
-        context,
-        Duration(milliseconds: pressed ? 90 : 260),
-      ),
-      curve: pressed ? Curves.easeOut : AppMotion.settle,
-      child: AnimatedContainer(
-        duration: AppMotion.duration(context, AppMotion.fast),
-        decoration: ShapeDecoration(
-          color: fill,
-          shape: radius == null
-              ? StadiumBorder(side: side)
-              : RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(radius!),
-                  side: side,
+        : Center(
+            child: ConstrainedBox(
+              constraints: disc == null
+                  ? const BoxConstraints.expand()
+                  : BoxConstraints.loose(Size.square(disc!)),
+              child: GlassPane(
+                radius: radius,
+                look: GlassButtons.look(
+                  dark ? Brightness.dark : Brightness.light,
+                  enabled: !_off,
+                  chosen: chosen,
+                  focusRing: states.contains(WidgetState.focused) ? ink : null,
                 ),
-        ),
-        child: child,
-      ),
-    );
-  }
+              ),
+            ),
+          ),
+    child: child ?? const SizedBox.shrink(),
+  );
 }

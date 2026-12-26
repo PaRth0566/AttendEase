@@ -7,6 +7,7 @@ import '../services/app_refresh_bus.dart';
 import '../services/attendance_report_sync_service.dart';
 import '../services/auto_refresh_service.dart';
 import '../services/haptics.dart';
+import '../services/sounds.dart';
 import '../services/portal/portal_credentials_store.dart';
 import '../services/review_service.dart';
 import '../theme/app_colors.dart';
@@ -84,6 +85,7 @@ class _AutoFetchButtonState extends State<AutoFetchButton> {
       icon = Icons.error_outline_rounded;
       color = c.danger;
     } else {
+      Sounds.notify();
       icon = Icons.info_outline_rounded;
       color = c.warning;
     }
@@ -587,7 +589,12 @@ class _DashboardActionButton extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: onTap == null
+            ? null
+            : () {
+                Sounds.tap();
+                onTap!();
+              },
         customBorder: const CircleBorder(),
         // The glass itself answers a touch.
         splashFactory: clear ? NoSplash.splashFactory : null,

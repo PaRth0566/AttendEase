@@ -164,8 +164,9 @@ class GlassNavTheme {
         : material;
   }
 
-  /// Laid over the clear glass of a floating pill, under its label. The page
-  /// scrolls right behind the label, and the bare glass lets its text compete.
+  /// Laid over the clear glass of the nav bar and of the pill floating above it.
+  /// The page scrolls right behind their labels, and the bare glass lets its
+  /// text compete.
   static Color actionTint(Brightness brightness) =>
       brightness == Brightness.dark
       ? const Color(0x99101114)

@@ -101,6 +101,20 @@ void main() {
     expect(at(0.99), lessThan(0.001));
   });
 
+  test('the blur halves at a steady pace, so the page never snaps into focus', () {
+    double at(double y) => ProgressiveBlur.blurFalloff(y, 0.4);
+    expect(at(0), 1);
+    expect(at(0.4), 1);
+    expect(at(1), 0);
+    for (var i = 0; i < 100; i++) {
+      expect(at((i + 1) / 100), lessThanOrEqualTo(at(i / 100)));
+    }
+    // From a sixth of the blur to a twenty-fourth: soft to almost sharp.
+    double where(double left) =>
+        [for (var i = 0; i <= 1000; i++) i / 1000].firstWhere((y) => at(y) <= left);
+    expect(where(1 / 24) - where(1 / 6), greaterThan(0.15));
+  });
+
   testWidgets('draws nothing at the top of a page, then blurs what scrolls '
       'under the title', (tester) async {
     await open(tester, const _Page());
@@ -254,6 +268,26 @@ void main() {
       expect((contrast(y + 1) - contrast(y)).abs(), lessThan(0.08), reason: '$y');
     }
   });
+
+  for (final (name, theme, worst) in [
+    ('light', AppTheme.lightTheme, Colors.black),
+    ('dark', AppTheme.darkTheme, Colors.white),
+  ]) {
+    testWidgets('$name: no row of the header stands out as a line', (
+      tester,
+    ) async {
+      await open(tester, _Page(row: worst), theme: theme);
+      await scroll(tester, 200);
+      final shot = await pixels(tester);
+      for (var y = 0; y < 220; y++) {
+        expect(
+          (red(shot, 400, y + 1) - red(shot, 400, y)).abs(),
+          lessThanOrEqualTo(5),
+          reason: 'row $y',
+        );
+      }
+    });
+  }
 
   for (final (name, theme, worst) in [
     ('light', AppTheme.lightTheme, Colors.black),

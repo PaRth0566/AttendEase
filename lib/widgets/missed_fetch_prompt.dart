@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/scheduled_fetch_service.dart';
+import '../services/sounds.dart';
 import 'app_overlays.dart';
+import 'app_buttons.dart';
 
 /// The pop-up on opening the app after a night when the nightly fetch couldn't
 /// run (see [ScheduledFetchService.takeMissedFetch]). It offers to change the
@@ -17,6 +19,7 @@ class MissedFetchPrompt {
   static Future<void> maybeShow(BuildContext context) async {
     final missed = await ScheduledFetchService.takeMissedFetch();
     if (missed == null || !context.mounted) return;
+    Sounds.notify();
     final change = await showAppDialog<bool>(
       context: context,
       builder: (context) => _MissedFetchDialog(missed),
@@ -61,7 +64,7 @@ class _MissedFetchDialog extends StatelessWidget {
           ),
         ],
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: Text('Keep $time'),
@@ -70,7 +73,7 @@ class _MissedFetchDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Change time'),
         ),
-      ],
+      ]),
     );
   }
 }

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../services/app_refresh_bus.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/sounds.dart';
 import 'app_overlays.dart';
+import 'app_buttons.dart';
 
 enum SyncConflictChoice { keepDevice, useCloud }
 
@@ -23,6 +25,7 @@ Future<String> syncAndResolve(BuildContext context) async {
 }
 
 Future<SyncConflictChoice?> askSyncConflict(BuildContext context) {
+  Sounds.notify();
   return showAppDialog<SyncConflictChoice>(
     context: context,
     barrierDismissible: false,
@@ -37,7 +40,7 @@ Future<SyncConflictChoice?> askSyncConflict(BuildContext context) {
           'backed up.',
         ),
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Decide later'),
@@ -51,7 +54,7 @@ Future<SyncConflictChoice?> askSyncConflict(BuildContext context) {
               Navigator.pop(context, SyncConflictChoice.keepDevice),
           child: const Text('Keep this device'),
         ),
-      ],
+      ]),
     ),
   );
 }

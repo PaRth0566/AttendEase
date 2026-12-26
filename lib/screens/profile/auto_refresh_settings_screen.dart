@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
+import '../../services/sounds.dart';
 import '../../services/notification_service.dart';
 import '../../services/scheduled_fetch_service.dart';
 import '../../theme/app_breakpoints.dart';
@@ -16,6 +17,8 @@ import '../../widgets/pdf_source_widgets.dart';
 import '../../widgets/app_overlays.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
+import '../../widgets/app_buttons.dart';
+import '../../widgets/glass_group.dart';
 
 /// Opt-in attendance refresh from the SVKM portal, done entirely on-device.
 ///
@@ -171,6 +174,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                 ? null
                 : () {
                     Haptics.selection();
+                    Sounds.toggle(!on);
                     _setNightly(!on);
                   },
             trailing: LensSwitch(
@@ -280,19 +284,20 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
           'This removes your saved SVKM login from this device and stops '
           'automatic updates. Your existing attendance stays in AttendEase.',
         ),
-        actions: [
+        actions: dialogActions([
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
           TextButton(
+            style: GlassButtons.destructive(context),
             onPressed: () {
               Haptics.heavy();
               Navigator.of(context).pop(true);
             },
             child: const Text('Disconnect'),
           ),
-        ],
+        ]),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -320,6 +325,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       final result = await _service.manualFetch();
       if (result.isSuccess) Haptics.success();
       if (result.isError) Haptics.error();
+      if (!result.isSuccess && !result.isError) Sounds.notify();
       _showSnackBar(result.message);
       await _loadStatus();
     } finally {
@@ -644,7 +650,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
               _nightlySection(theme),
             ],
             const Divider(height: AppDimens.space24),
-            Row(
+            GlassGroup(child: Column(children: [Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
@@ -679,6 +685,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
                 label: _oneLine('Disconnect SAP Portal'),
               ),
             ),
+            ])),
           ],
         ),
       ),
@@ -764,16 +771,16 @@ class _UpdatePasswordDialogState extends State<_UpdatePasswordDialog> {
           ),
         ),
       ),
-      actions: [
+      actions: dialogActions([
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        TextButton(
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
           child: const Text('Update'),
         ),
-      ],
+      ]),
     );
   }
 }
