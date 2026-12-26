@@ -84,6 +84,24 @@ flutter build appbundle --release
 Output lands at `build/app/outputs/bundle/release/app-release.aab`. This — not an
 APK — is what you upload to Play.
 
+### The developer page
+
+Profile → **Developer** → **Controls** is a page of every slider, button and
+menu. Two rules, always:
+
+- **Never commit it.** `lib/main_developer.dart`,
+  `lib/screens/profile/developer_screen.dart`, everything in `lib/developer/`
+  (the UI library), its shaders (`shaders/dev_*.frag`) and their tests are in
+  `.gitignore`. The shaders' lines in `pubspec.yaml` stay uncommitted too.
+  Never `git add -f` them, and never import them from a tracked file.
+- **APK yes, bundle no.** `android/app/build.gradle.kts` does this by itself:
+
+| Command | Developer page |
+|---|---|
+| `flutter build apk --release` | Included, if the files are on this machine |
+| `flutter build appbundle --release` | Never; asking for it stops the build |
+| `flutter run` | Only with `-t lib/main_developer.dart` |
+
 ### Confirm the bundle carries the new version
 
 ```bash

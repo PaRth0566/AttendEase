@@ -56,6 +56,7 @@ Widget buildAccountPage(AccountPage page, [Object? arg]) => switch (page) {
   AccountPage.refreshPdf => const RefreshPdfScreen(),
   AccountPage.account => const AccountSettingsScreen(),
   AccountPage.bugReport => const BugReportScreen(),
+  AccountPage.developer => developerPage?.call() ?? const SizedBox.shrink(),
   AccountPage.faq => const FaqScreen(),
   AccountPage.autoRefresh => AutoRefreshSettingsScreen(
     suggestNewTime: arg == true,

@@ -83,6 +83,15 @@ replay_pid*.log
 # Test output
 /test/failures/
 
+# The developer page. Never committed, and never in a Play Store bundle; only
+# locally built APKs have it. See "The developer page" in RELEASING.md.
+/lib/main_developer.dart
+/lib/screens/profile/developer_screen.dart
+/test/developer_screen_test.dart
+/lib/developer/
+/test/developer/
+/shaders/dev_*.frag
+
 # Backend
 **/node_modules/
 backend/.env

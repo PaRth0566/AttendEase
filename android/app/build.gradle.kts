@@ -120,6 +120,23 @@ flutter {
     source = "../.."
 }
 
+// The developer page (lib/main_developer.dart, never committed) goes into every
+// release APK built on a machine that has it, and never into an app bundle.
+val developerEntry = "lib/main_developer.dart"
+val entry = (findProperty("target")?.toString() ?: "lib/main.dart").replace('\\', '/')
+val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+if (requestedTasks.any { it.contains("bundle", ignoreCase = true) }) {
+    if (entry.endsWith("main_developer.dart")) {
+        throw GradleException("The developer page must not go into an app bundle. Build it without -t.")
+    }
+} else if (
+    requestedTasks.any { it.startsWith("assemble") && it.endsWith("Release") } &&
+    entry.endsWith("lib/main.dart") &&
+    rootProject.file("../$developerEntry").exists()
+) {
+    extra["target"] = developerEntry
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
