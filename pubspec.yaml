@@ -108,8 +108,6 @@ flutter:
     # The same mark at header size, for the website.
     - assets/icon/app_icon_small.png
     - assets/icon/google_logo.png
-    - assets/icon/google_play.svg
-    - assets/github.svg
     # Dashboard sync and SAP portal button icons.
     - assets/icon/upload_pdf_icon.png
     - assets/icon/sap_icon.png
