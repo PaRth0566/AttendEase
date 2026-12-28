@@ -16,7 +16,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'is_setup_complete': true,
         'nightly_fetch_enabled': true,
-        'nightly_fetch_hour': 22,
+        'nightly_fetch_hour': 20,
         'nightly_fetch_minute': 15,
         'nightly_fetch_next_at': DateTime(2099).millisecondsSinceEpoch,
       });
@@ -82,7 +82,7 @@ void main() {
       );
       expect(
         TimeOfDay.fromDateTime(scheduledAt),
-        const TimeOfDay(hour: 22, minute: 15),
+        const TimeOfDay(hour: 20, minute: 15),
       );
 
       await tap('Pause Auto-Refresh');

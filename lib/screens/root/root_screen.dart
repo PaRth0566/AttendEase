@@ -218,8 +218,8 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   /// own. Syncing by hand always asks.
   static bool _askedAboutConflict = false;
 
-  /// Once, for a student whose nightly fetch was moved off the 9:00 PM everyone
-  /// used to share.
+  /// Once, for a student whose nightly fetch was moved: off the 9:00 PM everyone
+  /// used to share, or from after 10 PM.
   Future<void> _tellNightlyTimeMoved() async {
     final time = await ScheduledFetchService.takeMovedTime();
     if (time == null || !mounted) return;

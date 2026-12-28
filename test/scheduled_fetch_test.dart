@@ -74,10 +74,10 @@ void main() {
     test('never replaces a time the student picked', () async {
       SharedPreferences.setMockInitialValues({
         'nightly_fetch_enabled': true,
-        'nightly_fetch_hour': 22,
+        'nightly_fetch_hour': 20,
         'nightly_fetch_minute': 15,
       });
-      expect((await ScheduledFetchService.load()).time, const TimeOfDay(hour: 22, minute: 15));
+      expect((await ScheduledFetchService.load()).time, const TimeOfDay(hour: 20, minute: 15));
 
       // 9:00 PM included, now that it is a choice rather than the default.
       await ScheduledFetchService.enable(ninePm);
@@ -87,6 +87,63 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await ScheduledFetchService.enable(ninePm);
       expect((await ScheduledFetchService.load()).time, ninePm);
+    });
+
+    for (final (hour, minute) in [(22, 1), (23, 30), (0, 0), (2, 15), (6, 59)]) {
+      test('moves $hour:$minute from an earlier version to 6-10 PM, once', () async {
+        SharedPreferences.setMockInitialValues({
+          'nightly_fetch_enabled': true,
+          'nightly_fetch_time_settled': true,
+          'nightly_fetch_hour': hour,
+          'nightly_fetch_minute': minute,
+          'nightly_fetch_next_at': DateTime(2099).millisecondsSinceEpoch,
+        });
+        final time = (await ScheduledFetchService.load()).time;
+        expect(time.hour, inInclusiveRange(18, 21));
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getInt('nightly_fetch_hour'), time.hour);
+        expect(prefs.getInt('nightly_fetch_minute'), time.minute);
+        expect(prefs.getInt('nightly_fetch_next_at'), isNull);
+        expect(await ScheduledFetchService.takeMovedTime(), time);
+        expect((await ScheduledFetchService.load()).time, time);
+        expect(await ScheduledFetchService.takeMovedTime(), isNull);
+      });
+    }
+
+    test('leaves a settled time between 6 and 10 PM alone', () async {
+      for (final time in const [
+        TimeOfDay(hour: 18, minute: 0),
+        ninePm,
+        TimeOfDay(hour: 22, minute: 0),
+      ]) {
+        final nextAt = DateTime(2099).millisecondsSinceEpoch;
+        SharedPreferences.setMockInitialValues({
+          'nightly_fetch_enabled': true,
+          'nightly_fetch_time_settled': true,
+          'nightly_fetch_hour': time.hour,
+          'nightly_fetch_minute': time.minute,
+          'nightly_fetch_next_at': nextAt,
+        });
+        expect((await ScheduledFetchService.load()).time, time);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getInt('nightly_fetch_next_at'), nextAt);
+        expect(await ScheduledFetchService.takeMovedTime(), isNull);
+      }
+    });
+
+    test('moving the time keeps a first fetch that is still to come', () async {
+      final first = DateTime(2099).millisecondsSinceEpoch;
+      SharedPreferences.setMockInitialValues({
+        'nightly_fetch_enabled': true,
+        'nightly_fetch_time_settled': true,
+        'nightly_fetch_hour': 23,
+        'nightly_fetch_minute': 0,
+        'nightly_fetch_next_at': first,
+        ScheduledFetchService.firstFetchKey: first,
+      });
+      expect((await ScheduledFetchService.load()).time.hour, inInclusiveRange(18, 21));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('nightly_fetch_next_at'), first);
     });
 
     testWidgets('appears in a compact, editable box on SAP sign-in', (
@@ -462,7 +519,23 @@ void main() {
   });
 
   group('nightly fetch time', () {
-    test('only 6:00 PM – 6:59 AM is allowed', () {
+    test('the nightly fetch can only be set for 6:00 PM – 10:00 PM', () async {
+      bool ok(int h, int m) => ScheduledFetchService.isNightlyTime(TimeOfDay(hour: h, minute: m));
+      expect(ok(17, 59), isFalse);
+      expect(ok(18, 0), isTrue);
+      expect(ok(21, 59), isTrue);
+      expect(ok(22, 0), isTrue);
+      expect(ok(22, 1), isFalse);
+      expect(ok(0, 0), isFalse);
+      expect(ok(6, 59), isFalse);
+      SharedPreferences.setMockInitialValues({});
+      await expectLater(
+        ScheduledFetchService.enable(const TimeOfDay(hour: 23, minute: 0)),
+        throwsArgumentError,
+      );
+    });
+
+    test('the portal allows downloads from 6:00 PM to 6:59 AM', () {
       bool ok(int h, int m) => ScheduledFetchService.isAllowedTime(TimeOfDay(hour: h, minute: m));
       expect(ok(18, 0), isTrue);
       expect(ok(21, 0), isTrue);

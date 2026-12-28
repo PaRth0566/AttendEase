@@ -147,19 +147,17 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
     }
   }
 
-  /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
-  /// reports.
+  /// Picks the nightly time; only 6:00 PM – 10:00 PM.
   Future<void> _pickNightlyTime() async {
     final picked = await showAppTimePicker(
       context: context,
       initialTime: _nightly.time,
-      helpText: 'Fetch every night at (6 PM – 7 AM)',
+      helpText: 'Fetch every night at (6 PM – 10 PM)',
     );
     if (picked == null || !mounted) return;
-    if (!ScheduledFetchService.isAllowedTime(picked)) {
+    if (!ScheduledFetchService.isNightlyTime(picked)) {
       Haptics.error();
-      _showSnackBar('Pick a time between 6:00 PM and 6:59 AM — the SVKM portal '
-          'only allows attendance downloads then.');
+      _showSnackBar('Pick a time between 6:00 PM and 10:00 PM.');
       return;
     }
     await ScheduledFetchService.enable(picked);
@@ -206,8 +204,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
               padding: EdgeInsets.symmetric(vertical: AppDimens.space8),
               child: CalloutBox(
                 kind: CalloutKind.info,
-                message: 'Tap Time below and pick when your internet is usually on. '
-                    '6 PM to 10 PM works for most students.',
+                message: 'Tap Time below and pick a time between 6 PM and 10 PM '
+                    'when your internet is usually on.',
               ),
             ),
           ListTile(
@@ -218,7 +216,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
             leading: const Icon(Icons.schedule_rounded),
             title: const Text('Time'),
             subtitle: Text(
-              'Between 6:00 PM and 6:59 AM. Runs right on time with battery set to Unrestricted.',
+              'Between 6:00 PM and 10:00 PM. Runs right on time with battery set to Unrestricted.',
               style: theme.textTheme.bodySmall,
             ),
             trailing: Text(

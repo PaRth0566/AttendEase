@@ -6,7 +6,7 @@ If you study at an SVKM college, import a supported attendance report PDF from t
 
 Keep your SVKM attendance up to date
 
-Connect your SVKM account to refresh your records when you open the app during portal hours. Turn on Nightly fetch and choose a time between 6:00 PM and 6:59 AM to check for a new report, even when the app is closed. You can get a notification with your latest percentage, fetch a report manually, pause updates or disconnect your account. Degree College students can also fetch missing reports for past semesters.
+Connect your SVKM account to refresh your records when you open the app during portal hours. Turn on Nightly fetch and choose a time between 6:00 PM and 10:00 PM to check for a new report, even when the app is closed. You can get a notification with your latest percentage, fetch a report manually, pause updates or disconnect your account. Degree College students can also fetch missing reports for past semesters.
 
 Plan around your college’s attendance rules
 
