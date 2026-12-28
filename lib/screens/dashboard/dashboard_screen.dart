@@ -1445,7 +1445,17 @@ class _DayCellState extends State<_DayCell> {
       SkipVerdict.skippable || SkipVerdict.unsafe => 1.0,
     };
 
-    // The glass is the same for every day. A skippable one has green words.
+    // Green glass for a day that can be skipped, red for one that cannot: pale
+    // in the light theme and deep in the dark one. The rest stay plain.
+    final Color? fill = switch (day.verdict) {
+      SkipVerdict.skippable => context.appColors.successContainer,
+      SkipVerdict.unsafe => context.appColors.dangerContainer,
+      _ => null,
+    };
+    final GlassLook look = GlassButtons.look(
+      theme.brightness,
+      enabled: !isPast && day.verdict != SkipVerdict.noClasses,
+    );
     final Color dateColor = isSkippable
         ? GlassButtons.good(theme.brightness)
         : on.withValues(alpha: contentAlpha);
@@ -1478,10 +1488,14 @@ class _DayCellState extends State<_DayCell> {
               child: Jelly(
                 glass: GlassPane(
                   radius: 10,
-                  look: GlassButtons.look(
-                    theme.brightness,
-                    enabled: !isPast && day.verdict != SkipVerdict.noClasses,
-                  ),
+                  look: fill == null
+                      ? look
+                      : GlassLook(
+                          fill: fill,
+                          edge: look.edge,
+                          edgeWidth: look.edgeWidth,
+                          shadow: look.shadow,
+                        ),
                 ),
                 child: Center(
                   // FittedBox scales the weekday-over-date stack down to fit the
