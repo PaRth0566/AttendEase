@@ -119,6 +119,33 @@ void main() {
     expect(turned.map((month) => month.month), [3, 4, 5]);
   });
 
+  for (final wait in [16, 40, 80, 120]) {
+    testWidgets('touching the days $wait ms after an arrow keeps the new month', (
+      tester,
+    ) async {
+      await open(tester);
+      Future<void> check(int now) async {
+        await tester.pump();
+        await tester.pump(Duration(milliseconds: wait));
+        await tester.tapAt(tester.getTopLeft(calendar) + const Offset(200, 200));
+        await tester.pumpAndSettle();
+        expect(month.month, now);
+        // A day of the month on its way out is not there to be picked.
+        expect(selected!.month, anyOf(now, 2));
+        if (selected!.month == 2) expect(selected!.day, 10);
+      }
+
+      await tester.tap(next);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tap(next);
+      await check(4);
+      selected = DateTime.utc(2026, 2, 10);
+      await tester.tap(previous);
+      await check(3);
+      expect(turned.map((month) => month.month), [3, 4, 3]);
+    });
+  }
+
   testWidgets('a swipe turns one month, and a small one none', (tester) async {
     await open(tester);
     await tester.drag(calendar, const Offset(-60, 0));

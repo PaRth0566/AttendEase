@@ -356,8 +356,9 @@ class _MonthCalendarState extends State<MonthCalendar>
 
   void _letGo(double velocity, double width) {
     if (_leaving) return;
-    final int from = _at.value.round();
-    var target = from;
+    // Not the nearest one: a touch that pulled nothing ends up here too, and
+    // must not send back a month that is still sliding in from an arrow.
+    var target = _month;
     if (velocity.abs() > _flick) {
       target = velocity < 0 ? _at.value.floor() + 1 : _at.value.ceil() - 1;
     }
@@ -504,7 +505,14 @@ class _MonthCalendarState extends State<MonthCalendar>
             top: 0,
             left: (month - at) * width,
             width: width,
-            child: Opacity(opacity: 1 - (month - at).abs(), child: page(month)),
+            // Only the month it now is can be touched, not the one leaving.
+            child: IgnorePointer(
+              ignoring: month != _month,
+              child: Opacity(
+                opacity: 1 - (month - at).abs(),
+                child: page(month),
+              ),
+            ),
           ),
     ];
   }

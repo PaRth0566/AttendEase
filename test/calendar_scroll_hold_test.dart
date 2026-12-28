@@ -128,4 +128,66 @@ void main() {
     await settle();
     expect(calendarTop(), moreOrLessEquals(unscrolled));
   });
+
+  testWidgets('turning to a shorter month leaves the arrows in place', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    SharedPreferences.setMockInitialValues({
+      'semester': 1,
+      'semester_start_1': DateTime(now.year - 1, now.month).toIso8601String(),
+      'semester_end_1': DateTime(now.year, now.month + 3).toIso8601String(),
+    });
+    final showcase = ShowcaseView.register();
+    addTearDown(showcase.unregister);
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.lightTheme, home: const CalendarScreen()),
+    );
+    final previous = find.byTooltip('Previous month');
+    Future<void> settle() async {
+      await tester.runAsync(() async {
+        for (var i = 0; i < 40 || previous.evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await settle();
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .ancestor(
+                of: find.byType(MonthCalendar),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    var shorter = 0;
+    for (var i = 0; i < 12; i++) {
+      // Scrolled right to the end, with the arrows still clear of the top bar.
+      position.jumpTo(0);
+      final view = tester.view.physicalSize;
+      tester.view.physicalSize = Size(
+        view.width,
+        view.height + position.maxScrollExtent - 24,
+      );
+      await tester.pumpAndSettle();
+      expect(position.maxScrollExtent, moreOrLessEquals(24));
+      position.jumpTo(24);
+      await tester.pumpAndSettle();
+      final arrow = tester.getCenter(previous);
+      final height = tester.getSize(find.byType(MonthCalendar)).height;
+      await tester.tap(previous);
+      await settle();
+      if (tester.getSize(find.byType(MonthCalendar)).height < height) shorter++;
+      expect(tester.getCenter(previous), arrow);
+    }
+    expect(shorter, greaterThan(0));
+  });
 }

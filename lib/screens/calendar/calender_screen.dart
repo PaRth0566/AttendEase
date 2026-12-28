@@ -1431,7 +1431,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                     month: _focusedDay,
                                     onMonthChanged: (month) {
                                       final day = _clampCalendarDay(month);
-                                      setState(() => _focusedDay = day);
+                                      setState(() {
+                                        _focusedDay = day;
+                                        // A month with fewer weeks would pull
+                                        // the arrows from under the finger.
+                                        _heldPageHeight = _pageHeightInUse();
+                                      });
                                       _fetchMonthData(day);
                                     },
                                     selectedDay: _selectedDay,
