@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/painting.dart' show positionDependentBox;
 
 import '../screens/web/web_palette.dart';
 import '../screens/web/web_rendering.dart';

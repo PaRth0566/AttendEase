@@ -34,6 +34,9 @@ class AppTour extends ChangeNotifier {
   /// RootScreen handles Back so it can return to the previous tab if needed.
   VoidCallback? onBack;
 
+  /// Closes the card [showCard] has up, as Skip would. Null while there is none.
+  static VoidCallback? cancelCard;
+
   /// The step on screen right now, or null between and outside steps. Set by
   /// [RootScreen] from the controller's start / finish / dismiss callbacks;
   /// each target's pulsing ring listens to it.
@@ -240,13 +243,17 @@ class AppTour extends ChangeNotifier {
     // overlay, one level lower, and the dim would darken the card.
     final done = Completer<bool>();
     late final OverlayEntry entry;
+    void finishWith(bool result) {
+      if (done.isCompleted) return;
+      cancelCard = null;
+      entry.remove();
+      done.complete(result);
+    }
+
+    cancelCard = () => finishWith(false);
     entry = OverlayEntry(
       builder: (_) => _TourCardLayer(
-        onDone: (result) {
-          if (done.isCompleted) return;
-          entry.remove();
-          done.complete(result);
-        },
+        onDone: finishWith,
         builder: (finish) => TourBubble(
           eyebrow: eyebrow,
           title: title,

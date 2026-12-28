@@ -95,6 +95,7 @@ class _WebSamplePlannerState extends State<WebSamplePlanner> {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(13) > 16;
     final plan = evaluateDayPlan(_sampleReport, _monday, _missed);
     final result = plan.overall;
     final overall = percentOf(result.attended, result.total);
@@ -152,9 +153,15 @@ class _WebSamplePlannerState extends State<WebSamplePlanner> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Flex(
+                  direction: largeText ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: largeText
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
                   children: [
-                    Expanded(
+                    Flexible(
+                      flex: largeText ? 0 : 1,
+                      fit: FlexFit.tight,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -170,7 +177,7 @@ class _WebSamplePlannerState extends State<WebSamplePlanner> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10, height: largeText ? 6 : 0),
                     Text(
                       formatPercent(overall),
                       style: sans(
@@ -218,6 +225,12 @@ class _SampleLecture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
+    final stacked = MediaQuery.textScalerOf(context).scale(13) > 16;
+    final clock = Text(time, style: sans(11.5, p.muted, tabular: true));
+    final name = Text(
+      subject,
+      style: sans(13, p.ink, weight: FontWeight.w600, height: 1.3),
+    );
     return Semantics(
       label: 'Miss $subject at $time',
       checked: missed,
@@ -226,28 +239,19 @@ class _SampleLecture extends StatelessWidget {
         child: InkWell(
           onTap: onToggle,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 68,
-                    child: Text(
-                      time,
-                      style: sans(11.5, p.muted, tabular: true),
-                    ),
-                  ),
+                  if (!stacked) SizedBox(width: 68, child: clock),
                   Expanded(
-                    child: Text(
-                      subject,
-                      style: sans(
-                        13,
-                        p.ink,
-                        weight: FontWeight.w600,
-                        height: 1.3,
-                      ),
-                    ),
+                    child: stacked
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [name, clock],
+                          )
+                        : name,
                   ),
                   const SizedBox(width: 8),
                   Padding(
@@ -314,7 +318,7 @@ class WebHomeInsights extends StatelessWidget {
               key: const ValueKey('home-forecast-preview'),
               title: 'Where you’ll finish',
               description: narrow
-                  ? 'Hold two fingers on So far to compare dates. Tap the chart to clear.'
+                  ? 'Hold two fingers on So far to compare dates. Lift to dismiss.'
                   : 'Drag across So far to compare dates. Click to clear.',
               fillHeight: true,
               child: Column(
@@ -343,7 +347,12 @@ class WebHomeInsights extends StatelessWidget {
                   'See which days you attended. Tap a square for the lecture count.',
               child: WebTermHeatmap(report: _sampleReport, compact: true),
             );
-            if (bounds.maxWidth < 760) {
+            if (bounds.maxWidth <
+                760 *
+                    (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+                      1,
+                      2,
+                    )) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [forecast, const SizedBox(height: 14), grid],

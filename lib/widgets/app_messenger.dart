@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+
+import 'app_toast.dart';
+import 'toast_message.dart';
 
 typedef _SnackController =
     ScaffoldFeatureController<SnackBar, SnackBarClosedReason>;
@@ -15,6 +19,10 @@ typedef _SnackController =
 ///
 ///  * a message already on screen is not shown again;
 ///  * a different message replaces the one on screen instead of waiting.
+///
+/// It also draws them: screens show a plain [SnackBar], with text alone or with
+/// an icon beside it, and it appears as an [AppToast]. The website draws its
+/// own.
 class AppMessenger extends ScaffoldMessenger {
   const AppMessenger({super.key, required super.child});
 
@@ -27,6 +35,9 @@ class _AppMessengerState extends ScaffoldMessengerState {
   ({SnackBar bar, _SnackController controller})? _current;
   Timer? _currentTimer;
 
+  /// The toast on screen, or null once it is on its way out.
+  ToastLife? _life;
+
   @override
   _SnackController showSnackBar(
     SnackBar snackBar, {
@@ -38,10 +49,15 @@ class _AppMessengerState extends ScaffoldMessengerState {
     }
 
     clearSnackBars();
+    final AppToast? toast = kIsWeb ? null : _toastOf(snackBar);
     final shown = super.showSnackBar(
-      snackBar,
-      snackBarAnimationStyle: snackBarAnimationStyle,
+      toast ?? snackBar,
+      // Always the same one in the app: a change of style replaces Flutter's
+      // animation, which strands a message that is still leaving on it.
+      snackBarAnimationStyle: kIsWeb ? snackBarAnimationStyle : AppToast.style,
     );
+    _life = toast?.life;
+    if (toast != null) unawaited(shown.closed.then((_) => toast.life.stop()));
     _current = (bar: snackBar, controller: shown);
     // Halfway through its life a message stops blocking repeats. Otherwise a
     // retry that fails just as the first failure is leaving would say nothing.
@@ -56,6 +72,7 @@ class _AppMessengerState extends ScaffoldMessengerState {
     SnackBarClosedReason reason = SnackBarClosedReason.hide,
   }) {
     _forgetCurrent();
+    _endLife();
     super.hideCurrentSnackBar(reason: reason);
   }
 
@@ -64,6 +81,7 @@ class _AppMessengerState extends ScaffoldMessengerState {
     SnackBarClosedReason reason = SnackBarClosedReason.remove,
   }) {
     _forgetCurrent();
+    _endLife();
     super.removeCurrentSnackBar(reason: reason);
   }
 
@@ -73,9 +91,15 @@ class _AppMessengerState extends ScaffoldMessengerState {
     _current = null;
   }
 
+  void _endLife() {
+    _life?.stop();
+    _life = null;
+  }
+
   @override
   void dispose() {
     _currentTimer?.cancel();
+    _endLife();
     super.dispose();
   }
 
@@ -85,6 +109,43 @@ class _AppMessengerState extends ScaffoldMessengerState {
     if (shown.action != null || next.action != null) return false;
     final text = _textOf(next.content);
     return text != null && text == _textOf(shown.content);
+  }
+
+  /// [bar] as the app draws it, or null if it holds something other than words.
+  AppToast? _toastOf(SnackBar bar) {
+    final String? text = _textOf(bar.content);
+    if (text == null) return null;
+    final Widget? beside = switch (bar.content) {
+      Row(:final children) when children.first is! Flexible => children.first,
+      _ => null,
+    };
+    late final ToastLife life;
+    life = ToastLife(
+      duration: bar.duration,
+      waits: bar.action == null,
+      end: (reason) {
+        // Another message may have taken its place by now.
+        if (!mounted || !identical(_life, life)) return;
+        switch (reason) {
+          case SnackBarClosedReason.swipe || SnackBarClosedReason.dismiss:
+            removeCurrentSnackBar(reason: reason);
+          case _:
+            hideCurrentSnackBar(reason: reason);
+        }
+      },
+    );
+    return AppToast(
+      message: ToastMessage.of(
+        text,
+        kind: beside is Icon ? ToastMessage.kindOfIcon(beside.icon) : null,
+      ),
+      leading: beside is Icon ? null : beside,
+      action: bar.action,
+      margin: bar.margin,
+      width: bar.width,
+      duration: bar.duration,
+      life: life,
+    );
   }
 
   /// The words in [content], for the two shapes the app uses: plain text, and

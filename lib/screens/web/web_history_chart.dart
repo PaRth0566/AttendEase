@@ -33,7 +33,9 @@ class WebHistoryChart extends StatelessWidget {
     hoverTip: hoverTip,
     projectedDays: projectedDays,
     hoverWithMouse: !webNarrow(context),
-    hoverLayer: (tip, _) => GlassTooltipLayer(tip: tip),
+    dismissTouchOnRelease: true,
+    hoverLayer: (tip, _) =>
+        tip == null ? const SizedBox.shrink() : GlassTooltipLayer(tip: tip),
     rangeTip: (first, last) => _HistoryRangeTip(first: first, last: last),
   );
 }

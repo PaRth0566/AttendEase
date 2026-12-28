@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_breakpoints.dart';
 import '../theme/app_dimens.dart';
+import '../services/haptics.dart';
 import '../theme/app_theme.dart';
 import '../theme/glass_button.dart';
 import 'app_buttons.dart';
@@ -10,7 +13,7 @@ import 'glass_app_bar.dart';
 /// The layout shared by the pages that set up a semester, in the wizard and
 /// when opened again from Profile: a title, one line on what to do, the content
 /// and the Back / Next buttons, all on the same left and right edges.
-class SetupPage extends StatelessWidget {
+class SetupPage extends StatefulWidget {
   const SetupPage({
     super.key,
     required this.title,
@@ -30,19 +33,62 @@ class SetupPage extends StatelessWidget {
   /// False for content that manages its own scrolling and fills the height.
   final bool scrolls;
   final VoidCallback onBack;
-  final VoidCallback? onNext;
+
+  /// Runs once at a time. Until it finishes the page can't be left, so a second
+  /// tap can't save everything twice and Back can't close two pages.
+  final FutureOr<void> Function()? onNext;
   final String nextLabel;
   final bool nextLoading;
 
   @override
-  Widget build(BuildContext context) {
+  State<SetupPage> createState() => _SetupPageState();
+}
+
+class _SetupPageState extends State<SetupPage> {
+  bool _working = false;
+
+  Future<void> _next() async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      await widget.onNext!();
+    } catch (error) {
+      debugPrint('Setup page could not save: $error');
+      if (mounted) {
+        Haptics.error();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save. Please try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_working,
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
+    final SetupPage(
+      :title,
+      :subtitle,
+      :child,
+      :scrolls,
+      :onBack,
+      :onNext,
+      :nextLabel,
+      :nextLoading,
+    ) = widget;
     final theme = Theme.of(context);
     final gutter = AppBreakpoints.isMobile(context) ? 16.0 : 40.0;
     final intro = subtitle == null
         ? null
         : Padding(
             padding: const EdgeInsets.only(bottom: AppDimens.space16),
-            child: Text(subtitle!, style: theme.textTheme.bodyMedium),
+            child: Text(subtitle, style: theme.textTheme.bodyMedium),
           );
 
     return Scaffold(
@@ -84,8 +130,8 @@ class SetupPage extends StatelessWidget {
                   vertical: AppDimens.space16,
                 ),
                 child: SetupNavButtons(
-                  onBack: onBack,
-                  onNext: onNext,
+                  onBack: _working ? () {} : onBack,
+                  onNext: onNext == null ? null : _next,
                   nextLabel: nextLabel,
                   nextLoading: nextLoading,
                 ),
@@ -99,7 +145,7 @@ class SetupPage extends StatelessWidget {
 
   Widget _column(double gutter, Widget child) => Align(
     alignment: Alignment.topCenter,
-    heightFactor: scrolls ? 1 : null,
+    heightFactor: widget.scrolls ? 1 : null,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 600),
       child: Padding(

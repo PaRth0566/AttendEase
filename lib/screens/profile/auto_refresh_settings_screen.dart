@@ -1,5 +1,8 @@
+import 'dart:async' show scheduleMicrotask;
+
 import 'package:flutter/material.dart';
 
+import '../../services/app_refresh_bus.dart';
 import '../../services/auto_refresh_service.dart';
 import '../../services/haptics.dart';
 import '../../services/sounds.dart';
@@ -71,6 +74,8 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
 
   @override
   void dispose() {
+    // Profile, behind this page, says when the nightly fetch runs.
+    scheduleMicrotask(AppRefreshBus.instance.refreshAll);
     _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -114,6 +119,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   /// Turns the nightly fetch on or off. Turning it on asks for notification
   /// permission (Android 13+); it still runs without it, just silently.
   Future<void> _setNightly(bool on) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       if (on) {
@@ -132,6 +138,10 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       }
       final nightly = await ScheduledFetchService.load();
       if (mounted) setState(() => _nightly = nightly);
+    } catch (error) {
+      debugPrint('Nightly fetch setting failed: $error');
+      Haptics.error();
+      _showSnackBar('Could not change the nightly fetch. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -226,6 +236,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   }
 
   Future<void> _enroll() async {
+    if (_busy) return;
     if (!_formKey.currentState!.validate()) {
       Haptics.error();
       return;
@@ -320,6 +331,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
   /// The "Fetch Now" button: a manual fetch (time-window + cooldown enforced),
   /// then reload. Shows what happened.
   Future<void> _refreshNow() async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       final result = await _service.manualFetch();
@@ -340,7 +352,7 @@ class _AutoRefreshSettingsScreenState extends State<AutoRefreshSettingsScreen> {
       context: context,
       builder: (_) => const _UpdatePasswordDialog(),
     );
-    if (newPass == null || newPass.isEmpty) return;
+    if (newPass == null || newPass.isEmpty || !mounted) return;
 
     setState(() => _busy = true);
     try {

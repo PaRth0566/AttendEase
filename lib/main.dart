@@ -1,8 +1,8 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -12,7 +12,11 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
+import 'router/account_page_loader.dart'
+    if (dart.library.js_interop) 'router/account_page_loader_web.dart'
+    show loadAccountPages;
 import 'router/app_router.dart';
+import 'router/back_button.dart';
 import 'screens/web/web_platform.dart';
 import 'screens/web/web_pull_to_refresh.dart';
 import 'screens/web/web_rendering.dart';
@@ -37,6 +41,10 @@ import 'widgets/theme_crossfade.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // A part of a page that fails to draw is a blank grey box in a release build.
+  // Say so instead, and leave the rest of the page usable.
+  if (kReleaseMode) ErrorWidget.builder = (_) => const _BrokenPart();
+
   // Enable Path URL strategy to remove '#' from web routing
   usePathUrlStrategy();
 
@@ -44,62 +52,11 @@ void main() async {
   // page before the first frame paints, so on web we do as little as possible
   // here and move the rest off the critical path.
   if (kIsWeb) {
-    final path = Uri.base.path;
-    final opensPublicWebsite =
-        path == '/web' ||
-        path.startsWith('/web/') ||
-        (path == '/' && !await AuthService.hasLocalAccount());
-    if (!opensPublicWebsite) unawaited(AppRouter.watchWebSession());
-
-    // The shader warm-up is deliberately NOT awaited on web. It exists to stop
-    // the glass nav bar flashing white on its first paint, and that bar is
-    // mobile-only — it never renders in the web shell. On web the two
-    // `FragmentProgram.fromAsset` calls inside it are network fetches for
-    // shader assets, so awaiting them bought nothing while blocking first
-    // paint. `LightweightLiquidGlass` already pre-warms itself lazily on first
-    // use, so dropping it here costs nothing.
-    //
-    // The theme read, by contrast, IS still awaited. It backs onto
-    // localStorage rather than the network, so it is cheap — and it has to
-    // resolve before the first frame: `initializeTheme` deliberately does not
-    // call `notifyListeners()`, so a late load would leave a saved dark-mode
-    // user on the light theme until something else happened to rebuild.
     try {
-      final prefs = await SharedPreferences.getInstance();
-      themeProvider.initializeTheme(prefs.getString('themeMode'));
+      await _startWebApp();
     } catch (error) {
-      // Falls back to ThemeMode.system, which is the default anyway.
-      debugPrint('Theme restore skipped: $error');
-    }
-
-    // The web dashboard/calendar/profile read a report saved in localStorage
-    // (never Firebase). Loaded before the first frame because the router's
-    // redirect and start page both depend on whether one exists.
-    await WebReportStore.instance.load(refresh: false);
-
-    // Keep the HTML loader visible until the initial route has painted.
-    AppRouter.deferWebFirstFrame();
-    runApp(const AttendEaseApp());
-    // The web engine reports a frame only along with one drawn at least 100 ms
-    // later. A page where nothing moves never draws another, which left the
-    // loading screen up until the visitor touched something. Keep frames coming
-    // until the first is reported.
-    while (!WidgetsBinding.instance.firstFrameRasterized) {
-      await WidgetsBinding.instance.endOfFrame;
-    }
-    notifyWebViewReady();
-    if (opensPublicWebsite) {
-      unawaited(
-        Future<void>.delayed(
-          const Duration(milliseconds: 750),
-          () async {
-            WebAccountSession.finishStartup();
-            await AppRouter.watchWebSession();
-          },
-        ),
-      );
-    } else {
-      WebAccountSession.finishStartup();
+      debugPrint('Web startup failed: ${error.runtimeType}');
+      notifyWebBootFailed();
     }
     return;
   }
@@ -148,6 +105,116 @@ void main() async {
       ),
     );
   });
+}
+
+Future<void> _startWebApp() async {
+  markWebStartup('dart-start');
+  final path = Uri.base.path;
+  final public = path == '/web' ||
+      path.startsWith('/web/') ||
+      const {'/faq', '/questions', '/terms', '/terms-and-conditions'}.contains(path) ||
+      (path == '/' && !await AuthService.hasLocalAccount());
+
+  if (!public) {
+    // Share the router's in-flight request. Explicit account routes can
+    // download their deferred screens while the local report is decoded.
+    loadAccountPages().ignore();
+    unawaited(_watchWebAccount());
+  }
+
+  // Both restores share the same cached preferences instance. Neither may
+  // finish after routing: the initial theme and report redirect depend on them.
+  await Future.wait([_restoreWebTheme(), _restoreWebReport()]);
+  AppRouter.deferWebFirstFrame();
+  markWebStartup('run-app');
+  runApp(const AttendEaseApp());
+  await _waitForWebPaint();
+  notifyWebViewReady();
+
+  if (public) {
+    // An explicit account action still accesses WebAccountSession.ready
+    // immediately, even during this delay.
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+  }
+  WebAccountSession.finishStartup();
+  if (public) unawaited(_watchWebAccount());
+}
+
+Future<void> _watchWebAccount() async {
+  markWebStartup('session-start');
+  await AppRouter.watchWebSession();
+  markWebStartup('session-settled');
+}
+
+Future<void> _restoreWebTheme() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    themeProvider.initializeTheme(prefs.getString('themeMode'));
+  } catch (error) {
+    debugPrint('Theme restore skipped: ${error.runtimeType}');
+  }
+  markWebStartup('theme-settled');
+}
+
+Future<void> _restoreWebReport() async {
+  markWebStartup('report-start');
+  await WebReportStore.instance.load(refresh: false);
+  markWebStartup('report-settled');
+}
+
+Future<void> _waitForWebPaint() async {
+  final binding = WidgetsBinding.instance;
+  Timer? probe;
+  void afterFrame(Duration _) {
+    if (binding.firstFrameRasterized) return;
+    if (!binding.sendFramesToEngine) {
+      // The router is still resolving. Observe the next real frame without
+      // scheduling any builds while auth or storage is pending.
+      binding.addPostFrameCallback(afterFrame);
+      return;
+    }
+    markWebStartup('frame-submitted');
+    // The web engine batches raster timings for 100 ms. A static page needs
+    // another frame to flush that batch, even if nothing animates.
+    probe = Timer.periodic(const Duration(milliseconds: 110), (_) {
+      if (binding.framesEnabled && !binding.hasScheduledFrame) {
+        binding.scheduleFrame();
+      }
+    });
+  }
+
+  binding.addPostFrameCallback(afterFrame);
+  try {
+    await binding.waitUntilFirstFrameRasterized;
+  } finally {
+    probe?.cancel();
+  }
+}
+
+/// Stands in for a part of a page that could not be drawn. It may be anywhere,
+/// so it brings its own direction and colours.
+class _BrokenPart extends StatelessWidget {
+  const _BrokenPart();
+
+  @override
+  Widget build(BuildContext context) => const Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
+      child: Padding(
+        padding: EdgeInsets.all(12),
+        child: Text(
+          'This part could not be shown. Please go back and try again.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: AppTheme.fontFamily,
+            fontSize: 13,
+            color: Color(0xFF8A8F98),
+            decoration: TextDecoration.none,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class AttendEaseApp extends StatefulWidget {
@@ -203,6 +270,10 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
 class _AttendEaseAppState extends State<AttendEaseApp>
     with WidgetsBindingObserver {
+  final _routerConfig = withAppBackButton(
+    AppRouter.router,
+    AppRouter.rootNavigatorKey,
+  );
   bool _startupFlowRan = false;
   VoidCallback? _stopWatchingDocumentTheme;
 
@@ -274,7 +345,7 @@ class _AttendEaseAppState extends State<AttendEaseApp>
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
 
-          routerConfig: AppRouter.router,
+          routerConfig: _routerConfig,
           builder: (context, child) {
             final mq = MediaQuery.of(context);
             final overlayTheme = AppTheme.withResponsiveOverlays(

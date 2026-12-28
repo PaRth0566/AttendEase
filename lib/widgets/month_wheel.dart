@@ -8,8 +8,9 @@ import '../theme/app_motion.dart';
 
 /// Two wheels, one of months and one of years, turned like a drum.
 ///
-/// Every month can be turned to, but only [first] to [last] can be chosen. The
-/// others are fainter, and the wheels roll back from them to the nearest one.
+/// They hold only the months from [first] to [last], in order, and the years
+/// those are in. Turning past December takes the year along, and turning the year
+/// goes to the same month there, or the nearest one there is.
 ///
 /// Months are counted from year 0, as `year * 12 + month - 1`.
 class MonthWheel extends StatefulWidget {
@@ -25,7 +26,7 @@ class MonthWheel extends StatefulWidget {
   final int last;
   final int initial;
 
-  /// Called as each month that can be chosen goes by.
+  /// Called as each month goes by.
   final ValueChanged<int> onChanged;
 
   static const double height = 252;
@@ -37,57 +38,81 @@ class MonthWheel extends StatefulWidget {
 class _MonthWheelState extends State<MonthWheel> {
   static const double _row = 40;
 
-  /// Years on show either side of the ones that can be chosen.
-  static const int _spareYears = 4;
+  late final int _firstYear = widget.first ~/ 12;
 
-  late final int _firstYear = widget.first ~/ 12 - _spareYears;
-  late final int _years = widget.last ~/ 12 + _spareYears - _firstYear + 1;
+  late int _month = widget.initial.clamp(widget.first, widget.last);
+  late final _months = FixedExtentScrollController(initialItem: _monthItem);
+  late final _years = FixedExtentScrollController(initialItem: _yearItem);
 
-  late int _month = widget.initial % 12;
-  late int _year = widget.initial ~/ 12;
-  late final _months = FixedExtentScrollController(initialItem: _month);
-  late final _yearsAt = FixedExtentScrollController(
-    initialItem: _year - _firstYear,
-  );
+  /// Rolls under way that only keep a wheel in step with the other one.
+  int _monthsFollowing = 0;
+  int _yearsFollowing = 0;
 
-  int get _turnedTo => _year * 12 + _month;
-
-  int get _nearest => _turnedTo.clamp(widget.first, widget.last);
+  int get _monthItem => _month - widget.first;
+  int get _yearItem => _month ~/ 12 - _firstYear;
 
   @override
   void dispose() {
     _months.dispose();
-    _yearsAt.dispose();
+    _years.dispose();
     super.dispose();
   }
 
-  void _turned({int? month, int? year}) {
-    setState(() {
-      _month = month ?? _month;
-      _year = year ?? _year;
-    });
+  void _choose(int month) {
+    if (month == _month) return;
+    setState(() => _month = month);
     Haptics.selection();
-    if (_turnedTo == _nearest) widget.onChanged(_turnedTo);
+    widget.onChanged(month);
+  }
+
+  void _monthTurned(int item) {
+    if (_monthsFollowing > 0) return;
+    final int year = _yearItem;
+    _choose(widget.first + item);
+    if (_yearItem != year) _followMonth();
+  }
+
+  void _yearTurned(int item) {
+    if (_yearsFollowing > 0) return;
+    final int month = (_firstYear + item) * 12 + _month % 12;
+    _choose(month.clamp(widget.first, widget.last));
+    _followYear();
+  }
+
+  Future<void> _followMonth() async {
+    _yearsFollowing++;
+    await _roll(_years, _yearItem);
+    _yearsFollowing--;
+    _settle();
+  }
+
+  Future<void> _followYear() async {
+    _monthsFollowing++;
+    await _roll(_months, _monthItem);
+    _monthsFollowing--;
+    _settle();
+  }
+
+  /// A finger can stop a wheel on its way to follow the other.
+  void _settle() {
+    if (!mounted || _monthsFollowing > 0 || _yearsFollowing > 0) return;
+    if (_months.selectedItem != _monthItem) {
+      _monthTurned(_months.selectedItem);
+    } else if (_years.selectedItem != _yearItem) {
+      _followMonth();
+    }
   }
 
   bool _onStop(ScrollEndNotification _) {
     // The wheel is still in the middle of stopping.
-    scheduleMicrotask(() {
-      if (!mounted || _turnedTo == _nearest) return;
-      final int month = _nearest % 12;
-      final int year = _nearest ~/ 12;
-      // The short way round.
-      final int turn = (month - _month + 6) % 12 - 6;
-      if (turn != 0) _roll(_months, _months.selectedItem + turn);
-      if (year != _year) _roll(_yearsAt, year - _firstYear);
-    });
+    scheduleMicrotask(_settle);
     return false;
   }
 
-  void _roll(FixedExtentScrollController wheel, int item) {
+  Future<void> _roll(FixedExtentScrollController wheel, int item) async {
     final Duration time = AppMotion.duration(context, AppMotion.emphasized);
     if (time == Duration.zero) return wheel.jumpToItem(item);
-    wheel.animateToItem(item, duration: time, curve: AppMotion.enter);
+    await wheel.animateToItem(item, duration: time, curve: AppMotion.enter);
   }
 
   @override
@@ -128,29 +153,25 @@ class _MonthWheelState extends State<MonthWheel> {
                     child: _wheel(
                       name: 'Month',
                       controller: _months,
-                      onTurned: (month) => _turned(month: month),
+                      onTurned: _monthTurned,
                       labels: [
-                        for (var month = 1; month <= 12; month++)
-                          DateFormat.MMMM().format(DateTime(2000, month)),
+                        for (var m = widget.first; m <= widget.last; m++)
+                          DateFormat.MMMM().format(DateTime(2000, m % 12 + 1)),
                       ],
-                      chosen: _month,
-                      endless: true,
-                      offered: (month) => _offers(_year * 12 + month),
+                      chosen: _monthItem,
                     ),
                   ),
                   Expanded(
                     flex: 30,
                     child: _wheel(
                       name: 'Year',
-                      controller: _yearsAt,
-                      onTurned: (item) => _turned(year: _firstYear + item),
+                      controller: _years,
+                      onTurned: _yearTurned,
                       labels: [
-                        for (var i = 0; i < _years; i++) '${_firstYear + i}',
+                        for (var y = _firstYear; y <= widget.last ~/ 12; y++)
+                          '$y',
                       ],
-                      chosen: _year - _firstYear,
-                      offered: (item) =>
-                          _firstYear + item >= widget.first ~/ 12 &&
-                          _firstYear + item <= widget.last ~/ 12,
+                      chosen: _yearItem,
                     ),
                   ),
                   const Spacer(flex: 8),
@@ -163,16 +184,12 @@ class _MonthWheelState extends State<MonthWheel> {
     );
   }
 
-  bool _offers(int month) => month >= widget.first && month <= widget.last;
-
   Widget _wheel({
     required String name,
     required FixedExtentScrollController controller,
     required ValueChanged<int> onTurned,
     required List<String> labels,
     required int chosen,
-    required bool Function(int item) offered,
-    bool endless = false,
   }) {
     final ThemeData theme = Theme.of(context);
     final TextStyle style = theme.textTheme.titleMedium!.copyWith(
@@ -181,45 +198,19 @@ class _MonthWheelState extends State<MonthWheel> {
       fontWeight: FontWeight.w600,
       letterSpacing: 0,
     );
-    // An endless wheel counts on past its ends, so the item tapped is the
-    // nearest one of that name.
-    int itemOf(int index) {
-      if (!endless) return index;
-      final int half = labels.length ~/ 2;
-      final int turn = (index - chosen + half) % labels.length - half;
-      return controller.selectedItem + turn;
-    }
-
-    final items = [
-      for (final (index, label) in labels.indexed)
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _roll(controller, itemOf(index)),
-          child: Center(
-            child: AnimatedOpacity(
-              duration: AppMotion.duration(context, AppMotion.fast),
-              opacity: index == chosen
-                  ? 1
-                  : offered(index)
-                  ? 0.55
-                  : 0.3,
-              child: Text(label, maxLines: 1, softWrap: false, style: style),
-            ),
-          ),
-        ),
-    ];
-    String? labelAt(int index) => endless
-        ? labels[index % labels.length]
-        : labels.elementAtOrNull(index < 0 ? labels.length : index);
+    String? labelAt(int index) =>
+        index < 0 ? null : labels.elementAtOrNull(index);
+    final String? next = labelAt(chosen + 1);
+    final String? previous = labelAt(chosen - 1);
 
     return Semantics(
       container: true,
       label: name,
       value: labels[chosen],
-      increasedValue: labelAt(chosen + 1),
-      decreasedValue: labelAt(chosen - 1),
-      onIncrease: () => _roll(controller, controller.selectedItem + 1),
-      onDecrease: () => _roll(controller, controller.selectedItem - 1),
+      increasedValue: next,
+      decreasedValue: previous,
+      onIncrease: next == null ? null : () => _roll(controller, chosen + 1),
+      onDecrease: previous == null ? null : () => _roll(controller, chosen - 1),
       excludeSemantics: true,
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.2,
@@ -232,9 +223,25 @@ class _MonthWheelState extends State<MonthWheel> {
           // Flat, like a drum seen from far away.
           perspective: 0.0001,
           onSelectedItemChanged: onTurned,
-          childDelegate: endless
-              ? ListWheelChildLoopingListDelegate(children: items)
-              : ListWheelChildListDelegate(children: items),
+          childDelegate: ListWheelChildBuilderDelegate(
+            childCount: labels.length,
+            builder: (context, index) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _roll(controller, index),
+              child: Center(
+                child: AnimatedOpacity(
+                  duration: AppMotion.duration(context, AppMotion.fast),
+                  opacity: index == chosen ? 1 : 0.55,
+                  child: Text(
+                    labels[index],
+                    maxLines: 1,
+                    softWrap: false,
+                    style: style,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -313,9 +313,9 @@ class _AttendanceHistoryChartState extends State<AttendanceHistoryChart> {
           child: IgnorePointer(
             child: CustomSingleChildLayout(
               delegate: _HistoryRangeTipLayout(
-                plot: g.plot,
-                first: g.point(first),
-                last: g.point(last),
+                top: g.plot.top,
+                first: g.x(first.day),
+                last: g.x(last.day),
               ),
               child: tip,
             ),
@@ -524,57 +524,40 @@ class AttendanceRangeHighlight {
 
 class _HistoryRangeTipLayout extends SingleChildLayoutDelegate {
   const _HistoryRangeTipLayout({
-    required this.plot,
+    required this.top,
     required this.first,
     required this.last,
   });
 
-  final Rect plot;
-  final Offset first;
-  final Offset last;
+  final double top;
+
+  /// How far across the two dates are.
+  final double first;
+  final double last;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints(maxWidth: math.min(constraints.maxWidth, 176.0));
 
+  /// Beside the range where there is room, else over its middle. The height is
+  /// always the same, whatever the line does.
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     const gap = 10.0;
     final maxX = math.max(0.0, size.width - childSize.width);
-    final maxY = math.max(plot.top, plot.bottom - childSize.height);
-    final center = ((first.dx + last.dx - childSize.width) / 2).clamp(
-      0.0,
-      maxX,
-    );
-    final after = last.dx + gap;
-    final before = first.dx - gap - childSize.width;
-    final xs = [
-      if (after <= maxX) after,
-      if (before >= 0) before,
-      center,
-      0.0,
-      maxX,
-    ];
-    final ys = [
-      plot.top,
-      maxY,
-      for (final point in [first, last]) ...[
-        (point.dy - gap - childSize.height).clamp(plot.top, maxY),
-        (point.dy + gap).clamp(plot.top, maxY),
-      ],
-    ];
-    for (final x in xs) {
-      for (final y in ys) {
-        final rect = (Offset(x, y) & childSize).inflate(8);
-        if (!rect.contains(first) && !rect.contains(last)) return Offset(x, y);
-      }
-    }
-    return Offset(center, plot.top);
+    final after = last + gap;
+    final before = first - gap - childSize.width;
+    final x = after <= maxX
+        ? after
+        : before >= 0
+        ? before
+        : ((first + last - childSize.width) / 2).clamp(0.0, maxX);
+    return Offset(x, top);
   }
 
   @override
   bool shouldRelayout(_HistoryRangeTipLayout oldDelegate) =>
-      oldDelegate.plot != plot ||
+      oldDelegate.top != top ||
       oldDelegate.first != first ||
       oldDelegate.last != last;
 }

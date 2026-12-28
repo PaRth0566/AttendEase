@@ -18,14 +18,17 @@ import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../theme/container_transform.dart';
+import '../../utils/calculation_utils.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/day_picker.dart';
 import '../../widgets/glass_app_bar.dart';
 import '../../widgets/pressable.dart';
 import 'subject_detail_screen.dart';
 import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
 import '../../widgets/glass_group.dart';
+import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/glass_switch_bar.dart';
 
 class ReportScreen extends StatefulWidget {
@@ -216,8 +219,7 @@ class _ReportScreenState extends State<ReportScreen> {
       return;
     }
 
-    // The picker asserts on an initialDate outside [firstDate, lastDate], and
-    // "today" routinely falls outside a past semester's span.
+    // "Today" routinely falls outside a past semester's span.
     DateTime clamp(DateTime d) =>
         d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
 
@@ -229,11 +231,12 @@ class _ReportScreenState extends State<ReportScreen> {
     // rejected on selection instead — so picking End first and then a later
     // Start reports the same error as the other order, rather than silently
     // greying the day out.
-    final picked = await showDatePicker(
+    final picked = await pickDay(
       context: context,
       initialDate: initial,
       firstDate: first,
       lastDate: last,
+      title: isStart ? 'Start date' : 'End date',
     );
     if (picked == null || !mounted) return;
 
@@ -374,7 +377,7 @@ class _ReportScreenState extends State<ReportScreen> {
     final bool isJunior = _collegeType == 'junior';
     final bool isOverallSafe = isJunior
         ? _overallPercent >= 75.0 - 1e-9
-        : _overallPercent >= _overallRequiredPercent;
+        : meetsTarget(_overallPercent, _overallRequiredPercent);
     final SubjectReportArgs args = (
       subject: subject,
       range: _generatedRange,
@@ -458,149 +461,35 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
-  Future<void> _showSemesterPicker() async {
-    final theme = Theme.of(context);
-
-    if (_collegeType == 'junior') {
-      final String? picked = await showAppModalSheet<String>(
-        context: context,
-        builder: (ctx) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 20),
-                    decoration: BoxDecoration(
-                      color: theme.dividerColor,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
-                  'Select Term',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: AppDimens.space12),
-                ...['FYJC', 'SYJC'].map((t) {
-                  final bool isCurrent = t == _selectedTerm;
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      Icons.school_rounded,
-                      color: isCurrent
-                          ? theme.colorScheme.primary
-                          : theme.textTheme.bodyMedium?.color,
-                    ),
-                    title: Text(
-                      t,
-                      style: TextStyle(
-                        fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                        color: isCurrent ? theme.colorScheme.primary : null,
-                      ),
-                    ),
-                    trailing: isCurrent
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: theme.colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(ctx).pop(t),
-                  );
-                }),
-              ],
-            ),
-          );
-        },
-      );
-
-      if (picked != null && picked != _selectedTerm) {
+  /// The semester, or the junior college term, that the report is about.
+  Widget _periodPicker() {
+    final bool junior = _collegeType == 'junior';
+    final int? chosen = junior && _selectedTerm == null
+        ? null
+        : _selectedSemester;
+    return GlassMenuPicker<int>(
+      semanticLabel: junior ? 'Term' : 'Semester',
+      hint: junior ? 'Select Term' : 'Select Semester',
+      small: true,
+      fillsWidth: false,
+      icon: Icons.school_rounded,
+      value: chosen,
+      items: junior
+          ? const [(value: 11, label: 'FYJC'), (value: 12, label: 'SYJC')]
+          : [for (var i = 1; i <= 8; i++) (value: i, label: 'Semester $i')],
+      onChanged: (picked) {
+        if (picked == chosen) return;
         setState(() {
-          _selectedTerm = picked;
-          _selectedSemester = picked == 'SYJC' ? 12 : 11;
+          _selectedSemester = picked;
+          if (junior) _selectedTerm = picked == 12 ? 'SYJC' : 'FYJC';
           _reportGenerated = false;
         });
-        await _loadRecordBounds();
-      }
-      return;
-    }
-
-    final int? picked = await showAppModalSheet<int>(
-      context: context,
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: theme.dividerColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Text(
-                'Select Semester',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: AppDimens.space12),
-              ...List.generate(8, (i) {
-                final int sem = i + 1;
-                final bool isCurrent = sem == _selectedSemester;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.school_rounded,
-                    color: isCurrent
-                        ? theme.colorScheme.primary
-                        : theme.textTheme.bodyMedium?.color,
-                  ),
-                  title: Text(
-                    'Semester $sem',
-                    style: TextStyle(
-                      fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                      color: isCurrent ? theme.colorScheme.primary : null,
-                    ),
-                  ),
-                  trailing: isCurrent
-                      ? Icon(
-                          Icons.check_rounded,
-                          color: theme.colorScheme.primary,
-                        )
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(sem),
-                );
-              }),
-            ],
-          ),
-        );
+        // The selectable span belongs to the semester, so it has to follow the
+        // switch — otherwise Custom Dates keeps offering the old semester's
+        // days.
+        _loadRecordBounds();
       },
     );
-
-    if (picked != null && picked != _selectedSemester) {
-      setState(() {
-        _selectedSemester = picked;
-        _reportGenerated = false;
-      });
-      // The selectable span belongs to the semester, so it has to follow the
-      // switch — otherwise Custom Dates keeps offering the old semester's days.
-      await _loadRecordBounds();
-    }
   }
 
   Future<void> _processExport({required bool isShare}) async {
@@ -608,10 +497,9 @@ class _ReportScreenState extends State<ReportScreen> {
       _showMessage('Please select a term first');
       return;
     }
-    showAppDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
+    final closeProgress = showProgressOverlay(
+      context,
+      child: const Center(child: CircularProgressIndicator()),
     );
 
     try {
@@ -625,7 +513,19 @@ class _ReportScreenState extends State<ReportScreen> {
 
       final prefs = await SharedPreferences.getInstance();
 
+      final DateFormat key = DateFormat('yyyy-MM-dd');
+      final DateTimeRange? range = _generatedRange;
+      final months = await _attendanceDao.getMonthlyTotals(
+        _selectedSemester,
+        startDate: range == null ? null : key.format(range.start),
+        endDate: range == null ? null : key.format(range.end),
+      );
+
       final pdfBytes = await buildAttendanceReportPdf(
+        months: [
+          for (final m in months)
+            ReportMonth(month: m.month, attended: m.attended, total: m.total),
+        ],
         meta: ReportMeta(
           collegeType: _collegeType,
           term: _selectedTerm,
@@ -680,9 +580,8 @@ class _ReportScreenState extends State<ReportScreen> {
               allowedExtensions: const ['pdf'],
               bytes: pdfBytes,
             );
-            if (!mounted) return;
             if (path == null) {
-              Navigator.pop(context); // cancelled in the save dialog
+              closeProgress(); // cancelled in the save dialog
               return;
             }
             message = 'Report saved: $fileName';
@@ -693,8 +592,8 @@ class _ReportScreenState extends State<ReportScreen> {
           message = 'Report saved: $fileName';
         }
 
+        closeProgress();
         if (!mounted) return;
-        Navigator.pop(context);
         Haptics.success();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
@@ -704,23 +603,28 @@ class _ReportScreenState extends State<ReportScreen> {
         final file = File("${output.path}/$fileName");
         await file.writeAsBytes(pdfBytes);
 
+        closeProgress();
         if (!mounted) return;
-        Navigator.pop(context);
 
         await SharePlus.instance.share(
           ShareParams(files: [XFile(file.path)], text: 'My Attendance Report'),
         );
       }
     } catch (e) {
+      debugPrint('Report export failed: $e');
+      closeProgress();
       if (!mounted) return;
-      Navigator.pop(context);
       Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Could not save the report. Please try again, or use Share instead.',
+            isShare
+                ? 'Could not share the report. Please try again, or save it to '
+                      'Downloads instead.'
+                : 'Could not save the report. Please try again, or use Share '
+                      'instead.',
           ),
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -867,8 +771,12 @@ class _ReportScreenState extends State<ReportScreen> {
                         ),
                         const SizedBox(height: 14),
                         if (_reportType == 0)
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          // The button goes under its label where there is no
+                          // room beside it for its words.
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            runSpacing: AppDimens.space8,
                             children: [
                               Text(
                                 _collegeType == 'junior'
@@ -880,39 +788,7 @@ class _ReportScreenState extends State<ReportScreen> {
                                   color: theme.textTheme.bodyLarge?.color,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Flexible(
-                                child: OutlinedButton(
-                                  onPressed: _showSemesterPicker,
-                                  style: GlassButtons.small(
-                                    theme.brightness,
-                                    ink: GlassButtons.main(theme.brightness),
-                                    height: 40,
-                                    fontSize: 14,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.school_outlined, size: 18),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Text(
-                                          _collegeType == 'junior'
-                                              ? (_selectedTerm ?? 'Select Term')
-                                              : 'Semester $_selectedSemester',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 20,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                              _periodPicker(),
                             ],
                           )
                         else
@@ -1127,7 +1003,7 @@ class _ReportScreenState extends State<ReportScreen> {
     final bool isJunior = _collegeType == 'junior';
     final bool isOverallSafe = isJunior
         ? _overallPercent >= 75.0 - 1e-9
-        : _overallPercent >= _overallRequiredPercent;
+        : meetsTarget(_overallPercent, _overallRequiredPercent);
     final Color overallColor = isOverallSafe ? c.success : c.danger;
 
     return [
@@ -1178,35 +1054,30 @@ class _ReportScreenState extends State<ReportScreen> {
         ),
       ),
       const SizedBox(height: 16),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      // The hint goes under the heading where the two do not fit side by side,
+      // instead of cutting both off.
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: AppDimens.space8,
+        runSpacing: AppDimens.space2,
         children: [
-          Flexible(
-            child: Text(
-              'Subject Breakdown',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: theme.textTheme.bodyLarge?.color,
-              ),
+          Text(
+            'Subject Breakdown',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: theme.textTheme.bodyLarge?.color,
             ),
           ),
-          const SizedBox(width: AppDimens.space8),
           // The chevron on each card is small; saying it outright is what makes
           // the rows discoverable as more than a table.
-          Flexible(
-            child: Text(
-              'Tap a subject for details',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: theme.textTheme.bodyMedium?.color,
-                fontStyle: FontStyle.italic,
-              ),
+          Text(
+            'Tap a subject for details',
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.textTheme.bodyMedium?.color,
+              fontStyle: FontStyle.italic,
             ),
           ),
         ],
@@ -1217,7 +1088,7 @@ class _ReportScreenState extends State<ReportScreen> {
         final attended = stat['attended']!;
         final total = stat['total']!;
         final percent = total == 0 ? 0.0 : (attended / total) * 100;
-        final bool isSafe = percent >= sub.requiredPercent;
+        final bool isSafe = meetsTarget(percent, sub.requiredPercent);
         final Color color = isJunior
             ? (theme.textTheme.bodyLarge?.color ?? theme.colorScheme.primary)
             : (isSafe ? c.success : c.danger);
@@ -1295,10 +1166,13 @@ class _ReportScreenState extends State<ReportScreen> {
                           ),
                           const SizedBox(width: AppDimens.space8),
                           Text(
-                            '${percent.toStringAsFixed(2)}%',
+                            total == 0 ? '—' : '${percent.toStringAsFixed(2)}%',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: color,
+                              // Nothing taught is neither 0% nor a failure.
+                              color: total == 0
+                                  ? theme.textTheme.bodySmall?.color
+                                  : color,
                               fontSize: 15,
                             ),
                           ),
@@ -1314,7 +1188,9 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '$attended / $total lectures',
+                        total == 0
+                            ? 'No lectures in this period'
+                            : '$attended / $total lectures',
                         style: TextStyle(
                           color: theme.textTheme.bodyMedium?.color,
                           fontSize: 12,

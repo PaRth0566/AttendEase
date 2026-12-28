@@ -1,3 +1,4 @@
+import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/utils/attendance_absence.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:flutter/material.dart';
@@ -33,8 +34,12 @@ void main() {
         ),
       );
 
-      final previousMonth = find.widgetWithIcon(IconButton, Icons.chevron_left);
-      final nextMonth = find.widgetWithIcon(IconButton, Icons.chevron_right);
+      Finder arrow(String name) => find.ancestor(
+        of: find.byTooltip(name),
+        matching: find.byType(IconButton),
+      );
+      final previousMonth = arrow('Previous month');
+      final nextMonth = arrow('Next month');
       expect(tester.widget<IconButton>(previousMonth).onPressed, isNull);
       final recordedDay = find.text('8');
       final firstAvailable = find.text('9');
@@ -47,8 +52,8 @@ void main() {
         tester.widget<Text>(firstAvailable).style,
       );
       expect(
-        tester.widget<Text>(find.text('Sat')).style,
-        tester.widget<Text>(find.text('Wed')).style,
+        tester.widget<Text>(find.text('SAT')).style,
+        tester.widget<Text>(find.text('WED')).style,
       );
       await tester.tap(recordedDay);
       await tester.pumpAndSettle();
@@ -62,14 +67,11 @@ void main() {
       final selectedStyle = tester.widget<Text>(firstAvailable).style!;
       expect(selectedStyle.fontWeight, FontWeight.bold);
       expect(selectedStyle.color!.a, 1);
-      final accent = Theme.of(
-        tester.element(firstAvailable),
-      ).colorScheme.primary;
       final filledDay = find.byWidgetPredicate(
         (widget) =>
             widget is AnimatedContainer &&
-            widget.decoration ==
-                BoxDecoration(color: accent, shape: BoxShape.circle),
+            (widget.decoration! as BoxDecoration).color ==
+                AppTheme.primaryBlue,
       );
       expect(
         find.ancestor(of: firstAvailable, matching: filledDay),

@@ -43,7 +43,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     if (user != null) {
       try {
         await user.reload();
-        setState(() {}); // refresh email UI
+        if (mounted) setState(() {}); // refresh email UI
       } catch (e) {
         debugPrint('Silent reload failed: $e');
       }
@@ -106,6 +106,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     // Re-auth via email + password
     final passCtrl = TextEditingController();
     bool success = false;
+    bool checking = false;
     await showAppDialog(
       context: context,
       barrierDismissible: false,
@@ -138,17 +139,42 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
+              // One check at a time: two that both passed would close this
+              // dialog and then the page under it.
+              if (checking || success) return;
+              if (passCtrl.text.isEmpty) {
+                Haptics.error();
+                _showSnackBar('Please enter your password.');
+                return;
+              }
+              checking = true;
               try {
                 final credential = EmailAuthProvider.credential(
                   email: user.email!,
                   password: passCtrl.text,
                 );
                 await user.reauthenticateWithCredential(credential);
+                // Cancelled while it was being checked: the answer stands.
+                if (!ctx.mounted || !(ModalRoute.of(ctx)?.isCurrent ?? false)) {
+                  return;
+                }
                 success = true;
-                if (ctx.mounted) Navigator.pop(ctx);
-              } on FirebaseAuthException {
+                Navigator.pop(ctx);
+              } on FirebaseAuthException catch (e) {
                 Haptics.error();
-                _showSnackBar('Incorrect password. Please try again.');
+                _showSnackBar(switch (e.code) {
+                  'network-request-failed' =>
+                    'Network error. Check your connection and try again.',
+                  'too-many-requests' =>
+                    'Too many attempts. Please wait a few minutes and try again.',
+                  _ => 'Incorrect password. Please try again.',
+                });
+              } catch (e) {
+                debugPrint('Re-authentication failed: ${e.runtimeType}');
+                Haptics.error();
+                _showSnackBar('Something went wrong. Please try again.');
+              } finally {
+                checking = false;
               }
             },
             child: const Text('Confirm'),
@@ -167,7 +193,10 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       return;
     }
 
-    // Backup data to cloud first so it survives any re-login
+    // Backup data to cloud first so it survives any re-login. Shown as busy
+    // from here, so more taps can't send more emails or open more dialogs.
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
     await _syncService.backupDataToCloud();
     if (!mounted) return;
 
@@ -177,7 +206,6 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
     if (hasPasswordProvider) {
       // User already has email/password provider — send reset email
-      setState(() => _isLoading = true);
       try {
         await _auth.sendPasswordResetEmail(email: user.email!);
         Haptics.success();
@@ -191,10 +219,11 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         Haptics.error();
         _showSnackBar('Something went wrong. Please try again.');
       } finally {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
       }
     } else {
       // Google-only user — needs to SET a password to enable email/password login
+      setState(() => _isLoading = false);
       final TextEditingController newPassCtrl = TextEditingController();
       final TextEditingController confirmPassCtrl = TextEditingController();
       await showAppDialog(
@@ -258,7 +287,14 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     email: user.email!,
                     password: newPass,
                   );
-                  await user.linkWithCredential(credential);
+                  try {
+                    await user.linkWithCredential(credential);
+                  } on FirebaseAuthException catch (e) {
+                    // Signed in too long ago for Firebase to allow this.
+                    if (e.code != 'requires-recent-login') rethrow;
+                    if (!mounted || !await _reAuthenticate()) return;
+                    await user.linkWithCredential(credential);
+                  }
                   Haptics.success();
                   _showSnackBar(
                     'Password set! You can now sign in with email & password.',
@@ -283,7 +319,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   Haptics.error();
                   _showSnackBar('Something went wrong. Please try again.');
                 } finally {
-                  setState(() => _isLoading = false);
+                  if (mounted) setState(() => _isLoading = false);
                 }
               },
               child: const Text('Set Password'),
@@ -439,7 +475,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 Haptics.heavy();
                 Navigator.pop(ctx);
                 final bool reAuthed = await _reAuthenticate();
-                if (!reAuthed) return;
+                if (!reAuthed || !mounted) return;
                 await _performDeletion();
               } else {
                 Haptics.error();
@@ -554,7 +590,9 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                               : (user?.email ?? 'Unknown Email'),
                           subtitle: isGuest
                               ? 'Temporary session'
-                              : 'Verified user',
+                              : (user?.emailVerified ?? false)
+                              ? 'Verified user'
+                              : 'Email not verified yet. Check your inbox.',
                           theme: theme,
                         ),
 

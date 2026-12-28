@@ -43,22 +43,25 @@
   async function toggle(event) {
     if (switching) return;
     const next = root.dataset.mode === 'dark' ? 'light' : 'dark';
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        typeof document.startViewTransition !== 'function') {
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (document.hidden ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        root.dataset.attendeaseEffects === 'lightweight' ||
+        typeof document.startViewTransition !== 'function' ||
+        !rect || (!rect.width && !rect.height)) {
       select(next);
       return;
     }
 
     switching = true;
-    const button = event.currentTarget.getBoundingClientRect();
-    const x = button.left + button.width / 2;
-    const y = button.top + button.height / 2;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
     const radius = Math.hypot(
       Math.max(Math.abs(x), Math.abs(window.innerWidth - x)),
       Math.max(Math.abs(y), Math.abs(window.innerHeight - y))
     ) + 1;
     root.style.setProperty('--theme-origin', `${x}px ${y}px`);
-    root.style.setProperty('--theme-button-radius', `${Math.hypot(button.width, button.height) / 2 + 1}px`);
+    root.style.setProperty('--theme-button-radius', `${Math.hypot(rect.width, rect.height) / 2 + 1}px`);
     root.style.setProperty('--theme-radius', `${radius}px`);
     root.classList.add('is-theme-revealing');
 
@@ -86,6 +89,9 @@
   });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) restore();
+  });
+  window.addEventListener('pagehide', () => {
+    activeTransition?.skipTransition?.();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) activeTransition?.skipTransition?.();

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../services/web_report_store.dart';
 import '../../utils/attendance_absence.dart';
 import '../../widgets/attendance_absence_controls.dart';
+import '../../widgets/day_picker.dart';
 import 'web_projection.dart' show pickWebForecastTermEnd;
 import 'web_ui.dart';
 
@@ -146,26 +147,11 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
   }
 
   Future<void> _pick(DateTime first, DateTime last, DateTime current) async {
-    final p = WebPalette.of(context);
-    final date = await showDatePicker(
+    final date = await pickDay(
       context: context,
       initialDate: current,
       firstDate: first,
       lastDate: last,
-      builder: (context, child) {
-        final theme = Theme.of(context);
-        return Theme(
-          data: theme.copyWith(
-            colorScheme: theme.colorScheme.copyWith(
-              primary: p.accent,
-              onPrimary: p.onAccent,
-              surface: p.raised,
-              onSurface: p.ink,
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
     if (mounted && date != null) _select(date);
   }

@@ -2,7 +2,15 @@ import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
 import 'calculation_utils.dart';
 
-DateTime _day(DateTime date) => DateTime(date.year, date.month, date.day);
+DateTime _day(DateTime date) =>
+    (!date.isUtc && // equal to no local date, whatever its time
+        date.hour == 0 &&
+        date.minute == 0 &&
+        date.second == 0 &&
+        date.millisecond == 0 &&
+        date.microsecond == 0)
+    ? date
+    : DateTime(date.year, date.month, date.day);
 
 DateTime firstPlannableAbsence(DateTime lastRecord, DateTime now) {
   final latest = lastRecord.isAfter(now) ? lastRecord : now;
@@ -35,12 +43,18 @@ class AbsencePlan {
     if (last.isBefore(first)) return null;
     final bounds = range;
     if (bounds == null) {
+      if (dates.isEmpty) return null;
+      if (dates.every((d) => !d.isBefore(first) && !d.isAfter(last))) {
+        return this;
+      }
       final days = dates.where((d) => !d.isBefore(first) && !d.isAfter(last));
       return days.isEmpty ? null : AbsencePlan.specific(days);
     }
     final start = bounds.start.isBefore(first) ? first : bounds.start;
     final end = bounds.end.isAfter(last) ? last : bounds.end;
-    return end.isBefore(start) ? null : AbsencePlan.range(start, end);
+    if (end.isBefore(start)) return null;
+    if (start == bounds.start && end == bounds.end) return this;
+    return AbsencePlan.range(start, end);
   }
 }
 
@@ -117,16 +131,21 @@ class AbsenceImpactSummary {
               : subject.requiredPercent,
         ),
     };
+    final parsed = <String, DateTime?>{};
+    DateTime? dayOf(ProjectionLecture lecture) =>
+        parsed.putIfAbsent(lecture.baseDate, () => lecture.day);
+
     for (final lecture in report.lectures) {
-      if (lecture.simulated || lecture.day == null) continue;
+      if (lecture.simulated) continue;
       if (lecture.status != 'P' && lecture.status != 'A') continue;
+      if (dayOf(lecture) == null) continue;
       overall.record(lecture.status == 'P');
       bySubject[lecture.subjectId]?.record(lecture.status == 'P');
     }
     final from = report.lastRecordedDay;
     if (from != null && end.isAfter(from)) {
       for (final lecture in report.expectedBetween(from, end)) {
-        final day = lecture.day;
+        final day = dayOf(lecture);
         if (day == null) continue;
         overall.schedule(day);
         bySubject[lecture.subjectId]?.schedule(day);

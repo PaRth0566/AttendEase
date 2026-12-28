@@ -438,6 +438,39 @@ class AttendanceDao {
     return stats;
   }
 
+  /// What each month of [semester] came to, oldest first, between two dates
+  /// (`yyyy-MM-dd`) or over all of it. Counts what the totals count.
+  Future<List<({DateTime month, int attended, int total})>> getMonthlyTotals(
+    int semester, {
+    String? startDate,
+    String? endDate,
+  }) async {
+    final db = await DBHelper.instance.database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT substr(a.date, 1, 7) AS month, COUNT(a.id) AS total,
+             SUM(CASE WHEN a.status = 'P' THEN 1 ELSE 0 END) AS attended
+      FROM attendance_records a
+      INNER JOIN timetable t ON a.timetable_entry_id = t.id
+      INNER JOIN subjects s ON t.subject_id = s.id
+      WHERE s.semester = ? AND a.date NOT LIKE 'pad_%'
+        AND a.status IN ('P', 'A')
+        AND substr(a.date, 1, 10) BETWEEN ? AND ?
+      GROUP BY month ORDER BY month
+      ''',
+      [semester, startDate ?? '0000-00-00', endDate ?? '9999-99-99'],
+    );
+    return [
+      for (final row in rows)
+        if (DateTime.tryParse('${row['month']}-01') case final month?)
+          (
+            month: month,
+            attended: (row['attended'] as num).toInt(),
+            total: (row['total'] as num).toInt(),
+          ),
+    ];
+  }
+
   // ================================
   // FETCH HISTORY FOR A SPECIFIC SUBJECT (DEEP-DIVE)
   // ================================

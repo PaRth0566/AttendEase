@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -23,7 +26,15 @@ class _BugReportScreenState extends State<BugReportScreen> {
   final _descController = TextEditingController();
   bool _isSubmitting = false;
 
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descController.dispose();
+    super.dispose();
+  }
+
   Future<void> _submitBugReport() async {
+    if (_isSubmitting) return;
     final title = _titleController.text.trim();
     final desc = _descController.text.trim();
 
@@ -46,6 +57,17 @@ class _BugReportScreenState extends State<BugReportScreen> {
     setState(() => _isSubmitting = true);
 
     try {
+      // Offline, Firestore keeps the report and never answers, which left this
+      // button spinning for good.
+      final connection = await Connectivity().checkConnectivity();
+      if (connection.contains(ConnectivityResult.none)) {
+        if (!mounted) return;
+        Haptics.error();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No internet connection. Your report is still here, so try again once you are online.')),
+        );
+        return;
+      }
       final user = FirebaseAuth.instance.currentUser;
       final uid = user?.uid ?? 'unknown_uid';
       await FirebaseFirestore.instance.collection('bug_reports').add({
@@ -54,14 +76,22 @@ class _BugReportScreenState extends State<BugReportScreen> {
         'uid': uid,
         'timestamp': FieldValue.serverTimestamp(),
         'status': 'open',
-      });
+      }).timeout(const Duration(seconds: 20));
 
       if (!mounted) return;
       Haptics.success();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Bug report submitted successfully! Thank you.')),
       );
-      Navigator.pop(context);
+      _close();
+    } on TimeoutException {
+      // Firestore has it queued and sends it by itself; sending again would
+      // file it twice.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your connection is slow. The report will be sent as soon as it gets through.')),
+      );
+      _close();
     } catch (e) {
       if (!mounted) return;
       Haptics.error();
@@ -71,6 +101,11 @@ class _BugReportScreenState extends State<BugReportScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// Leaves the page, unless the student already has.
+  void _close() {
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
   }
 
   @override

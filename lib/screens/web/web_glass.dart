@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'web_glass_optics.dart';
 import 'web_palette.dart';
-import 'web_platform.dart';
 import 'web_rendering.dart';
 
 export 'web_glass_motion.dart';
@@ -299,13 +298,8 @@ class GlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = WebPalette.of(context);
-    // The bars are small enough to blur on any device, if not to bend. A sheet
-    // covers most of the screen, so a slow one gets it solid.
-    final lightweight = WebRendering.lightweightOf(context);
-    final solid =
-        prefersReducedTransparency() ||
-        (depth == GlassDepth.sheet && lightweight);
-    final sigma = _Glass.of(palette, depth).blur;
+    final solid = WebRendering.lightweightOf(context);
+    final floating = depth == GlassDepth.bar || depth == GlassDepth.sheet;
     final content = Material(type: MaterialType.transparency, child: child);
 
     return AnimatedBuilder(
@@ -313,7 +307,7 @@ class GlassSurface extends StatelessWidget {
       child: content,
       builder: (context, child) {
         final t = reveal.value.clamp(0.0, 1.0);
-        final floating = sigma > 0;
+
         Widget pane = CustomPaint(
           painter: _GlassFace(
             palette,
@@ -329,24 +323,27 @@ class GlassSurface extends StatelessWidget {
             _ => child,
           },
         );
-        if (floating && !solid) {
+        // Keep the pane mounted across live browser preference changes.
+        if (floating) {
           pane = Stack(
             fit: StackFit.passthrough,
             children: [
               Positioned.fill(
-                child: GlassBackdropFilter(
-                  radius: radius,
-                  blur: sigma,
-                  strength: t,
-                  bend: !lightweight,
-                ),
+                child: solid
+                    ? const SizedBox.shrink()
+                    : GlassBackdropFilter(
+                        radius: radius,
+                        blur: _Glass.of(palette, depth).blur,
+                        strength: t,
+                        bend: true,
+                      ),
               ),
               pane,
             ],
           );
         }
         return CustomPaint(
-          painter: _GlassShadow(palette, depth, radius, t),
+          painter: solid ? null : _GlassShadow(palette, depth, radius, t),
           child: floating || clip
               ? ClipRRect(borderRadius: radius, child: pane)
               : pane,

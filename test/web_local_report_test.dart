@@ -35,6 +35,8 @@ import 'package:attend_ease/theme/theme_provider.dart';
 import 'package:attend_ease/utils/attendance_absence.dart';
 import 'package:attend_ease/widgets/attendance_absence_controls.dart';
 import 'package:attend_ease/screens/web/website_theme.dart';
+import 'package:attend_ease/widgets/day_picker.dart';
+import 'package:attend_ease/widgets/month_calendar.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,7 +45,6 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:table_calendar/table_calendar.dart';
 
 /// A report whose lectures end yesterday, so the week planner, trend and
 /// calendar all have something to show relative to "today".
@@ -1207,13 +1208,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(planner), plannerRect);
       expect(tester.getRect(picker), pickerRect);
-      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byType(DayPickerDialog), findsNothing);
       await tester.tap(picker);
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.byType(DayPickerDialog), findsOneWidget);
       await tester.tapAt(const Offset(8, 8));
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byType(DayPickerDialog), findsNothing);
       expect(tester.getRect(planner), plannerRect);
       expect(tester.getRect(picker), pickerRect);
     });
@@ -1254,12 +1255,12 @@ void main() {
         );
         await tapPlanner(inPlanner(find.text('Pick a date range')));
         final dialog = find.byType(AbsenceCalendarDialog);
-        final calendar = find.byType(TableCalendar<void>);
+        final calendar = find.byType(MonthCalendar);
         Finder day(DateTime date) => find.descendant(of: calendar, matching: find.text('${date.day}'));
         await tester.tap(day(first));
         await tester.pumpAndSettle();
         if (first.month != last.month) {
-          await tester.tap(find.descendant(of: calendar, matching: find.byIcon(Icons.chevron_right)));
+          await tester.tap(find.byTooltip('Next month'));
           await tester.pumpAndSettle();
         }
         await tester.tap(day(last));

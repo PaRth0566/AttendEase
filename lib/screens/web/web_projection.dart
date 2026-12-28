@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../models/subject.dart';
 import '../../services/web_report_store.dart';
 import '../../utils/attendance_absence.dart';
 import '../../utils/attendance_projection.dart';
 import '../../widgets/attendance_absence_controls.dart';
+import '../../widgets/day_picker.dart';
 import 'web_history_chart.dart';
 import 'web_ui.dart';
 
@@ -31,14 +33,10 @@ Future<void> pickWebForecastTermEnd(
 ) async {
   final lastRecord = report.lastRecordedDay;
   if (lastRecord == null) return;
-  final first = report.lectures
-      .where((lecture) => !lecture.simulated)
-      .map((lecture) => lecture.day)
-      .whereType<DateTime>()
-      .fold(lastRecord, (first, day) => day.isBefore(first) ? day : first);
+  final first = report.firstRecordedDay ?? lastRecord;
   final limit = lastRecord.add(const Duration(days: 365));
   final (end, _) = termEndFor(report);
-  final picked = await showDatePicker(
+  final picked = await pickDay(
     context: context,
     initialDate: end.isBefore(first)
         ? first
@@ -47,7 +45,7 @@ Future<void> pickWebForecastTermEnd(
         : end,
     firstDate: first,
     lastDate: limit,
-    helpText: 'Tentative last day of term',
+    title: 'Tentative last day of term',
   );
   if (picked != null && context.mounted) {
     await finishWebReportEdit(
@@ -83,8 +81,12 @@ class _WebProjectionState extends State<WebProjection> {
   bool _usingDefaultSlot = true;
   final Set<int> _days = {};
   int? _miss;
+  (WebReport, int?, DateTime)? _baseInputs;
+  ProjectionBase? _base;
   (WebReport, double?, DateTime, DateTime)? _projectionInputs;
   Projection? _projection;
+  (WebReport, DateTime, AbsencePlan, double, bool)? _absenceInputs;
+  AbsenceImpactSummary? _absenceSummary;
 
   void _updateProjection(VoidCallback update) => setState(() {
     update();
@@ -135,21 +137,28 @@ class _WebProjectionState extends State<WebProjection> {
         ? _absencePlans[_mode]?.within(firstAbsence, end)
         : null;
 
-    Projection? buildProjection() => Projection.build(
-      report: r,
-      target: target,
-      end: end,
-      subjectId: _subject,
-      custom: CustomScenario(
-        countMode: _mode == ForecastAbsenceMode.count,
-        absence: _mode.usesDates
-            ? plan ?? AbsencePlan.specific(const [])
-            : null,
-        skipMinutes: _minutes ?? const {},
-        skipWeekdays: _days,
-        missCount: _miss,
-      ),
-    );
+    final baseInputs = (r, _subject, end);
+    if (_baseInputs != baseInputs) {
+      _base = ProjectionBase.prepare(report: r, end: end, subjectId: _subject);
+      _baseInputs = baseInputs;
+      _projectionInputs = null;
+    }
+    final base = _base;
+    Projection? buildProjection() => base == null
+        ? null
+        : Projection.buildFromBase(
+            base: base,
+            target: target,
+            custom: CustomScenario(
+              countMode: _mode == ForecastAbsenceMode.count,
+              absence: _mode.usesDates
+                  ? plan ?? AbsencePlan.specific(const [])
+                  : null,
+              skipMinutes: _minutes ?? const {},
+              skipWeekdays: _days,
+              missCount: _miss,
+            ),
+          );
     final inputs = (r, target, end, firstAbsence);
     if (_projectionInputs != inputs) {
       var next = buildProjection();
@@ -232,14 +241,10 @@ class _WebProjectionState extends State<WebProjection> {
                   overlayColor: p.series1.withValues(alpha: 0.12),
                   trackHeight: 4,
                 ),
-                child: Slider(
-                  value: pr.missCount.toDouble(),
-                  max: math.max(1, pr.left).toDouble(),
-                  divisions: math.max(1, pr.left),
-                  label: '${pr.missCount}',
-                  onChanged: pr.left == 0
-                      ? null
-                      : (v) => _updateProjection(() => _miss = v.round()),
+                child: _MissSlider(
+                  count: pr.missCount,
+                  remaining: pr.left,
+                  onChanged: (v) => _updateProjection(() => _miss = v),
                 ),
               ),
             ),
@@ -434,7 +439,7 @@ class _WebProjectionState extends State<WebProjection> {
         if (pr.history.length > 1)
           Text(
             narrow
-                ? 'Hold two fingers on So far to compare dates. Tap the chart to clear.'
+                ? 'Hold two fingers on So far to compare dates. Lift to dismiss.'
                 : 'Drag across So far to compare dates. Click to clear.',
             style: sans(12, p.muted, height: 1.4),
           ),
@@ -445,19 +450,40 @@ class _WebProjectionState extends State<WebProjection> {
           WebPanel(
             padding: EdgeInsets.all(narrow ? 14 : 18),
             child: AttendanceAbsenceSummary(
-              summary: AbsenceImpactSummary.build(
-                report: r,
+              summary: _summaryFor(
+                r: r,
                 end: end,
                 plan: plan,
                 overallTarget: widget.overallTarget,
                 subjects: subjects,
-                overallOnlyTarget: r.isJunior,
               ),
             ),
           ),
         ],
       ],
     );
+  }
+
+  AbsenceImpactSummary _summaryFor({
+    required WebReport r,
+    required DateTime end,
+    required AbsencePlan plan,
+    required double overallTarget,
+    required List<Subject> subjects,
+  }) {
+    final key = (r, end, plan, overallTarget, r.isJunior);
+    if (_absenceInputs != key || _absenceSummary == null) {
+      _absenceSummary = AbsenceImpactSummary.build(
+        report: r,
+        end: end,
+        plan: plan,
+        overallTarget: overallTarget,
+        subjects: subjects,
+        overallOnlyTarget: r.isJunior,
+      );
+      _absenceInputs = key;
+    }
+    return _absenceSummary!;
   }
 }
 
@@ -549,6 +575,45 @@ class _TimetableCheck extends StatelessWidget {
 }
 
 // ── Controls ────────────────────────────────────────────────────────────────
+
+class _MissSlider extends StatefulWidget {
+  const _MissSlider({
+    required this.count,
+    required this.remaining,
+    required this.onChanged,
+  });
+
+  final int count;
+  final int remaining;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_MissSlider> createState() => _MissSliderState();
+}
+
+class _MissSliderState extends State<_MissSlider> {
+  bool _holding = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = math.max(1, widget.remaining);
+    return Slider(
+      value: widget.count.toDouble(),
+      max: steps.toDouble(),
+      divisions: steps,
+      label: '${widget.count}',
+      // Avoid Material's minimum display time after a short drag.
+      showValueIndicator: _holding && widget.remaining > 0
+          ? ShowValueIndicator.alwaysVisible
+          : ShowValueIndicator.never,
+      onChangeStart: (_) => setState(() => _holding = true),
+      onChangeEnd: (_) => setState(() => _holding = false),
+      onChanged: widget.remaining == 0
+          ? null
+          : (value) => widget.onChanged(value.round()),
+    );
+  }
+}
 
 class _Labeled extends StatelessWidget {
   final String label;

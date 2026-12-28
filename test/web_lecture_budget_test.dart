@@ -151,8 +151,9 @@ void main() {
           final b = ((mask >> 2) & 1) + ((mask >> 3) & 1);
           if (100 * (a + b + 2) < overall * 6 ||
               100 * (a + 1) < subjectTarget * 3 ||
-              100 * (b + 1) < subjectTarget * 3)
+              100 * (b + 1) < subjectTarget * 3) {
             continue;
+          }
           final cost = a + b;
           if (best == null || cost < best) best = cost;
         }

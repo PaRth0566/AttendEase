@@ -34,11 +34,16 @@ class _TermsNoticeState extends State<TermsNotice> {
     super.dispose();
   }
 
-  Future<void> _open() {
+  Future<void> _open() async {
     Haptics.tap();
-    return launchUrl(
+    // Throws instead of returning false on a phone with no browser.
+    final opened = await launchUrl(
       TermsNotice.termsUrl,
       mode: LaunchMode.externalApplication,
+    ).catchError((Object _) => false);
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open the Terms page.')),
     );
   }
 

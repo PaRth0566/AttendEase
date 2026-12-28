@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// The SVKM portal credentials, held only on this device.
@@ -21,18 +23,44 @@ class PortalCredentialsStore {
   static const _passKey = 'svkm_portal_password';
 
   Future<void> write(String username, String password) async {
+    try {
+      await _writeBoth(username, password);
+    } on PlatformException catch (error) {
+      // What is there was locked with a key the phone no longer has, and would
+      // refuse every login saved over it. Start clean.
+      debugPrint('Saved login could not be replaced: ${error.code}');
+      await _storage.deleteAll();
+      await _writeBoth(username, password);
+    }
+  }
+
+  Future<void> _writeBoth(String username, String password) async {
     await _storage.write(key: _userKey, value: username);
     await _storage.write(key: _passKey, value: password);
   }
 
+  /// The saved login, or null if there is none.
+  ///
+  /// Some phones lose the key it was locked with, after a change of screen lock
+  /// or a system update. That is the same as having none: the student is asked
+  /// to connect again, where it used to be an error on every screen that looked.
   Future<PortalCredentials?> read() async {
-    final u = await _storage.read(key: _userKey);
-    final p = await _storage.read(key: _passKey);
+    final u = await _value(_userKey);
+    final p = await _value(_passKey);
     if (u == null || p == null) return null;
     return PortalCredentials(u, p);
   }
 
-  Future<bool> has() async => (await _storage.read(key: _userKey)) != null;
+  Future<bool> has() async => (await _value(_userKey)) != null;
+
+  Future<String?> _value(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } on PlatformException catch (error) {
+      debugPrint('Saved login could not be read: ${error.code}');
+      return null;
+    }
+  }
 
   Future<void> delete() async {
     await _storage.delete(key: _userKey);

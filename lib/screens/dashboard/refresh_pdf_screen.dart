@@ -50,6 +50,10 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
           return confirmReportReplace(context, mismatch);
         },
       );
+      // The tabs behind this screen are still mounted, so they are told to
+      // re-read rather than left showing the previous report, even if the
+      // student has left this page meanwhile.
+      if (result != null) AppRefreshBus.instance.refreshAll();
       if (!mounted) return;
 
       // A dismissed file picker, or a declined replacement: nothing imported,
@@ -63,9 +67,6 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
         return;
       }
 
-      // The tabs behind this screen are still mounted, so they are told to
-      // re-read rather than left showing the previous report.
-      AppRefreshBus.instance.refreshAll();
       Haptics.success();
 
       setState(() {
@@ -109,7 +110,12 @@ class _RefreshPdfScreenState extends State<RefreshPdfScreen> {
 
   Future<void> _launchSAPPortal() async {
     final Uri url = Uri.parse('https://sdc-sppap1.svkm.ac.in:50001/irj/portal');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    // Throws instead of returning false on a phone with no browser.
+    final opened = await launchUrl(
+      url,
+      mode: LaunchMode.externalApplication,
+    ).catchError((Object _) => false);
+    if (!opened) {
       if (mounted) {
         final c = context.appColors;
         Haptics.error();

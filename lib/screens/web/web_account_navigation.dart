@@ -32,31 +32,44 @@ class WebAccountButton extends StatelessWidget {
       stream: auth?.authStateChanges(),
       builder: (context, snapshot) {
         final signedIn = snapshot.data != null;
+        final label = signedIn ? 'Web app' : 'Log in';
+        Future<void> openAccount() async {
+          final session = kIsWeb ? await WebAccountSession.ready : auth;
+          if (!context.mounted) return;
+          if (kIsWeb && session == null) {
+            showWebToast(
+              context,
+              'Could not connect to sign in. Reload and try again.',
+            );
+            return;
+          }
+          context.go(
+            session?.currentUser == null
+                ? '/login'
+                : WebRoutes.accountDashboard,
+          );
+        }
+
+        if (MediaQuery.textScalerOf(context).scale(14) > 18) {
+          return AppTooltipIconButton(
+            glass: true,
+            tooltip: label,
+            icon: Icon(
+              signedIn ? Icons.account_circle_outlined : Icons.login_rounded,
+            ),
+            onPressed: openAccount,
+          );
+        }
         return GlassPress(
           child: TextButton(
             style: TextButton.styleFrom(
               foregroundColor: p.ink,
-              minimumSize: const Size(0, 44),
+              minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               textStyle: sans(14, p.ink, weight: FontWeight.w600),
             ),
-            onPressed: () async {
-              final session = kIsWeb ? await WebAccountSession.ready : auth;
-              if (!context.mounted) return;
-              if (kIsWeb && session == null) {
-                showWebToast(
-                  context,
-                  'Could not connect to sign in. Reload and try again.',
-                );
-                return;
-              }
-              context.go(
-                session?.currentUser == null
-                    ? '/login'
-                    : WebRoutes.accountDashboard,
-              );
-            },
-            child: Text(signedIn ? 'Web app' : 'Log in'),
+            onPressed: openAccount,
+            child: Text(label),
           ),
         );
       },

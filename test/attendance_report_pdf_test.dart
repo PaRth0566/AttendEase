@@ -1,7 +1,14 @@
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart' show PdfColor;
 import 'package:pdf/widgets.dart' as pw;
 
 import 'package:attend_ease/services/attendance_report_pdf.dart';
+import 'package:attend_ease/services/pdf_words.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart'
+    show PdfDocument, PdfTextExtractor;
 
 /// A fixed stamp so nothing here depends on the day the suite runs.
 final _stamp = DateTime(2026, 3, 14);
@@ -211,6 +218,65 @@ void main() {
       );
       expect(bytes, isNotEmpty);
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    });
+  });
+
+  group('what the report says', () {
+    // 71 of 100: enough for every subject at 70%, too little for 75% overall.
+    const row = ReportSubjectRow(
+      name: 'Maths', attended: 71, total: 100, requiredPercent: 70,
+    );
+    Future<Uint8List> report(double overall, {String kind = 'Semester'}) =>
+        buildAttendanceReportPdf(
+          meta: ReportMeta(
+            periodKind: kind,
+            periodLabel: 'Semester 5',
+            semester: 5,
+            overallRequiredPercent: overall,
+            generatedAt: _stamp,
+          ),
+          rows: const [row],
+        );
+    String words(Uint8List pdf) => PdfTextExtractor(
+      PdfDocument(inputBytes: pdf),
+    ).extractText().replaceAll(RegExp(r'\s+'), ' ');
+
+    test('it holds the overall figure to the overall target', () async {
+      expect(words(await report(75)), contains('short of the 75% overall target'));
+      expect(words(await report(70)), contains('above the 70% overall target'));
+    });
+
+    test('a range of dates promises nothing about lectures to come', () async {
+      final slice = words(await report(75, kind: 'Date range'));
+      expect(slice, contains('29 missed'));
+      expect(slice, isNot(contains('in a row')));
+      expect(slice, isNot(contains('Can miss')));
+      expect(words(await report(75)), contains('in a row'));
+    });
+
+    test('the months appear once there are two of them', () async {
+      Future<String> withMonths(int n) async => words(
+        await buildAttendanceReportPdf(
+          meta: _meta(),
+          rows: const [row],
+          months: [
+            for (var i = 1; i <= n; i++)
+              ReportMonth(month: DateTime(2026, i), attended: 9, total: 10),
+          ],
+        ),
+      );
+      expect(await withMonths(1), isNot(contains('MONTH BY MONTH')));
+      expect(await withMonths(14), contains('MONTH BY MONTH'));
+    });
+
+    test('only words the font lacks are drawn as pictures', () async {
+      const ink = PdfColor.fromInt(0xFF000000);
+      final font = await rootBundle.load('assets/fonts/Inter-SemiBold.ttf');
+      const PdfWords latin = (text: 'C# & Café', size: 9, color: ink, width: 200);
+      const PdfWords hindi = (text: 'गणित 😀', size: 9, color: ink, width: 200);
+      final book = await PdfWordBook.of([latin, hindi], font);
+      expect(book.show(latin), isA<pw.Text>());
+      expect(book.show(hindi), isNot(isA<pw.Text>()));
     });
   });
 

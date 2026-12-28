@@ -6,6 +6,7 @@ import 'package:attend_ease/screens/web/web_insights.dart';
 import 'package:attend_ease/screens/web/web_palette.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/widgets/app_tooltip.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -312,18 +313,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Running'), findsNothing);
       expect(find.text('+50%'), findsOneWidget);
+      // At the graph's top edge, whatever the line does.
+      final finder = find.byType(WebHistoryChart);
+      final plot = tester.widget<WebHistoryChart>(finder).geometry.plot;
+      expect(
+        tester
+            .getTopLeft(
+              find.ancestor(
+                of: find.text('+50%'),
+                matching: find.byType(GlassTooltipSurface),
+              ),
+            )
+            .dy,
+        closeTo(tester.getTopLeft(finder).dy + plot.top, 0.01),
+      );
       await tester.tapAt(point(1), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(find.text('+50%'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('a subject range stays until the next one-finger gesture', (
+    testWidgets('subject tooltips clear when the last finger lifts', (
       tester,
     ) async {
       final point = await pumpSubjectChart(tester, const Size(320, 740));
       expect(
-        find.text('Hold two fingers to compare dates. Tap the chart to clear.'),
+        find.text('Hold two fingers to compare dates. Lift to dismiss.'),
         findsOneWidget,
       );
       final first = await tester.startGesture(point(2));
@@ -339,17 +354,20 @@ void main() {
       await tester.pump();
       expect(find.text('−16.67%'), findsOneWidget);
       await first.up();
-      await tester.pumpAndSettle();
-      expect(find.text('−16.67%'), findsOneWidget);
+      await tester.pump();
+      expect(find.text('−16.67%'), findsNothing);
       expect(find.text('Running'), findsNothing);
 
-      await tester.dragFrom(point(0), point(1) - point(0));
+      final finger = await tester.startGesture(point(0));
+      await finger.moveTo(point(1));
       await tester.pumpAndSettle();
       expect(find.text('Running'), findsOneWidget);
       expect(find.text('50.0%'), findsOneWidget);
       expect(find.text('−16.67%'), findsNothing);
       expect(find.text('+50%'), findsNothing);
-      await tester.pump(const Duration(seconds: 3));
+      await finger.up();
+      await tester.pump();
+      expect(find.text('Running'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

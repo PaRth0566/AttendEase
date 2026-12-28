@@ -59,8 +59,8 @@ void main() {
     await tester.tap(find.text('FYJC'));
     await tester.pumpAndSettle();
 
-    // Verify modal sheet title is 'Select Term'
-    expect(find.text('Select Term'), findsOneWidget);
+    // It opens the app's menu, not a sheet
+    expect(find.byType(BottomSheet), findsNothing);
     // Verify options are FYJC and SYJC
     expect(find.text('SYJC'), findsOneWidget);
 
@@ -100,8 +100,8 @@ void main() {
     await tester.tap(find.text('Semester 3'));
     await tester.pumpAndSettle();
 
-    // Verify modal sheet title is 'Select Semester'
-    expect(find.text('Select Semester'), findsOneWidget);
+    // It opens the app's menu, not a sheet
+    expect(find.byType(BottomSheet), findsNothing);
     // Verify options include Semester 1..8
     expect(find.text('Semester 1'), findsOneWidget);
     expect(find.text('Semester 8'), findsOneWidget);
@@ -111,6 +111,7 @@ void main() {
     await settleAfterIo(tester);
 
     expect(find.text('Semester 5'), findsOneWidget);
+    expect(find.text('Semester 8'), findsNothing);
     await settleAfterIo(tester);
   });
 
@@ -141,7 +142,6 @@ void main() {
     await tester.tap(find.text('Select Term'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Select Term'), findsWidgets); // title and/or sheet
     await tester.tap(find.text('FYJC'));
     await settleAfterIo(tester);
 

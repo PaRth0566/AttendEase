@@ -44,7 +44,7 @@ const faqSections = <FaqSection>[
     ),
     FaqItem(
       'Can I fetch an earlier semester or term?',
-      'On Android, switch to it in Profile → Active Semester or Active Term. Use the fetch button on its empty dashboard if SAP still lists that report. Degree students can also fetch multiple missing semesters together.',
+      'On Android, switch to it with the semester or term button at the top of Profile. Use the fetch button on its empty dashboard if SAP still lists that report. Degree students can also fetch multiple missing semesters together.',
     ),
     FaqItem(
       'When is SAP fetch available?',

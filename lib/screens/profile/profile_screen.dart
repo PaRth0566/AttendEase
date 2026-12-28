@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
-import '../../router/account_page.dart';
 import '../../router/app_router.dart';
 import '../../router/web_routes.dart';
 import '../../services/attendance_preferences_service.dart';
@@ -27,9 +26,11 @@ import '../../theme/app_dimens.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/container_transform.dart';
 import '../../theme/theme_provider.dart'; // ✅ NEW IMPORT
+import '../../utils/calculation_utils.dart';
 import '../../widgets/app_tour.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/backup_sync_card.dart';
+import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/liquid_slider.dart';
 import '../../widgets/lens_switch.dart';
@@ -82,8 +83,9 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
   bool _loading = true;
   String _appVersion = '';
 
-  /// Drives the chevron rotation while the semester picker sheet is open.
-  bool _semesterPickerOpen = false;
+  /// Which semester SAP calls current, so the menu can say so: the numbering
+  /// follows the portal, which isn't always what students expect.
+  int? _portalSemester;
 
   /// First letters of the first two words of [name], for the avatar. Falls back
   /// to a single letter for a mononym and '?' for an empty name.
@@ -94,8 +96,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
         .where((p) => p.isNotEmpty)
         .toList();
     if (parts.isEmpty) return '?';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return (parts.first[0] + parts[1][0]).toUpperCase();
+    // Whole characters: half an emoji is not text, and drawing it throws.
+    return parts.take(2).map((p) => p.characters.first).join().toUpperCase();
   }
 
   /// The design shows a year span (`Year 2026 – 2027`); [year] holds one value.
@@ -149,10 +151,12 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     }
 
     final nightly = kIsWeb ? null : await ScheduledFetchService.load();
+    final portalSemester = await const AutoRefreshService().currentSemester();
     if (!mounted) return;
 
     setState(() {
       _subjectCount = subjectsForSem.length;
+      _portalSemester = portalSemester;
       _nightlyAt = nightly?.enabled ?? false
           ? nightly!.time.format(context)
           : null;
@@ -176,18 +180,15 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
   }
 
   Future<void> _switchSemester(int newSemester, [String? newTerm]) async {
+    // At once, and with the page left standing: the menu closes back into the
+    // button, which has to be there and to say what was chosen.
+    setState(() {
+      semester = newSemester;
+      if (newTerm != null) term = newTerm;
+    });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('semester', newSemester);
-    if (newTerm != null) {
-      await prefs.setString('term', newTerm);
-    } else if (collegeType == 'junior') {
-      await prefs.setString(
-        'term',
-        (newSemester == 12 || newSemester == 2) ? 'SYJC' : 'FYJC',
-      );
-    }
-
-    setState(() => _loading = true);
+    if (newTerm != null) await prefs.setString('term', newTerm);
     await _loadProfileData();
 
     // Auto-sync after switching semester
@@ -200,156 +201,6 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  /// The hero card's semester switcher — a bottom sheet rather than an anchored
-  /// dropdown, which would paint its own material over the bordered card.
-  Future<void> _showSemesterPicker() async {
-    setState(() => _semesterPickerOpen = true);
-    final theme = Theme.of(context);
-    final isJunior = collegeType == 'junior';
-
-    if (isJunior) {
-      final String? picked = await showAppModalSheet<String>(
-        context: context,
-        builder: (ctx) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 20),
-                    decoration: BoxDecoration(
-                      color: theme.dividerColor,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
-                  'Active Term',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: AppDimens.space12),
-                ...['FYJC', 'SYJC'].map((t) {
-                  final bool isCurrent = t == term;
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      Icons.school_rounded,
-                      color: isCurrent
-                          ? theme.colorScheme.primary
-                          : theme.textTheme.bodyMedium?.color,
-                    ),
-                    title: Text(
-                      t,
-                      style: TextStyle(
-                        fontWeight: isCurrent
-                            ? FontWeight.bold
-                            : FontWeight.w500,
-                        color: isCurrent ? theme.colorScheme.primary : null,
-                      ),
-                    ),
-                    trailing: isCurrent
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: theme.colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(ctx).pop(t),
-                  );
-                }),
-              ],
-            ),
-          );
-        },
-      );
-      if (mounted) setState(() => _semesterPickerOpen = false);
-      if (picked != null && picked != term) {
-        await _switchSemester(picked == 'SYJC' ? 12 : 11, picked);
-      }
-      return;
-    }
-
-    // Which semester SAP calls current, so the list can say so: the semester
-    // numbering follows the portal, which isn't always what students expect.
-    final int? portalCurrent = await const AutoRefreshService()
-        .currentSemester();
-    if (!mounted) return;
-
-    final int? picked = await showAppModalSheet<int>(
-      context: context,
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: theme.dividerColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Text(
-                'Active Semester',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: AppDimens.space12),
-              ...List.generate(8, (i) {
-                final int sem = i + 1;
-                final bool isCurrent = sem == semester;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.school_rounded,
-                    color: isCurrent
-                        ? theme.colorScheme.primary
-                        : theme.textTheme.bodyMedium?.color,
-                  ),
-                  title: Text(
-                    'Semester $sem',
-                    style: TextStyle(
-                      fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                      color: isCurrent ? theme.colorScheme.primary : null,
-                    ),
-                  ),
-                  subtitle: sem == portalCurrent
-                      ? Text(
-                          'Current semester, from SAP',
-                          style: theme.textTheme.bodySmall,
-                        )
-                      : null,
-                  trailing: isCurrent
-                      ? Icon(
-                          Icons.check_rounded,
-                          color: theme.colorScheme.primary,
-                        )
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(sem),
-                );
-              }),
-            ],
-          ),
-        );
-      },
-    );
-    if (mounted) setState(() => _semesterPickerOpen = false);
-    if (picked != null && picked != semester) await _switchSemester(picked);
   }
 
   /// Pull-to-refresh: bidirectional cloud sync then reload
@@ -480,13 +331,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     var allowUnsyncedForecast = false;
     if (!isGuest) {
-      final rootNavigator = AppRouter.rootNavigatorKey.currentState;
-      showAppDialog<void>(
-        context: rootContext,
-        barrierDismissible: false,
-        builder: (_) =>
-            const Center(child: CircularProgressIndicator(color: Colors.white)),
-      );
+      final closeProgress = showProgressOverlay(rootContext);
 
       bool backedUp = false;
       try {
@@ -496,7 +341,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       } catch (e) {
         debugPrint('Logout backup failed: $e');
       } finally {
-        if (rootNavigator?.mounted ?? false) rootNavigator!.pop();
+        closeProgress();
       }
 
       if (!backedUp) {
@@ -513,12 +358,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
 
     final rootNavigator = AppRouter.rootNavigatorKey.currentState;
     if (rootNavigator == null || !rootNavigator.mounted) return;
-    showAppDialog<void>(
-      context: rootNavigator.context,
-      barrierDismissible: false,
-      builder: (_) =>
-          const Center(child: CircularProgressIndicator(color: Colors.white)),
-    );
+    final closeProgress = showProgressOverlay(rootNavigator.context);
 
     Object? logoutError;
     try {
@@ -530,7 +370,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
       logoutError = e;
       debugPrint('Logout failed: $e');
     } finally {
-      if (rootNavigator.mounted) rootNavigator.pop();
+      closeProgress();
     }
 
     // A timeout does not cancel Firebase's future, so check the authoritative
@@ -678,8 +518,8 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                                 icon: Icons.flag_rounded,
                                 title: 'Attendance targets',
                                 subtitle:
-                                    '${_requiredTarget.toStringAsFixed(0)}% overall, '
-                                    '${_subjectTarget.toStringAsFixed(0)}% in each subject',
+                                    '${targetLabel(_requiredTarget)}% overall, '
+                                    '${targetLabel(_subjectTarget)}% in each subject',
                                 onTap: () =>
                                     context.go('/app/profile/criteria'),
                               ),
@@ -785,19 +625,6 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                             ),
                           ],
                         ),
-                        if (hasDeveloperPage)
-                          _ProfileSection(
-                            title: 'Developer',
-                            children: [
-                              _ProfileRow(
-                                icon: Icons.widgets_outlined,
-                                title: 'Controls',
-                                subtitle: 'Every slider, button, menu and more',
-                                onTap: () =>
-                                    context.go('/app/profile/developer'),
-                              ),
-                            ],
-                          ),
                         _ProfileSection(
                           children: [
                             _ProfileRow(
@@ -880,11 +707,19 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                     shape: BoxShape.circle,
                     border: Border.all(color: theme.dividerColor),
                   ),
-                  child: Text(
-                    _initials,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: secondary,
+                  // Some letters, and any emoji, are wider than the circle.
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppDimens.space6),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _initials,
+                        maxLines: 1,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: secondary,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -911,7 +746,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                               ),
                             ),
                           ),
-                          if (!narrow) _semesterChip(theme),
+                          if (!narrow) _semesterChip(),
                         ],
                       ),
                       if (course.isNotEmpty)
@@ -936,7 +771,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                       if (narrow)
                         Padding(
                           padding: const EdgeInsets.only(top: AppDimens.space4),
-                          child: _semesterChip(theme),
+                          child: _semesterChip(),
                         ),
                     ],
                   ),
@@ -990,7 +825,7 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Target: ${_requiredTarget.toStringAsFixed(0)}%',
+                        'Target: ${targetLabel(_requiredTarget)}%',
                         style: detail,
                       ),
                       const SizedBox(height: AppDimens.space4),
@@ -1030,32 +865,42 @@ class ProfileScreenState extends TabPageState<ProfileScreen>
     );
   }
 
-  /// Grad-cap + `Sem N` + chevron on the app's glass. Opens the semester
-  /// picker; the chevron rotates 180° while it is open.
-  Widget _semesterChip(ThemeData theme) => OutlinedButton(
-    onPressed: _showSemesterPicker,
-    style: GlassButtons.small(
-      theme.brightness,
-      ink: GlassButtons.main(theme.brightness),
-      sides: 12,
-      fontSize: 14,
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.school_rounded, size: 16),
-        const SizedBox(width: 6),
-        Text(collegeType == 'junior' ? term : 'Sem $semester'),
-        const SizedBox(width: 4),
-        AnimatedRotation(
-          turns: _semesterPickerOpen ? 0.5 : 0.0,
-          duration: AppMotion.standard,
-          curve: AppMotion.morph,
-          child: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-        ),
-      ],
-    ),
-  );
+  /// Grad-cap + `Sem N` on the app's glass, which melts into the menu of
+  /// semesters, or of the two junior college terms.
+  Widget _semesterChip() {
+    final bool junior = collegeType == 'junior';
+    final int chosen = !junior
+        ? semester
+        : term == 'SYJC'
+        ? 12
+        : 11;
+    return GlassMenuPicker<int>(
+      semanticLabel: junior ? 'Term' : 'Semester',
+      small: true,
+      fillsWidth: false,
+      icon: Icons.school_rounded,
+      words: junior ? term : 'Sem $semester',
+      value: chosen,
+      items: junior
+          ? const [(value: 11, label: 'FYJC'), (value: 12, label: 'SYJC')]
+          : [
+              for (var i = 1; i <= 8; i++)
+                (
+                  value: i,
+                  label: i == _portalSemester
+                      ? 'Semester $i (current)'
+                      : 'Semester $i',
+                ),
+            ],
+      onChanged: (picked) {
+        if (picked == chosen) return;
+        _switchSemester(
+          picked,
+          junior ? (picked == 12 ? 'SYJC' : 'FYJC') : null,
+        );
+      },
+    );
+  }
 
   /// Horizontal progress bar with a vertical tick at the target.
   Widget _targetBar(ThemeData theme, Color statusColor) {

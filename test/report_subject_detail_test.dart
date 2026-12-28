@@ -31,6 +31,7 @@ import 'package:attend_ease/screens/report/subject_detail_screen.dart';
 import 'package:attend_ease/theme/app_page_transition.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/theme/container_transform.dart';
+import 'package:attend_ease/widgets/day_picker.dart';
 import 'package:attend_ease/widgets/pressable.dart';
 
 void main() {
@@ -532,12 +533,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
-          of: find.byType(DatePickerDialog),
+          of: find.byType(DayPickerDialog),
           matching: find.text(day),
-        ),
+        ).first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('OK'));
+      await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
     }
 

@@ -22,34 +22,39 @@ class WebHomePage extends StatelessWidget {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBodyBehindAppBar: true,
-        appBar: PreferredSize(
-          preferredSize: WebNavBar.sizeOf(context),
-          child: WebNavBar(
-            child: Row(
-              children: [
-                const Expanded(child: WebWordmark()),
-                if (!AppBreakpoints.isWebMobile(context))
-                  TextButton(
-                    onPressed: () => context.go('/web/faq'),
-                    child: Text(
-                      'FAQ',
-                      style: sans(14, p.ink, weight: FontWeight.w600),
-                    ),
+        appBar: webKeyboardCrowdsHeader(context)
+            ? null
+            : PreferredSize(
+                preferredSize: WebNavBar.sizeOf(context),
+                child: WebNavBar(
+                  child: Row(
+                    children: [
+                      const Expanded(child: WebWordmark()),
+                      if (!AppBreakpoints.isWebMobile(context))
+                        TextButton(
+                          onPressed: () => context.go('/web/faq'),
+                          child: Text(
+                            'FAQ',
+                            style: sans(14, p.ink, weight: FontWeight.w600),
+                          ),
+                        ),
+                      const WebThemeToggle(),
+                      const WebAccountButton(),
+                    ],
                   ),
-                const WebThemeToggle(),
-                const WebAccountButton(),
-              ],
-            ),
-          ),
-        ),
+                ),
+              ),
         body: LayoutBuilder(
           builder: (context, viewport) {
-            final wide = viewport.maxWidth - gutter * 2 >= 820;
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final wide =
+                (viewport.maxWidth - gutter * 2).clamp(0, 1120) >=
+                820 * scale.clamp(1, 2);
             return WebSmoothScroll(
               builder: (context, controller) => CustomScrollView(
-                controller: AppBreakpoints.isWebMobile(context)
-                    ? null
-                    : controller,
+                controller: controller,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 slivers: [
                   SliverPadding(
                     padding: EdgeInsets.only(
@@ -65,15 +70,16 @@ class WebHomePage extends StatelessWidget {
                               padding: EdgeInsets.symmetric(
                                 vertical: wide ? 52 : 26,
                               ),
-                              child: wide
-                                  ? const Row(
-                                      children: [
-                                        Expanded(child: _Intro(wide: true)),
-                                        SizedBox(width: 56),
-                                        Expanded(child: WebSamplePlanner()),
-                                      ],
-                                    )
-                                  : const _Intro(wide: false),
+                              // Keep the upload form mounted when the viewport changes.
+                              child: Row(
+                                children: [
+                                  Expanded(child: _Intro(wide: wide)),
+                                  if (wide) ...[
+                                    const SizedBox(width: 56),
+                                    const Expanded(child: WebSamplePlanner()),
+                                  ],
+                                ],
+                              ),
                             ),
                           ),
                           if (!wide)
@@ -182,7 +188,9 @@ class _Footer extends StatelessWidget {
       child: Text(label, style: sans(13, p.muted, weight: FontWeight.w500)),
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(
+        bottom: 12 + MediaQuery.viewPaddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -38,4 +38,12 @@ cpSync(join(out, 'assets'), join(out, base, 'assets'), { recursive: true });
 
 html = html.replace(unset, `window.attendEaseBuild = '${base}';`).replaceAll("url('assets/", `url('${base}assets/`);
 writeFileSync(index, html);
+// Standalone legal pages also share the versioned fonts and icon so browsers
+// can cache them immutably instead of revalidating with no-cache.
+for (const file of ['legal.css', 'privacy-policy.html', 'delete-account.html']) {
+  const path = join(out, file);
+  if (!existsSync(path)) continue;
+  const updated = readFileSync(path, 'utf8').replaceAll('/assets/assets/', `/${base}assets/assets/`);
+  writeFileSync(path, updated);
+}
 console.log(`Web build versioned as ${base}`);

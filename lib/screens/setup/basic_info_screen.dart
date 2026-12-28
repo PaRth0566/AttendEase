@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/attendance_dao.dart';
+import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
@@ -12,6 +14,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/college_section_selector.dart';
+import '../../widgets/day_picker.dart';
 import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/setup_page.dart';
 import '../../theme/glass_button.dart';
@@ -158,8 +161,8 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     if (!mounted) return;
     if (start != null && end != null) {
       setState(() {
-        _startDate = DateTime.parse(start!);
-        _endDate = DateTime.parse(end!);
+        _startDate = DateTime.tryParse(start!);
+        _endDate = DateTime.tryParse(end!);
       });
     } else if (widget.isEditMode) {
       // The dates on screen belong to the semester just left. Saved under this
@@ -172,12 +175,17 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
   }
 
   Future<void> _pickDate(bool isStartDate) async {
-    DateTime minDate = isStartDate
-        ? DateTime(2020)
-        : (_startDate ?? DateTime(2020));
-    DateTime maxDate = isStartDate
-        ? (_endDate ?? DateTime(2030))
-        : DateTime(2030);
+    // Wide enough for dates read from any report, or the picker refuses to open.
+    DateTime earlier(DateTime a, DateTime b) => a.isBefore(b) ? a : b;
+    DateTime later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;
+    final firstYear = DateTime(2020);
+    final lastYear = DateTime(DateTime.now().year + 5, 12, 31);
+    final DateTime minDate = isStartDate
+        ? earlier(firstYear, _endDate ?? firstYear)
+        : (_startDate ?? firstYear);
+    final DateTime maxDate = isStartDate
+        ? (_endDate ?? lastYear)
+        : later(lastYear, _startDate ?? lastYear);
 
     DateTime initial = isStartDate
         ? (_startDate ?? DateTime.now())
@@ -185,14 +193,15 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     if (initial.isBefore(minDate)) initial = minDate;
     if (initial.isAfter(maxDate)) initial = maxDate;
 
-    final picked = await showDatePicker(
+    final picked = await pickDay(
       context: context,
       initialDate: initial,
       firstDate: minDate,
       lastDate: maxDate,
+      title: isStartDate ? 'Start date' : 'End date',
     );
 
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         if (isStartDate) {
           _startDate = picked;
@@ -315,13 +324,16 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
       }
     }
 
+    // The tabs stay open behind this page and show the name, the dates and
+    // whatever lectures are left between them.
+    AppRefreshBus.instance.refreshAll();
     if (!mounted) return;
 
     // Auto-sync after saving basic info
     CloudSyncService().backupDataToCloud();
 
     if (widget.isEditMode) {
-      Navigator.pop(context);
+      context.popOnce();
     } else {
       context.go('/setup/basic/criteria');
     }
@@ -470,6 +482,7 @@ class _BasicInfoScreenState extends State<BasicInfoScreen> {
     return TextField(
       controller: controller,
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
+      inputFormatters: [LengthLimitingTextInputFormatter(100)],
       style: theme.textTheme.bodyLarge,
       decoration: _inputDecoration(label, theme),
     );

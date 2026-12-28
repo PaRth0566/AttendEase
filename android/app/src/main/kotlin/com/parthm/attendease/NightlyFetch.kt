@@ -282,7 +282,13 @@ class NightlyFetchService : Service() {
 
         /** False if Android won't let the app start one right now. */
         fun start(context: Context): Boolean = try {
-            context.startForegroundService(Intent(context, NightlyFetchService::class.java))
+            val service = Intent(context, NightlyFetchService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(service)
+            } else {
+                // Android 7 has no such call, and lets the app start a plain one.
+                context.startService(service)
+            }
             true
         } catch (error: Exception) {
             // ForegroundServiceStartNotAllowedException, mainly.
@@ -327,10 +333,17 @@ class NightlyFetchService : Service() {
 
     private fun showProgress() {
         val notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Nightly fetch in progress", NotificationManager.IMPORTANCE_LOW),
-        )
-        val notification = Notification.Builder(this, CHANNEL_ID)
+        // Channels came with Android 8.
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notifications.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Nightly fetch in progress", NotificationManager.IMPORTANCE_LOW),
+            )
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
             .setSmallIcon(R.drawable.ic_stat_attendease)
             .setContentTitle("AttendEase")
             .setContentText("Fetching your attendance from SAP…")

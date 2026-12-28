@@ -22,6 +22,10 @@ VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) => () {};
 
 VoidCallback watchWebViewRestored(VoidCallback onRestored) => () {};
 
+void markWebStartup(String phase) {}
+
+void notifyWebBootFailed() {}
+
 void notifyWebViewReady() {}
 
 bool prefersLightweightWebEffects() => false;
@@ -33,5 +37,3 @@ class WebModalHistory {
   WebModalHistory(VoidCallback closeModal);
   void dispose() {}
 }
-
-bool prefersReducedTransparency() => false;

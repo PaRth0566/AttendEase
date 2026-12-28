@@ -118,6 +118,12 @@ mixin _SpringTicker<T extends StatefulWidget> on State<T>
   }
 
   void _tick(Duration elapsed) {
+    if (still) {
+      snapAll();
+      _ticker?.stop();
+      frame.value++;
+      return;
+    }
     final seconds = math.min(
       (elapsed - _last).inMicroseconds / Duration.microsecondsPerSecond,
       0.05,
@@ -1009,7 +1015,7 @@ class _GlassTabsState extends State<GlassTabs>
   }
 
   void _hold(bool held) {
-    if (still) return;
+    if (still && held) return;
     _press.target = held ? 1 : 0;
     wake();
   }

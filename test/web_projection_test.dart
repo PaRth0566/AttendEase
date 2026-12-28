@@ -7,11 +7,12 @@ import 'package:attend_ease/screens/web/web_projection.dart';
 import 'package:attend_ease/services/web_report_store.dart';
 import 'package:attend_ease/theme/app_theme.dart';
 import 'package:attend_ease/utils/attendance_absence.dart';
+import 'package:attend_ease/widgets/month_calendar.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:table_calendar/table_calendar.dart';
 
 // Mon..Fri: weekday -> subject per slot.
 const _timetable = {
@@ -375,7 +376,7 @@ void main() {
       await tester.tap(find.text('Pick specific dates'));
       await tester.pumpAndSettle();
       final date = find.descendant(
-        of: find.byType(TableCalendar<void>),
+        of: find.byType(MonthCalendar),
         matching: find.text('${tomorrow.day}'),
       );
       await tester.tap(date);
@@ -403,6 +404,33 @@ void main() {
       await tester.pump();
       expect(find.byType(Slider), findsOneWidget);
       expect(find.textContaining(', spread evenly'), findsOneWidget);
+    });
+
+    testWidgets('slider value disappears on release or cancellation', (tester) async {
+      await pump(tester, _report(termEnd: '2026-10-09'));
+      await tester.tap(find.text('Miss a number'));
+      await tester.pumpAndSettle();
+      final slider = find.byType(Slider);
+      await tester.ensureVisible(slider);
+      Slider current() => tester.widget<Slider>(slider);
+      for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+        for (final cancel in [false, true]) {
+          final drag = await tester.startGesture(tester.getCenter(slider), kind: kind);
+          await drag.moveBy(const Offset(35, 0));
+          await tester.pump();
+          expect(current().showValueIndicator, ShowValueIndicator.alwaysVisible);
+          final value = current().value;
+          if (cancel) {
+            await drag.cancel();
+          } else {
+            await drag.up();
+          }
+          await tester.pump();
+          expect(current().showValueIndicator, ShowValueIndicator.never);
+          expect(current().value, value);
+        }
+      }
+      await tester.pumpAndSettle();
     });
 
     testWidgets('picking a subject rescopes the sentence', (tester) async {
@@ -539,11 +567,12 @@ void main() {
       expect(find.text('66.7%'), findsOneWidget);
       expect(find.text('+16.67%'), findsNothing);
       await finger.up();
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('Wed 23 Sep'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('two fingers keep the historical range until the next touch', (
+    testWidgets('two fingers compare until the last finger lifts', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(390, 780);
@@ -556,7 +585,7 @@ void main() {
       expect(find.text('+16.67%'), findsNothing);
       await tester.tapAt(point(1));
       await tester.pumpAndSettle();
-      expect(find.text('Tue 22 Sep'), findsOneWidget);
+      expect(find.text('Tue 22 Sep'), findsNothing);
       expect(find.text('+16.67%'), findsNothing);
 
       final first = await tester.startGesture(point(2));
@@ -576,17 +605,17 @@ void main() {
       await tester.pump();
       expect(find.text('−50%'), findsOneWidget);
       await second.up();
-      await tester.pump(const Duration(seconds: 3));
-      expect(find.text('−50%'), findsOneWidget);
+      await tester.pump();
+      expect(find.text('−50%'), findsNothing);
 
       final single = await tester.startGesture(point(4));
       await tester.pump();
       expect(find.text('−50%'), findsNothing);
-      await single.up();
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.textContaining('projected'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
+      await single.cancel();
+      await tester.pump();
+      expect(find.textContaining('projected'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -614,10 +643,8 @@ void main() {
         '${format.format(firstDay)} – ${format.format(lastDay)}',
       );
 
-      await tester.dragFrom(
-        position(firstDay),
-        position(lastDay) - position(firstDay),
-      );
+      final finger = await tester.startGesture(position(firstDay));
+      await finger.moveTo(position(lastDay));
       await tester.pumpAndSettle();
       expect(
         find.text(DateFormat('EEE d MMM').format(lastDay)),
@@ -625,6 +652,9 @@ void main() {
       );
       expect(range, findsNothing);
 
+      await finger.up();
+      await tester.pump();
+      expect(find.text(DateFormat('EEE d MMM').format(lastDay)), findsNothing);
       final first = await tester.startGesture(position(firstDay));
       final second = await tester.startGesture(position(lastDay));
       await tester.pump();
@@ -632,7 +662,7 @@ void main() {
       await second.up();
       await first.up();
       await tester.pump();
-      expect(range, findsOneWidget);
+      expect(range, findsNothing);
 
       final scrollable = find.byType(Scrollable).first;
       final scrollPosition = tester.state<ScrollableState>(scrollable).position;

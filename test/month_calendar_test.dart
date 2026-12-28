@@ -180,26 +180,92 @@ void main() {
     expect(turned.last, DateTime.utc(2026, 4));
   });
 
-  testWidgets('the wheel rolls back to a month it can have', (tester) async {
-    await open(tester);
-    await tester.tap(find.text('February 2026'));
-    await tester.pumpAndSettle();
-    // February 2028 is far too late, and June 2026 the nearest.
-    await tester.tap(find.text('2028'));
-    await tester.pumpAndSettle();
-    expect(find.text('June 2026'), findsOneWidget);
-    // February 2025 is too early, and August 2025 the nearest.
-    await tester.tap(find.text('2025'));
-    await tester.pumpAndSettle();
-    expect(find.text('August 2025'), findsOneWidget);
-    expect(
-      turned.every(
-        (month) =>
-            !month.isBefore(DateTime.utc(2025, 8)) &&
-            !month.isAfter(DateTime.utc(2026, 6)),
-      ),
-      isTrue,
-    );
+  group('the wheel', () {
+    Finder inWheel(String text) =>
+        find.descendant(of: find.byType(MonthWheel), matching: find.text(text));
+
+    testWidgets('has only the months that can be chosen', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('February 2026'));
+      await tester.pumpAndSettle();
+      // Years next to 2025 and 2026 used to be on it.
+      expect(inWheel('2024'), findsNothing);
+      expect(inWheel('2027'), findsNothing);
+
+      // However hard it is thrown, it stops at the last month and at the first.
+      for (final (distance, month, year) in [
+        (-900.0, 'June', '2026'),
+        (900.0, 'August', '2025'),
+      ]) {
+        await tester.fling(inWheel(year == '2026' ? 'February' : 'June'),
+            Offset(0, distance), 4000);
+        await tester.pumpAndSettle();
+        expect(find.text('$month $year'), findsOneWidget);
+        expect(inWheel('July 2026'), findsNothing);
+      }
+      expect(
+        turned.every(
+          (month) =>
+              !month.isBefore(DateTime.utc(2025, 8)) &&
+              !month.isAfter(DateTime.utc(2026, 6)),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('takes the year along past December', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('February 2026'));
+      await tester.pumpAndSettle();
+      await tester.tap(inWheel('January'));
+      await tester.pumpAndSettle();
+      await tester.tap(inWheel('December'));
+      await tester.pumpAndSettle();
+      expect(find.text('December 2025'), findsOneWidget);
+      double opacityOf(String text) => tester
+          .widget<AnimatedOpacity>(
+            find.ancestor(
+              of: inWheel(text),
+              matching: find.byType(AnimatedOpacity),
+            ).first,
+          )
+          .opacity;
+      expect(opacityOf('2025'), 1);
+      expect(opacityOf('2026'), lessThan(1));
+    });
+
+    testWidgets('goes to the nearest month of another year', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('February 2026'));
+      await tester.pumpAndSettle();
+      // There is no February 2025.
+      await tester.tap(inWheel('2025'));
+      await tester.pumpAndSettle();
+      expect(find.text('August 2025'), findsOneWidget);
+      // Nor an August 2026.
+      await tester.tap(inWheel('2026'));
+      await tester.pumpAndSettle();
+      expect(find.text('June 2026'), findsOneWidget);
+    });
+
+    testWidgets('keeps in step when a finger stops it halfway', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('February 2026'));
+      await tester.pumpAndSettle();
+      final at = tester.getCenter(inWheel('February'));
+      await tester.tap(inWheel('2025'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      final finger = await tester.startGesture(at);
+      await tester.pump(const Duration(milliseconds: 60));
+      await finger.up();
+      await tester.pumpAndSettle();
+      // Whichever month it stopped on, the title and both wheels agree.
+      final DateTime now = turned.last;
+      expect(now, month);
+      expect(inWheel('${now.year}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('a month set from outside closes the wheel', (tester) async {
@@ -304,6 +370,51 @@ void main() {
     Color? inkOf(String day) =>
         tester.widget<Text>(find.text(day).first).style!.color;
     expect(inkOf('8'), inkOf('9'));
+  });
+
+  testWidgets('several days and a range can be picked', (tester) async {
+    await open(tester);
+    final tapped = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MonthCalendar(
+            firstDay: DateTime(2026, 2, 5),
+            lastDay: DateTime(2026, 2, 25),
+            month: DateTime(2026, 2),
+            onMonthChanged: (_) {},
+            selectedDay: null,
+            onDaySelected: (day) => tapped.add(day.day),
+            pickOf: (day) => switch (day.day) {
+              10 || 13 => DayPick.picked,
+              > 10 && < 13 => DayPick.between,
+              _ => null,
+            },
+          ),
+        ),
+      ),
+    );
+    Color? plate(String day) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find.ancestor(
+                        of: find.text(day),
+                        matching: find.byType(AnimatedContainer),
+                      ),
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    expect(plate('10'), AppTheme.primaryBlue);
+    expect(plate('13'), AppTheme.primaryBlue);
+    expect(plate('11'), AppTheme.primaryBlue.withValues(alpha: 0.2));
+    expect(plate('14'), Colors.transparent);
+    // A picked day answers too, so that it can be let go. A closed one does not.
+    for (final day in ['10', '14', '4', '26']) {
+      await tester.tap(find.text(day));
+    }
+    expect(tapped, [10, 14]);
   });
 
   testWidgets('the legend names every colour on one line', (tester) async {

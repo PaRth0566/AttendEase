@@ -108,8 +108,8 @@ class SetupNavButtons extends StatelessWidget {
 
 /// The buttons under a dialog, for `AlertDialog.actions`.
 ///
-/// They are all glass, a [TextButton] too, so that they run together when one
-/// is pressed. Ones that do not fit side by side stack, the main one on top.
+/// They are all glass, a [TextButton] too, so that they look alike. Ones that do
+/// not fit side by side stack, the main one on top.
 List<Widget> dialogActions(List<Widget> buttons) => [
   _DialogActions(buttons: buttons),
 ];

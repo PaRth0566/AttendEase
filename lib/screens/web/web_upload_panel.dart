@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +9,7 @@ import '../../services/web_report_importer.dart';
 import '../../services/web_report_store.dart';
 import 'web_links.dart';
 import 'web_platform.dart';
+import 'web_rendering.dart';
 import 'web_ui.dart';
 
 enum _Phase { idle, working, error }
@@ -38,14 +38,8 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   final _drop = WebDropBridge();
   late final TextEditingController _overallCtrl;
   late final TextEditingController _subjectCtrl;
-  TapGestureRecognizer? _termsRecognizer;
-  TapGestureRecognizer? _faqRecognizer;
-
-  TapGestureRecognizer get _termsRec =>
-      _termsRecognizer ??= (TapGestureRecognizer()..onTap = _openTerms);
-
-  TapGestureRecognizer get _faqRec =>
-      _faqRecognizer ??= (TapGestureRecognizer()..onTap = _openFaq);
+  bool _picking = false;
+  bool get _busy => _picking || _phase == _Phase.working;
 
   _Phase _phase = _Phase.idle;
   bool _dragging = false;
@@ -77,13 +71,15 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
     );
     _drop.attach(
       onEnter: () {
-        if (mounted) setState(() => _dragging = true);
+        if (mounted && !_busy && !_dragging) setState(() => _dragging = true);
       },
       onLeave: () {
-        if (mounted) setState(() => _dragging = false);
+        if (mounted && _dragging) setState(() => _dragging = false);
       },
       onDrop: (name, bytes) {
-        if (!mounted) return;
+        if (!mounted || _busy || ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
         setState(() => _dragging = false);
         _process(name, bytes);
       },
@@ -92,8 +88,6 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
 
   @override
   void dispose() {
-    _termsRecognizer?.dispose();
-    _faqRecognizer?.dispose();
     _drop.detach();
     _stepTimer?.cancel();
     _overallCtrl.dispose();
@@ -125,7 +119,9 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
   }
 
   Future<void> _pick() async {
-    if (_phase == _Phase.working) return;
+    if (_busy) return;
+    _picking = true;
+    FocusScope.of(context).unfocus();
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -133,7 +129,11 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         withData: true,
       );
       final file = result?.files.firstOrNull;
-      if (!mounted || file == null) return;
+      if (!mounted ||
+          file == null ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
       if (file.bytes == null) {
         _fail('Could not read that file. Please try again.');
         return;
@@ -141,6 +141,8 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       await _process(file.name, file.bytes!, fromPicker: true);
     } catch (_) {
       _fail('The file picker could not open. Please try again.');
+    } finally {
+      _picking = false;
     }
   }
 
@@ -165,6 +167,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
     _stepTimer = Timer.periodic(const Duration(milliseconds: 600), (t) {
       if (!mounted) return t.cancel();
       if (_step < _steps.length - 1) setState(() => _step++);
+      if (_step >= _steps.length - 1) t.cancel();
     });
     // Let the progress state paint before the parse occupies the thread.
     await Future<void>.delayed(const Duration(milliseconds: 60));
@@ -197,6 +200,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
               'analysis server. The results are still kept only in this browser.',
           confirmLabel: 'Send it',
         );
+        if (!mounted) return;
         if (!ok) throw const WebImportException('Upload cancelled.');
         report = await WebReportImporter.analyzeWithAi(
           fileName: name,
@@ -205,6 +209,8 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           subjectTarget: _subject,
         );
       }
+      // A dismissed replacement dialog must not overwrite the current report.
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
       final savedInBrowser = await WebReportStore.instance.save(report);
       if (!mounted) return;
       if (!savedInBrowser) {
@@ -214,10 +220,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
         return;
       }
       _stepTimer?.cancel();
-      setState(() => _phase = _Phase.idle);
       // Android Chrome can leave the Flutter surface blank after a successful
       // import from the system picker. Reopen only after the report is saved.
       await widget.onImported(reopen: fromPicker && isAndroidBrowser());
+      if (mounted) setState(() => _phase = _Phase.idle);
     } on WebImportException catch (e) {
       _fail(e.message);
     } catch (e) {
@@ -260,12 +266,15 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
                     icon: Icons.file_upload_outlined,
                     onPressed: _pick,
                   ),
-                  TextButton(
-                    onPressed: () =>
-                        setState(() => _showSettings = !_showSettings),
-                    child: Text(
-                      _showSettings ? 'Hide targets' : 'Set targets',
-                      style: sans(13, p.accent, weight: FontWeight.w600),
+                  Semantics(
+                    expanded: _showSettings,
+                    child: TextButton(
+                      onPressed: () =>
+                          setState(() => _showSettings = !_showSettings),
+                      child: Text(
+                        _showSettings ? 'Hide targets' : 'Set targets',
+                        style: sans(13, p.accent, weight: FontWeight.w600),
+                      ),
                     ),
                   ),
                 ],
@@ -307,24 +316,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
               ],
             ),
             const SizedBox(height: 6),
-            Text.rich(
-              TextSpan(
-                text: 'By importing, you accept the ',
-                style: sans(12, p.muted, height: 1.45),
-                children: [
-                  TextSpan(
-                    text: 'Terms and Conditions',
-                    recognizer: _termsRec,
-                    mouseCursor: SystemMouseCursors.click,
-                    style: TextStyle(
-                      decoration: TextDecoration.underline,
-                      color: p.muted,
-                    ),
-                  ),
-                  const TextSpan(text: '.'),
-                ],
-              ),
-            ),
+            _terms(p),
           ],
         ),
       );
@@ -341,7 +333,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
             decoration: BoxDecoration(
               border: Border(left: BorderSide(color: p.bad, width: 2)),
             ),
-            child: Text(_error!, style: sans(13.5, p.bad, height: 1.5)),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(_error!, style: sans(13.5, p.bad, height: 1.5)),
+            ),
           ),
         ],
         const SizedBox(height: 16),
@@ -359,47 +354,52 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           style: sans(12.5, p.muted, height: 1.5),
         ),
         const SizedBox(height: 8),
-        Text.rich(
-          TextSpan(
-            text: 'By using AttendEase you accept the ',
-            style: sans(12.0, p.muted, height: 1.45),
-            children: [
-              TextSpan(
-                text: 'Terms and Conditions',
-                mouseCursor: SystemMouseCursors.click,
-                recognizer: _termsRec,
-                style: sans(12.0, p.ink, weight: FontWeight.w600).copyWith(
-                  decoration: TextDecoration.underline,
-                  decorationColor: p.muted,
-                ),
-              ),
-              const TextSpan(text: '.'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text.rich(
-          TextSpan(
-            text: 'Need help? Read the ',
-            style: sans(12.0, p.muted, height: 1.45),
-            children: [
-              TextSpan(
-                text: 'Questions / FAQ',
-                mouseCursor: SystemMouseCursors.click,
-                recognizer: _faqRec,
-                style: sans(12.0, p.ink, weight: FontWeight.w600).copyWith(
-                  decoration: TextDecoration.underline,
-                  decorationColor: p.muted,
-                ),
-              ),
-              const TextSpan(text: '.'),
-            ],
-          ),
+        _terms(p),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _link('Questions / FAQ', _openFaq),
         ),
       ],
     );
     return body;
   }
+
+  Widget _terms(WebPalette p) => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 4,
+    children: [
+      Text(
+        'By importing, you accept the',
+        style: sans(12, p.muted, height: 1.45),
+      ),
+      _link('Terms and Conditions', _openTerms),
+    ],
+  );
+
+  Widget _link(String label, VoidCallback open) => Semantics(
+    link: true,
+    child: InkWell(
+      onTap: open,
+      borderRadius: BorderRadius.circular(6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            label,
+            style: sans(
+              13,
+              WebPalette.of(context).link,
+              weight: FontWeight.w600,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _slot(WebPalette p) {
     final working = _phase == _Phase.working;
@@ -410,6 +410,7 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
+        excludeFromSemantics: true,
         onTap: working ? null : _pick,
         child: RepaintBoundary(
           child: CustomPaint(
@@ -418,7 +419,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
               radius: 16,
             ),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: WebRendering.duration(
+                context,
+                const Duration(milliseconds: 160),
+              ),
               constraints: BoxConstraints(minHeight: narrow ? 145 : 174),
               padding: EdgeInsets.all(narrow ? 14 : 19),
               decoration: BoxDecoration(
@@ -426,7 +430,10 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
+                duration: WebRendering.duration(
+                  context,
+                  const Duration(milliseconds: 200),
+                ),
                 child: working ? _progress(p) : _idle(p),
               ),
             ),
@@ -494,10 +501,19 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
           style: display(20, p.ink, weight: FontWeight.w600),
         ),
         const SizedBox(height: 14),
-        LinearProgressIndicator(
-          minHeight: 2,
-          backgroundColor: p.rule,
-          color: p.ink,
+        Semantics(
+          liveRegion: true,
+          label: _steps[_step],
+          child: ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: MediaQuery.disableAnimationsOf(context)
+                  ? (_step + 1) / (_steps.length + 1)
+                  : null,
+              minHeight: 2,
+              backgroundColor: p.rule,
+              color: p.ink,
+            ),
+          ),
         ),
         const SizedBox(height: 18),
         for (var i = 0; i < _steps.length; i++)
@@ -535,80 +551,76 @@ class _WebUploadPanelState extends State<WebUploadPanel> {
 
   Widget _targets(WebPalette p) {
     final enabled = _phase != _Phase.working;
-    if (webNarrow(context)) {
-      Widget field(String label, TextEditingController c) => Expanded(
-        child: Column(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final half = (bounds.maxWidth - 12) / 2;
+        final stack = half < MediaQuery.textScalerOf(context).scale(14) * 7.7;
+        Widget field(String label, TextEditingController controller) =>
+            SizedBox(
+              width: stack ? bounds.maxWidth : half,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(
+                    child: Text(label, style: sans(13, p.muted)),
+                  ),
+                  const SizedBox(height: 6),
+                  Semantics(
+                    label: '$label attendance target in percent',
+                    child: WebPercentField(
+                      controller: controller,
+                      enabled: enabled,
+                      textInputAction: controller == _overallCtrl
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                    ),
+                  ),
+                ],
+              ),
+            );
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: sans(13, p.muted)),
-            const SizedBox(height: 6),
-            WebPercentField(controller: c, enabled: enabled),
-          ],
-        ),
-      );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('TARGETS', style: caps(p.muted)),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              field('Overall', _overallCtrl),
-              const SizedBox(width: 12),
-              field('Each subject', _subjectCtrl),
-            ],
-          ),
-        ],
-      );
-    }
-    return Wrap(
-      spacing: 18,
-      runSpacing: 12,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text('TARGETS', style: caps(p.muted)),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Overall', style: sans(13.5, p.ink)),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 78,
-              child: WebPercentField(
-                controller: _overallCtrl,
-                enabled: enabled,
-              ),
+            Text('TARGETS', style: caps(p.muted)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                field('Overall', _overallCtrl),
+                field('Each subject', _subjectCtrl),
+              ],
             ),
           ],
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Each subject', style: sans(13.5, p.ink)),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 78,
-              child: WebPercentField(
-                controller: _subjectCtrl,
-                enabled: enabled,
-              ),
-            ),
-          ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
 /// Opens the uploader in a dialog. Resolves true once a report was saved.
 Future<bool> showWebUploadDialog(BuildContext context) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  if (_uploadOpen[nav] == true) return false;
+  _uploadOpen[nav] = true;
+  try {
+    return await _openUploadDialog(context);
+  } finally {
+    _uploadOpen[nav] = null;
+  }
+}
+
+final _uploadOpen = Expando<bool>();
+
+Future<bool> _openUploadDialog(BuildContext context) async {
   final result = await showWebDialog<bool>(
     context: context,
     maxWidth: 540,
     builder: (ctx) {
       final p = WebPalette.of(ctx);
       return SingleChildScrollView(
-        padding: const EdgeInsets.all(26),
+        padding: EdgeInsets.all(webNarrow(ctx) ? 16 : 26),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -623,7 +635,12 @@ Future<bool> showWebUploadDialog(BuildContext context) async {
                   ),
                 ),
                 IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
+                  tooltip: 'Close',
+                  onPressed: () {
+                    if (ModalRoute.of(ctx)?.isCurrent == true) {
+                      Navigator.of(ctx).pop(false);
+                    }
+                  },
                   icon: Icon(Icons.close_rounded, color: p.muted, size: 20),
                 ),
               ],
@@ -639,6 +656,7 @@ Future<bool> showWebUploadDialog(BuildContext context) async {
               embedded: true,
               onImported: ({required reopen}) async {
                 final route = ModalRoute.of(ctx);
+                if (route?.isCurrent != true) return;
                 Navigator.of(ctx).pop(true);
                 if (reopen) {
                   await route?.completed;

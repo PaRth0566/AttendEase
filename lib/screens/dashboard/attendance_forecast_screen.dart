@@ -21,6 +21,7 @@ import '../../widgets/app_overlays.dart';
 import '../../widgets/attendance_absence_controls.dart';
 import '../../widgets/attendance_line_chart.dart';
 import '../../widgets/callout_box.dart';
+import '../../widgets/day_picker.dart';
 import '../../widgets/glass_app_bar.dart';
 import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/glass_switch_bar.dart';
@@ -142,7 +143,7 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
     final first = projection.history.first.day;
     final limit = projection.from.add(const Duration(days: 365));
     final end = projection.end;
-    final picked = await showDatePicker(
+    final picked = await pickDay(
       context: context,
       initialDate: end.isBefore(first)
           ? first
@@ -151,7 +152,7 @@ class _AttendanceForecastScreenState extends State<AttendanceForecastScreen>
           : end,
       firstDate: first,
       lastDate: limit,
-      helpText: 'Last day of classes',
+      title: 'Last day of classes',
     );
     if (!mounted || picked == null) return;
     await _save(_service.setTermEnd(forecast.semester, picked));

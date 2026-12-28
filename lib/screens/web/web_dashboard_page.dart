@@ -32,16 +32,42 @@ class WebDashboardPage extends StatelessWidget {
   }
 }
 
-class _DashboardBody extends StatelessWidget {
+class _DashboardBody extends StatefulWidget {
   final WebReport report;
   const _DashboardBody({required this.report});
 
   @override
-  Widget build(BuildContext context) {
-    final r = report;
-    final stats = r.stats;
-    final target = r.effectiveOverallTarget;
+  State<_DashboardBody> createState() => _DashboardBodyState();
+}
 
+class _DashboardBodyState extends State<_DashboardBody> {
+  (WebReport, double, DateTime)? _cacheKey;
+  late int _attended;
+  late int _total;
+  late double _overall;
+  late WebTone _overallTone;
+  late int _onTrack;
+  WeekSkipPlan? _week;
+  List<Standout> _standouts = const [];
+
+  WebTone _subjectTone(WebReport r, WebTone overallTone, Subject s) {
+    if (r.isJunior) return overallTone;
+    final st = r.stats[s.id] ?? const {'attended': 0, 'total': 0};
+    return toneFor(
+      percentOf(st['attended']!, st['total']!),
+      s.requiredPercent,
+      hasData: st['total']! > 0,
+    );
+  }
+
+  void _ensureComputed(WebReport r, double target) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final key = (r, target, today);
+    if (_cacheKey == key) return;
+    _cacheKey = key;
+
+    final stats = r.stats;
     var attended = 0, total = 0;
     for (final s in stats.values) {
       attended += s['attended'] ?? 0;
@@ -49,19 +75,12 @@ class _DashboardBody extends StatelessWidget {
     }
     final overall = percentOf(attended, total);
     final overallTone = toneFor(overall, target, hasData: total > 0);
-
-    WebTone subjectTone(Subject s) {
-      if (r.isJunior) return overallTone;
-      final st = stats[s.id] ?? const {'attended': 0, 'total': 0};
-      return toneFor(
-        percentOf(st['attended']!, st['total']!),
-        s.requiredPercent,
-        hasData: st['total']! > 0,
-      );
-    }
-
-    final onTrack = r.subjects
-        .where((s) => subjectTone(s) == WebTone.good)
+    _attended = attended;
+    _total = total;
+    _overall = overall;
+    _overallTone = overallTone;
+    _onTrack = r.subjects
+        .where((s) => _subjectTone(r, overallTone, s) == WebTone.good)
         .length;
 
     WeekSkipPlan? week;
@@ -74,7 +93,7 @@ class _DashboardBody extends StatelessWidget {
           },
           subjectHistory: r.history,
           overallRequired: target,
-          today: DateTime.now(),
+          today: now,
           isJunior: r.isJunior,
           weeklySchedule: {
             for (final entry in r.weeklySlots.entries)
@@ -87,14 +106,33 @@ class _DashboardBody extends StatelessWidget {
         week = null;
       }
     }
-
-    final standouts = r.hasDailyRecords
+    _week = week;
+    _standouts = r.hasDailyRecords
         ? standoutsFor(r, target)
         : const <Standout>[];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.report;
+    final stats = r.stats;
+    final target = r.effectiveOverallTarget;
+    _ensureComputed(r, target);
+    final attended = _attended;
+    final total = _total;
+    final overall = _overall;
+    final overallTone = _overallTone;
+    final onTrack = _onTrack;
+    final week = _week;
+    final standouts = _standouts;
+    WebTone subjectTone(Subject s) => _subjectTone(r, overallTone, s);
 
     // Section rhythm: generous on wide screens, tight on a phone where every
     // empty line pushes the next answer below the fold.
     final narrow = AppBreakpoints.isWebMobile(context);
+    final stackOverview = narrow ||
+        AppBreakpoints.widthOf(context) <
+            600 + MediaQuery.textScalerOf(context).scale(160);
     final sectionGap = SizedBox(height: narrow ? 28 : 44);
 
     final overview = _Headline(
@@ -118,7 +156,7 @@ class _DashboardBody extends StatelessWidget {
           const SizedBox(height: 28),
         ],
         if (!r.hasDailyRecords) overview
-        else if (narrow) ...[
+        else if (stackOverview) ...[
           overview,
           const SizedBox(height: 20),
           WebLectureBudget(report: r),
@@ -361,8 +399,19 @@ class _Headline extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(total == 0 ? '—' : '${percent.toStringAsFixed(1)}%',
-              style: display(narrow ? 52 : 64, p.ink, weight: FontWeight.w700, height: 1.1, spacing: -2)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                total == 0 ? '—' : '${percent.toStringAsFixed(1)}%',
+                style: display(
+                  narrow ? 52 : 64,
+                  p.ink,
+                  weight: FontWeight.w700,
+                  height: 1.1,
+                  spacing: -2,
+                ),
+              ),
+            ),
             WebTag(label: verdict, tone: tone),
           ],
         ),
@@ -519,13 +568,16 @@ class _Day extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            '${day.date.day}',
-            style: display(
-              compact ? 20 : 28,
-              past ? p.faint : p.ink,
-              weight: FontWeight.w600,
-              height: 1,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${day.date.day}',
+              style: display(
+                compact ? 20 : 28,
+                past ? p.faint : p.ink,
+                weight: FontWeight.w600,
+                height: 1,
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -602,13 +654,13 @@ class _SubjectLedgerState extends State<_SubjectLedger> {
       title: 'Subjects',
       note:
           '${r.subjects.length} in this report. Open a subject to see its lectures.',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      trailing: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 6,
         children: [
           Text('Sort', style: sans(13, p.faint)),
-          const SizedBox(width: 12),
           sortLink(_Sort.lowest, 'Lowest first'),
-          const SizedBox(width: 14),
           sortLink(_Sort.name, 'A–Z'),
         ],
       ),
@@ -903,7 +955,7 @@ class _LedgerRow extends StatelessWidget {
 
 /// What opens under a ledger row: the advice in full, the next days the
 /// subject could be skipped, and its register marks.
-class _SubjectDetail extends StatelessWidget {
+class _SubjectDetail extends StatefulWidget {
   final WebReport report;
   final Subject subject;
   final int a;
@@ -919,27 +971,46 @@ class _SubjectDetail extends StatelessWidget {
   });
 
   @override
+  State<_SubjectDetail> createState() => _SubjectDetailState();
+}
+
+class _SubjectDetailState extends State<_SubjectDetail> {
+  (WebReport, int?, int, int, double, DateTime)? _skipKey;
+  SkipPlan _skip = SkipPlan.empty;
+
+  SkipPlan _skipFor(WebReport report, Subject subject, int a, int t) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final key = (report, subject.id, a, t, subject.requiredPercent, today);
+    if (_skipKey != key) {
+      _skip = report.hasDailyRecords && !report.isJunior
+          ? computeSkipPlan(
+              history: report.history[subject.id] ?? const [],
+              attended: a,
+              total: t,
+              requiredPercent: subject.requiredPercent,
+              today: now,
+            )
+          : SkipPlan.empty;
+      _skipKey = key;
+    }
+    return _skip;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final report = widget.report;
+    final subject = widget.subject;
+    final a = widget.a;
+    final t = widget.t;
+    final target = widget.target;
     final p = WebPalette.of(context);
     final narrow = AppBreakpoints.isWebMobile(context);
-    final lectures =
-        report.lectures.where((l) => l.subjectId == subject.id).toList()
-          ..sort((x, y) {
-            final c = x.baseDate.compareTo(y.baseDate);
-            return c != 0 ? c : x.minuteOfDay.compareTo(y.minuteOfDay);
-          });
+    final lectures = report.sortedLecturesBySubject[subject.id] ?? const [];
     final recent = lectures.length > 40
         ? lectures.sublist(lectures.length - 40)
         : lectures;
-    final skip = report.hasDailyRecords && !report.isJunior
-        ? computeSkipPlan(
-            history: report.history[subject.id] ?? const [],
-            attended: a,
-            total: t,
-            requiredPercent: subject.requiredPercent,
-            today: DateTime.now(),
-          )
-        : SkipPlan.empty;
+    final skip = _skipFor(report, subject, a, t);
 
     final marks = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

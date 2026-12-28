@@ -160,6 +160,7 @@ class _SapPendingScreenState extends State<SapPendingScreen>
   }
 
   Future<void> _importPdf() async {
+    if (_importing) return;
     setState(() => _importing = true);
     try {
       final prefs = await SharedPreferences.getInstance();

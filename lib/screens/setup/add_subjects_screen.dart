@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,14 +7,21 @@ import '../../database/attendance_dao.dart';
 import '../../database/subject_dao.dart';
 import '../../database/timetable_dao.dart';
 import '../../models/subject.dart';
+import '../../services/app_refresh_bus.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
+import '../../services/pdf_attendance_import_service.dart';
 import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/app_overlays.dart';
 import '../../widgets/setup_page.dart';
 import '../../theme/glass_button.dart';
 import '../../widgets/app_buttons.dart';
+
+/// As long as the longest name read from a report.
+final List<TextInputFormatter> _nameLimit = [
+  LengthLimitingTextInputFormatter(80),
+];
 
 class AddSubjectsScreen extends StatefulWidget {
   final bool isEditMode;
@@ -74,6 +82,10 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
       _showError('Subject name cannot be empty');
       return;
     }
+    if (_isTaken(name)) {
+      _showError('$name is already in your list');
+      return;
+    }
 
     setState(() {
       _subjects.add(
@@ -89,6 +101,16 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
     FocusScope.of(context).unfocus();
   }
 
+  /// Reports find a subject by name, so two that read the same would have one of
+  /// them take every lecture and the other none.
+  bool _isTaken(String name, {Subject? except}) {
+    final key = PdfAttendanceImportService.nameKey(name);
+    return _subjects.any(
+      (s) => !identical(s, except) &&
+          PdfAttendanceImportService.nameKey(s.name) == key,
+    );
+  }
+
   Future<void> _editSubject(int index) async {
     final subject = _subjects[index];
     final newName = await showAppDialog<String>(
@@ -96,6 +118,10 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
       builder: (_) => _RenameDialog(name: subject.name),
     );
     if (newName == null || !mounted) return;
+    if (_isTaken(newName, except: subject)) {
+      _showError('$newName is already in your list');
+      return;
+    }
     setState(() {
       _subjects[index] = Subject(
         id: subject.id,
@@ -179,6 +205,8 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
       await _timetableDao.ensureSeedEntry(sub.id!);
     }
 
+    // The tabs stay open behind this page and show these subjects.
+    AppRefreshBus.instance.refreshAll();
     if (!mounted) return;
 
     // Auto-sync after saving subjects
@@ -189,7 +217,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Subjects saved successfully')),
       );
-      Navigator.pop(context);
+      context.popOnce();
     } else {
       context.go('/setup/basic/criteria/subjects/timetable');
     }
@@ -240,6 +268,7 @@ class _AddSubjectsScreenState extends State<AddSubjectsScreen> {
             controller: _subjectController,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
+            inputFormatters: _nameLimit,
             onSubmitted: (_) => _addSubject(),
             style: theme.textTheme.bodyLarge,
             decoration: InputDecoration(
@@ -341,6 +370,7 @@ class _RenameDialogState extends State<_RenameDialog> {
         autofocus: true,
         textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done,
+        inputFormatters: _nameLimit,
         onSubmitted: (_) => _save(),
         decoration: const InputDecoration(hintText: 'Subject name'),
       ),

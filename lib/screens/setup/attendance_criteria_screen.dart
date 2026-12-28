@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +8,7 @@ import '../../services/attendance_preferences_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/app_overlays.dart';
 import '../../widgets/setup_page.dart';
 import '../../theme/glass_surface.dart';
 
@@ -34,8 +36,16 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
     _loadSavedData();
   }
 
+  @override
+  void dispose() {
+    overallController.dispose();
+    subjectController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSavedData() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     final colType = prefs.getString('college_type') ?? 'degree';
 
     // Pre-fill defaults first - the user can always edit them.
@@ -68,7 +78,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
   Future<void> _saveData() async {
     final overall = double.tryParse(overallController.text.trim());
 
-    if (overall == null || !(overall > 0 && overall <= 100)) {
+    if (overall == null || !(overall >= 1 && overall <= 100)) {
       _showError('Percentage must be between 1 and 100');
       return;
     }
@@ -82,7 +92,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
         _showError('Please enter valid percentages');
         return;
       }
-      if (!(subject > 0 && subject <= 100)) {
+      if (!(subject >= 1 && subject <= 100)) {
         _showError('Percentage must be between 1 and 100');
         return;
       }
@@ -108,7 +118,7 @@ class _AttendanceCriteriaScreenState extends State<AttendanceCriteriaScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Attendance targets saved')));
-      Navigator.pop(context);
+      context.popOnce();
     } else {
       context.go('/setup/basic/criteria/subjects');
     }
@@ -204,6 +214,15 @@ class _TargetRow extends StatelessWidget {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                // Some keyboards offer a comma for the decimal point.
+                inputFormatters: [
+                  TextInputFormatter.withFunction(
+                    (_, next) =>
+                        next.copyWith(text: next.text.replaceAll(',', '.')),
+                  ),
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                  LengthLimitingTextInputFormatter(5),
+                ],
                 textInputAction: onSubmitted == null
                     ? TextInputAction.next
                     : TextInputAction.done,

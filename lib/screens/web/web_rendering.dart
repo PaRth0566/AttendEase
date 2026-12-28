@@ -4,8 +4,10 @@ import 'web_platform.dart';
 
 /// Shares the browser's rendering preference with both web experiences.
 class WebRendering extends StatefulWidget {
-  const WebRendering({super.key, required this.child});
+  const WebRendering({super.key, required this.child, this.lightweight});
 
+  @visibleForTesting
+  final bool? lightweight;
   final Widget child;
 
   static bool lightweightOf(BuildContext context) =>
@@ -14,7 +16,7 @@ class WebRendering extends StatefulWidget {
 
   static Duration duration(BuildContext context, Duration normal) {
     if (MediaQuery.disableAnimationsOf(context)) return Duration.zero;
-    return lightweightOf(context) ? normal * 0.6 : normal;
+    return normal;
   }
 
   @override
@@ -41,8 +43,18 @@ class _WebRenderingState extends State<WebRendering> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _WebEffects(lightweight: _lightweight, child: widget.child);
+  Widget build(BuildContext context) {
+    final lightweight = widget.lightweight ?? _lightweight;
+    final media = MediaQuery.of(context);
+    // Account routes and shared controls already honor Flutter's motion flag.
+    return _WebEffects(
+      lightweight: lightweight,
+      child: MediaQuery(
+        data: lightweight ? media.copyWith(disableAnimations: true) : media,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 class _WebEffects extends InheritedWidget {

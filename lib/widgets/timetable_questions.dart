@@ -100,7 +100,7 @@ class _TimetableQuestionSheetState extends State<TimetableQuestionSheet> {
       await widget.onAnswer(answer);
     } catch (_) {
       if (!mounted) return;
-      Navigator.of(context).pop(false);
+      context.popOnce(false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('That couldn\'t be saved. Please try again.'),
@@ -114,7 +114,7 @@ class _TimetableQuestionSheetState extends State<TimetableQuestionSheet> {
     if (_index + 1 < widget.questions.length) {
       setState(() => _index++);
     } else {
-      Navigator.of(context).pop(true);
+      context.popOnce(true);
     }
   }
 

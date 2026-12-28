@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show Uint8List, debugPrint, visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +10,7 @@ import 'local_pdf_parser.dart';
 import 'pdf_attendance_import_service.dart';
 import 'portal/portal_scraper.dart' show isJuniorTerm, periodName;
 import 'report_owner_check.dart';
+import 'report_picker.dart';
 
 /// What `_applyData` did: where the report landed, and whether it was skipped
 /// as unchanged.
@@ -92,17 +92,8 @@ class AttendanceReportSyncService {
     ReportReplaceConfirm? confirmReplace,
     bool backup = true,
   }) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-      withData: true,
-    );
-    if (result == null || result.files.isEmpty) return null;
-
-    final fileBytes = result.files.first.bytes;
-    if (fileBytes == null) {
-      throw const FormatException('Could not read the selected PDF file.');
-    }
+    final fileBytes = await pickReportPdf();
+    if (fileBytes == null) return null;
 
     return syncFromBytes(
       fileBytes,

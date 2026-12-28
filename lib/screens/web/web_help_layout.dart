@@ -31,7 +31,7 @@ class WebHelpLayout extends StatelessWidget {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBodyBehindAppBar: true,
-        appBar: PreferredSize(
+        appBar: webKeyboardCrowdsHeader(context) ? null : PreferredSize(
           preferredSize: WebNavBar.sizeOf(context),
           child: WebNavBar(
             contentWidth: 780,
@@ -50,15 +50,16 @@ class WebHelpLayout extends StatelessWidget {
         ),
         body: WebSmoothScroll(
           builder: (context, controller) => SingleChildScrollView(
-            controller: narrow ? null : controller,
+            controller: controller,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
               horizontalInset,
-              WebNavBar.sizeOf(context).height +
+              (webKeyboardCrowdsHeader(context) ? 0 : WebNavBar.sizeOf(context).height) +
                   MediaQuery.viewPaddingOf(context).top +
                   (narrow ? 24 : 40),
               horizontalInset,
-              narrow ? 28 : 52,
+              (narrow ? 28 : 52) + MediaQuery.viewPaddingOf(context).bottom,
             ),
             child: Center(
               child: ConstrainedBox(

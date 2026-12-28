@@ -35,6 +35,7 @@ import '../../theme/glass_surface.dart';
 import '../../theme/glass_button.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/glass_group.dart';
+import '../../widgets/undo_countdown_ring.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -966,11 +967,12 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
         ),
         content: Row(
           children: [
-            const _UndoCountdownRing(duration: _undoWindow),
+            const UndoCountdownRing(duration: _undoWindow),
             const SizedBox(width: AppDimens.space12),
             Expanded(
               child: Text(
-                '${deleted.subjectName} · ${deleted.statusLabel} deleted',
+                'Record deleted. ${deleted.subjectName} · '
+                '${deleted.statusLabel}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1068,6 +1070,11 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
       Haptics.error();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
+          margin: EdgeInsets.only(
+            left: AppDimens.space16,
+            right: AppDimens.space16,
+            bottom: GlassNavTheme.snackBarPillClearance,
+          ),
           content: Text('No subjects found. Please add subjects first.'),
         ),
       );
@@ -1076,6 +1083,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
 
     Subject? selectedSubject;
     String selectedStatus = 'P';
+    bool saving = false;
 
     showAppModalSheet(
       context: context,
@@ -1181,6 +1189,10 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                     onPressed: selectedSubject == null
                         ? null
                         : () async {
+                            // A second tap would save it twice, and then close
+                            // the calendar along with this sheet.
+                            if (saving) return;
+                            saving = true;
                             Haptics.impact();
                             final sub = selectedSubject!;
                             final seedId = await _timetableDao.ensureSeedEntry(
@@ -1214,8 +1226,7 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                               selectedStatus,
                               originalStatus: selectedStatus,
                             );
-                            if (!ctx.mounted) return;
-                            Navigator.pop(ctx);
+                            if (ctx.mounted) ctx.popOnce();
                             await _loadForDate(_selectedDay);
                           },
                     style: ElevatedButton.styleFrom(
@@ -1415,9 +1426,6 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                                     ),
                                   )
                                 : MonthCalendar(
-                                    // A swipe here changes the tab, as it does
-                                    // everywhere else on the screen.
-                                    swipes: false,
                                     firstDay: _firstDay,
                                     lastDay: _lastDay,
                                     month: _focusedDay,
@@ -1998,64 +2006,4 @@ class _DeletedRecord {
   final String? originalStatus;
   final String? lectureTime;
   final String subjectName;
-}
-
-/// A ring that drains over [duration], showing how long Undo remains available.
-///
-/// A window the user cannot see is a guess. Purely decorative: the SnackBar's
-/// own `duration` is what actually closes the bar — this only visualises it.
-class _UndoCountdownRing extends StatelessWidget {
-  const _UndoCountdownRing({required this.duration});
-
-  final Duration duration;
-
-  @override
-  Widget build(BuildContext context) {
-    const double size = 20;
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color progressColor = isDark
-        ? const Color(0xFF62D488)
-        : context.appColors.success;
-    final Color trackColor = isDark
-        ? const Color(0xFF303833)
-        : const Color(0xFFD7DED9);
-    final Color outlineColor = isDark
-        ? const Color(0xFF77827B)
-        : const Color(0xFF84928A);
-
-    Widget framed(Widget child) {
-      return SizedBox(
-        width: size,
-        height: size,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: outlineColor, width: 1),
-          ),
-          child: Padding(padding: const EdgeInsets.all(2), child: child),
-        ),
-      );
-    }
-
-    // Nothing to watch drain when the OS has "remove animations" on, and a
-    // ring frozen at full would misreport the window as untouched.
-    if (MediaQuery.of(context).disableAnimations) {
-      return framed(Icon(Icons.timer_outlined, size: 13, color: progressColor));
-    }
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 1, end: 0),
-      duration: duration,
-      // Linear on purpose: an eased countdown lies about the time remaining.
-      curve: Curves.linear,
-      builder: (context, value, child) => framed(
-        CircularProgressIndicator(
-          value: value,
-          strokeWidth: 2,
-          backgroundColor: trackColor,
-          valueColor: AlwaysStoppedAnimation<Color>(progressColor),
-        ),
-      ),
-    );
-  }
 }

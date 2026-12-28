@@ -44,7 +44,7 @@
 #### 📥 Getting your data in
 
 - **Local PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
-- **Direct SAP fetch on Android** detects Degree College or Junior College from the periods listed in your SVKM account. It fetches your current Degree semester or your FYJC or SYJC attendance from 1 June to today. To fetch a past report, switch to it under **Profile → Active Semester** or **Active Term**, then use the fetch button on its empty dashboard if SAP still lists the report. Degree students can also fetch multiple missing semesters together.
+- **Direct SAP fetch on Android** detects Degree College or Junior College from the periods listed in your SVKM account. It fetches your current Degree semester or your FYJC or SYJC attendance from 1 June to today. To fetch a past report, switch to it with the semester or term button at the top of **Profile**, then use the fetch button on its empty dashboard if SAP still lists the report. Degree students can also fetch multiple missing semesters together.
 - **Schedule your first SAP import on Android** when the portal is closed. Choose a one-time slot in the 6:00 PM to 6:59 AM IST download window. The setup screen shows the next attempt and lets you import a PDF while you wait. Recurring nightly updates use a separate schedule that you can manage in **Profile → Auto-Refresh from SAP**.
 - **Optional Android auto-refresh** checks for a newer report for your current period when you open the app. Under **Profile → Auto-Refresh from SAP**, you can pause or resume automatic checks and manage your saved login. If you choose to save your SAP credentials, they stay in encrypted storage on your phone.
 - **Nightly fetch on Android** can run with the app closed. Turn it on under **Profile → Auto-Refresh from SAP** and use the time assigned to your phone or choose a time between 6:00 PM and 6:59 AM. Failed fetches can retry up to twice, 15 minutes apart, while the portal download window is open. Notifications are silent from 10:00 PM to 7:00 AM. Set AttendEase’s Android battery usage to **Unrestricted** so battery saving is less likely to delay or stop the fetch.
@@ -71,7 +71,7 @@
 
 #### 🎨 Look and feel
 
-- **Android** uses liquid glass navigation and keeps tabs mounted when you swipe between them. Expanding page transitions keep the scrollable area the same size as the animation settles, and scrolling stops at the edges without bouncing or stretching. You can turn vibrations on or off under **Profile → Haptic Feedback**.
+- **Android** uses liquid glass navigation and keeps tabs mounted when you swipe between them. Expanding page transitions keep the scrollable area the same size as the animation settles, and scrolling stops at the edges without bouncing or stretching. You can turn vibrations on or off, and pick how strong they are, under **Profile → Vibration**.
 - **Public website** uses a responsive layout with edge-to-edge bottom navigation on phones and a circular light/dark reveal that takes 450 ms in either direction.
 - **Signed-in web app** uses the app’s original light and dark palettes and a 300 ms crossfade. During browser startup or graphics recovery, AttendEase keeps a loading screen visible while the page reopens.
 

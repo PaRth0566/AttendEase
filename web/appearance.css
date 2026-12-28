@@ -8,8 +8,12 @@
   --ink: #20231f;
   --muted: #4e534c;
   --accent: #254ccd;
+  --accent-soft: rgb(37 76 205 / .10);
   --danger: #a1302a;
+  --danger-soft: rgb(161 48 42 / .09);
   --ok: #1c5f41;
+  --ok-soft: rgb(28 95 65 / .10);
+  --warn: #744907;
   --on-accent: #ffffff;
 
   /* Glass. The Flutter pages draw the same recipe in web_glass.dart. */
@@ -35,8 +39,12 @@
   --ink: #f3f2ee;
   --muted: #bcbfc7;
   --accent: #a2b6ff;
+  --accent-soft: rgb(162 182 255 / .16);
   --danger: #ffa198;
+  --danger-soft: rgb(255 161 152 / .15);
   --ok: #88dcab;
+  --ok-soft: rgb(136 220 171 / .14);
+  --warn: #f4c675;
   --on-accent: #172447;
 
   --light: linear-gradient(#15171b, #0e0f12);
@@ -56,10 +64,14 @@
 .glass, .glass-bar { position: relative; }
 .glass { background: var(--pane); box-shadow: var(--pane-shadow); }
 .glass-bar {
+  isolation: isolate;
   background: var(--bar);
   box-shadow: var(--bar-shadow);
   -webkit-backdrop-filter: blur(16px) saturate(1.75);
   backdrop-filter: blur(16px) saturate(1.75);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-bar { background: var(--surface); }
 }
 /* The rim: a one pixel ring that is brightest where the light lands. */
 .glass::after, .glass-bar::after, .glass-edge::after {
@@ -83,6 +95,29 @@
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+/* Weak-device fallback: drop scrolling blur passes and spring wobble. */
+:root[data-attendease-effects="lightweight"] .glass-bar {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-attendease-effects="lightweight"].is-theme-revealing::view-transition-new(root),
+:root[data-attendease-effects="lightweight"].is-theme-revealing::view-transition-group(theme-toggle),
+:root[data-attendease-effects="lightweight"].is-theme-revealing::view-transition-old(theme-toggle),
+:root[data-attendease-effects="lightweight"].is-theme-revealing::view-transition-new(theme-toggle) {
+  animation: none;
+}
+
+@media (forced-colors: active) {
+  .glass, .glass-bar, .glass-edge {
+    border: 1px solid CanvasText;
+  }
+  .glass::after, .glass-bar::after, .glass-edge::after {
+    display: none;
   }
 }
 
@@ -118,8 +153,14 @@
 /* Glass gives under the finger and wobbles back, as GlassPress does. */
 .glass-edge { transition: scale .18s ease-out; }
 @media (prefers-reduced-motion: no-preference) {
-  .glass-edge {
+  :root:not([data-attendease-effects="lightweight"]) .glass-edge {
     transition: scale .75s linear(0, .32 6%, .93 14%, 1.28 22%, 1.36 27%, 1.2 34%, .95 43%, .87 50%, .93 58%, 1.02 67%, 1.05 74%, 1.01 84%, .99 92%, 1);
   }
-  .glass-edge:active { scale: 1.035 1.06; transition: scale .16s cubic-bezier(.2, 1.6, .4, 1); }
+  :root:not([data-attendease-effects="lightweight"]) .glass-edge:active {
+    scale: 1.025 1.04;
+    transition: scale .16s cubic-bezier(.2, 1.6, .4, 1);
+  }
+}
+:root[data-attendease-effects="lightweight"] .glass-edge {
+  transition: none;
 }

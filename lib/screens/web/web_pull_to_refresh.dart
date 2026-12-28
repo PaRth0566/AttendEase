@@ -30,11 +30,12 @@ class WebPullToRefresh extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!webNarrow(context)) return child;
+    // Crossing the phone breakpoint must not recreate the router subtree.
+    final narrow = webNarrow(context);
     final palette = WebPalette.of(context);
     return RefreshIndicator(
       key: _indicatorKey,
-      notificationPredicate: _isPageScroll,
+      notificationPredicate: narrow ? _isPageScroll : (_) => false,
       onRefresh: onRefresh ?? _reload,
       edgeOffset: MediaQuery.viewPaddingOf(context).top + 60,
       displacement: 24,

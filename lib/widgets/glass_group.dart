@@ -65,11 +65,14 @@ class _LookTween extends Tween<GlassLook> {
   GlassLook lerp(double t) => GlassLook.lerp(begin!, end!, t);
 }
 
-/// Buttons side by side, whose glass runs together like "Add record" and the
-/// nav bar: press one and a neck of glass reaches for the next, pull it and the
+/// Buttons side by side. The glass of icon buttons runs together like drops of
+/// water: press one and a neck of glass reaches for the next, pull it and the
 /// neck thickens on that side and breaks on the other.
 ///
-/// At rest they are separate. Every [GlassPane] inside takes part, so the
+/// A button with words never joins, not even an icon button beside it. It gives
+/// under the finger on its own, and stops short of touching its neighbours.
+///
+/// At rest they are all separate. Every [GlassPane] inside takes part, so the
 /// app's own buttons need nothing but this around them. A row joins sideways,
 /// and buttons one above the other join up and down.
 ///
@@ -110,6 +113,11 @@ class _GroupScope extends InheritedWidget {
 
 /// One button of a [GlassGroup], as the finger has it. Kept by its `Jelly`.
 class GlassBody {
+  GlassBody({required this.joins});
+
+  /// Whether it runs together with others that do. Only icon buttons.
+  final bool joins;
+
   /// 0 at rest, 1 held.
   double held = 0;
 
@@ -126,14 +134,23 @@ class GlassBody {
   _RenderPane? _pane;
   Map<_Side, GlassBody> _next = const {};
 
-  /// How near the next button is on a side where the two are straight. Those
-  /// must not touch: there is no way to tell one from the other once they do.
-  final Map<_Side, double> _straight = {};
+  /// How near the next button is on a side where the two do not join, or are
+  /// straight. Those must not touch: there is no way to tell one from the other
+  /// once they do.
+  final Map<_Side, double> _apart = {};
 
-  /// The most it may be pulled [toward] somewhere, up to [most] each way.
-  Offset reach(Offset toward, double most) {
-    double along(_Side side) =>
-        math.min(most, (_straight[side] ?? double.infinity) * 0.4);
+  /// The most it may be pulled [toward] somewhere, up to [most] each way, when
+  /// being held already makes it larger by [swell] on every side.
+  Offset reach(Offset toward, double most, Offset swell) {
+    double along(_Side side) => math.min(
+      most,
+      math.max(
+        0,
+        ((_apart[side] ?? double.infinity) -
+                (side.sideways ? swell.dx : swell.dy)) *
+            0.5,
+      ),
+    );
     return Offset(
       along(toward.dx < 0 ? _Side.left : _Side.right),
       along(toward.dy < 0 ? _Side.top : _Side.bottom),
@@ -170,7 +187,7 @@ class GlassGroupBox {
   /// Call as a finger lands on [body].
   void hold(GlassBody body) {
     _release(body);
-    body._straight.clear();
+    body._apart.clear();
     final Rect? me = _render?._rectOf(body);
     if (me == null) return;
     final next = <_Side, GlassBody>{};
@@ -195,6 +212,11 @@ class GlassGroupBox {
       next[side] = other;
       gaps[side] = gap;
     }
+    next.removeWhere((side, other) {
+      if (body.joins && other.joins) return false;
+      body._apart[side] = math.max(0, gaps[side]!);
+      return true;
+    });
     // One way at a time. In a grid that is along the row.
     if (next.keys.any((side) => side.sideways)) {
       next.removeWhere((side, _) => !side.sideways);
@@ -203,7 +225,7 @@ class GlassGroupBox {
     for (final MapEntry(key: side, value: other) in next.entries) {
       if (!_Shape(me, body._pane!.radius).isRound(side) ||
           !_Shape(_render!._rectOf(other)!, other._pane!.radius).isRound(side)) {
-        body._straight[side] = math.max(0, gaps[side]!);
+        body._apart[side] = math.max(0, gaps[side]!);
       }
     }
   }
@@ -212,7 +234,7 @@ class GlassGroupBox {
   void moved(GlassBody body) {
     final double held = body.held.clamp(0, 1);
     for (final MapEntry(key: side, value: other) in body._next.entries) {
-      if (body._straight.containsKey(side)) continue;
+      if (body._apart.containsKey(side)) continue;
       final double toward = _along(body.pull, side.way);
       other._tug.value = side.way * -(math.max(0, toward) * held * _tug);
     }

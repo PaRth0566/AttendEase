@@ -26,6 +26,7 @@ class _RestoreFailedScreenState extends State<RestoreFailedScreen> {
   bool _checking = false;
 
   Future<void> _retry() async {
+    if (_checking) return;
     setState(() => _checking = true);
     final reached = await widget.onRetry();
     if (!mounted) return;

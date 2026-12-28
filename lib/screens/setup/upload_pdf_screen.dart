@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/haptics.dart';
 import '../../services/local_pdf_parser.dart';
+import '../../services/report_picker.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
@@ -33,30 +33,8 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
 
   Future<void> _pickAndUploadPdf() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-        withData: true,
-      );
-
-      if (result == null || result.files.isEmpty) {
-        return; // User canceled
-      }
-
-      final fileBytes = result.files.first.bytes;
-      if (fileBytes == null) {
-        if (mounted) {
-          Haptics.error();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Could not read the selected PDF file.'),
-            ),
-          );
-        }
-        return;
-      }
-
-      if (!mounted) return;
+      final fileBytes = await pickReportPdf();
+      if (fileBytes == null || !mounted) return;
       setState(() => _isUploading = true);
 
       // Bound the parse so the user always gets their screen back instead of an
@@ -92,7 +70,12 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
 
   Future<void> _launchSAPPortal() async {
     final Uri url = Uri.parse('https://sdc-sppap1.svkm.ac.in:50001/irj/portal');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    // Throws instead of returning false on a phone with no browser.
+    final opened = await launchUrl(
+      url,
+      mode: LaunchMode.externalApplication,
+    ).catchError((Object _) => false);
+    if (!opened) {
       if (mounted) {
         Haptics.error();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -104,7 +87,12 @@ class _UploadPdfScreenState extends State<UploadPdfScreen> {
 
   Future<void> _launchWebVersion() async {
     final url = Uri.parse('https://attendease-cbc6f.web.app/');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    // Throws instead of returning false on a phone with no browser.
+    final opened = await launchUrl(
+      url,
+      mode: LaunchMode.externalApplication,
+    ).catchError((Object _) => false);
+    if (!opened) {
       debugPrint('Could not launch web URL');
     }
   }

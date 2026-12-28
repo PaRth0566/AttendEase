@@ -144,12 +144,12 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
           low,
           100,
         );
-        // Centred over the line. [LiquidTipLayer] lifts it off the finger.
-        Positioned place(Size wanted, double x, double lineTop, Widget child) {
+        // Always at the one height, over the graph. Only the date moves it.
+        Positioned place(Size wanted, double x, Widget child) {
           final width = math.min(wanted.width, bounds.maxWidth);
           return Positioned(
             left: (x - width / 2).clamp(0.0, bounds.maxWidth - width),
-            top: lineTop - 14 - wanted.height,
+            top: geometry.plot.top - tipFingerClearance - wanted.height,
             width: width,
             height: wanted.height,
             child: child,
@@ -202,11 +202,9 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
             String value(double pct) => '${pct.toStringAsFixed(1)}%';
             // The lines crossing this day, and the graph's own colours for them.
             final entries = <GlassTipEntry>[];
-            final heights = <double>[];
             if (projectedDay) {
               for (final (index, line) in projected.indexed) {
                 if (on(line.points) case final point?) {
-                  heights.add(geometry.y(point.pct));
                   entries.add((
                     label:
                         widget.projectedNames.elementAtOrNull(index) ??
@@ -218,7 +216,6 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
                 }
               }
             } else if (on(history) case final point?) {
-              heights.add(geometry.y(point.pct));
               entries.add((
                 label: 'So far',
                 value: value(point.pct),
@@ -244,12 +241,7 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
               ].join(' · '),
               entries: entries,
             );
-            return place(
-              tip.sizeFor(context),
-              geometry.x(day),
-              heights.reduce(math.min),
-              tip,
-            );
+            return place(tip.sizeFor(context), geometry.x(day), tip);
           },
           rangeTip: (first, last) {
             final change = last.pct - first.pct;
@@ -261,12 +253,9 @@ class _AttendanceLineChartState extends State<AttendanceLineChart>
             final format = first.day.year == last.day.year
                 ? dayFormat
                 : DateFormat('d MMM yyyy');
-            final a = geometry.point(first);
-            final b = geometry.point(last);
             return place(
               GlassRangeTip.sizeFor(context),
-              (a.dx + b.dx) / 2,
-              math.min(a.dy, b.dy),
+              (geometry.x(first.day) + geometry.x(last.day)) / 2,
               GlassRangeTip(
                 title: title,
                 color: change.abs() < 1e-9

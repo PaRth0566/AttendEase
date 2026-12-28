@@ -463,10 +463,8 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     if (total == 0) {
       return {'text': 'No classes recorded yet.', 'isSafe': true, 'skips': 0};
     }
-    double reqFrac = requiredPercent / 100;
-    double currentPercent = (attended / total) * 100;
-    if (currentPercent >= requiredPercent) {
-      int skips = ((attended / reqFrac) - total).floor();
+    if (meetsTarget(calculatePercentage(attended, total), requiredPercent)) {
+      final skips = lecturesToSpare(attended, total, requiredPercent);
       if (skips <= 0) {
         return {
           'text': 'On track, but you cannot skip the next lecture.',
@@ -490,10 +488,10 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
           'isSafe': false,
         };
       }
-      int attends = (((reqFrac * total) - attended) / (1 - reqFrac)).ceil();
+      final attends = lecturesToAttend(attended, total, requiredPercent);
       return {
         'text':
-            'Attend the next $attends lecture${attends > 1 ? 's' : ''} to reach ${requiredPercent.toStringAsFixed(0)}%.',
+            'Attend the next $attends lecture${attends > 1 ? 's' : ''} to reach ${targetLabel(requiredPercent)}%.',
         'isSafe': false,
         'attends': attends,
       };
@@ -521,7 +519,7 @@ class DashboardScreenState extends TabPageState<DashboardScreen>
     final double overallTarget = isJunior ? 75.0 : _requiredTarget;
     final bool isSafe = isJunior
         ? _currentOverall >= 75.0 - 1e-9
-        : _currentOverall >= _requiredTarget;
+        : meetsTarget(_currentOverall, _requiredTarget);
     final Color statusColor = isSafe ? c.success : c.danger;
     final showForecast =
         !kIsWeb && _subjects.isNotEmpty && widget.overrideSubjects == null;
@@ -1562,8 +1560,11 @@ class _SubjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = context.appColors;
-    final bool isSafe = percent >= subject.requiredPercent;
+    final bool isSafe = meetsTarget(percent, subject.requiredPercent);
     final double fraction = total == 0 ? 0.0 : percent / 100;
+    // Nothing taught yet is not attendance of 0%, and no risk either.
+    final bool held = total > 0;
+    final Color? quiet = theme.textTheme.bodySmall?.color;
 
     // The progress bar deliberately runs a shade brighter than the
     // percentage/label text, so these stay as their own local values rather
@@ -1653,11 +1654,11 @@ class _SubjectCard extends StatelessWidget {
                         ),
                         const SizedBox(width: AppDimens.space8),
                         Text(
-                          '${percent.toStringAsFixed(1)}%',
+                          held ? '${percent.toStringAsFixed(1)}%' : '—',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: labelColor,
+                            color: held ? labelColor : quiet,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -1690,13 +1691,13 @@ class _SubjectCard extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            '$attended/$total lectures',
+                            held ? '$attended/$total lectures' : 'No lectures yet',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,
                           ),
                         ),
-                        if (!isJunior) ...[
+                        if (!isJunior && held) ...[
                           const SizedBox(width: AppDimens.space8),
                           Text(
                             isSafe ? 'Safe' : 'Risk',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../models/attendance_schedule.dart' show formatIsoDay;
 import '../../services/web_report_store.dart';
 import '../../theme/app_breakpoints.dart';
 import 'web_app_shell.dart';
@@ -38,7 +39,7 @@ class WebCalendarPage extends StatelessWidget {
 
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-String _key(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+String _key(DateTime d) => formatIsoDay(d);
 
 enum _View { month, register }
 
@@ -60,16 +61,9 @@ class _CalendarBodyState extends State<_CalendarBody> {
   @override
   void initState() {
     super.initState();
-    final days =
-        widget.report.lectures
-            .where((l) => !l.simulated)
-            .map((l) => l.day)
-            .whereType<DateTime>()
-            .toList()
-          ..sort();
     final today = _dateOnly(DateTime.now());
-    final first = days.isEmpty ? today : days.first;
-    final last = days.isEmpty ? today : days.last;
+    final first = widget.report.firstRecordedDay ?? today;
+    final last = widget.report.lastRecordedDay ?? today;
     _firstMonth = DateTime(first.year, first.month);
     final end = today.isAfter(last) ? today : last;
     // Two months of headroom to plan ("simulate") lectures ahead.
@@ -79,7 +73,16 @@ class _CalendarBodyState extends State<_CalendarBody> {
     _month = DateTime(last.year, last.month);
   }
 
-  Map<String, List<WebLecture>> get _byDay {
+  // Selection and month navigation reuse the immutable report's index.
+  late Map<String, List<WebLecture>> _byDay = _indexLectures();
+
+  @override
+  void didUpdateWidget(_CalendarBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) _byDay = _indexLectures();
+  }
+
+  Map<String, List<WebLecture>> _indexLectures() {
     final out = <String, List<WebLecture>>{};
     for (final l in widget.report.lectures) {
       (out[l.baseDate] ??= []).add(l);
@@ -126,8 +129,10 @@ class _CalendarBodyState extends State<_CalendarBody> {
           final r = WebReportStore.instance.report;
           if (r == null) return const SizedBox.shrink();
           final key = _key(day);
-          final lectures = r.lectures.where((l) => l.baseDate == key).toList()
-            ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay));
+          final lectures = identical(r, widget.report)
+              ? (_byDay[key] ?? const [])
+              : (r.lectures.where((l) => l.baseDate == key).toList()
+                  ..sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay)));
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             child: _DayPanel(day: day, lectures: lectures, report: r),
@@ -387,7 +392,7 @@ class _MonthGrid extends StatelessWidget {
                                 date: d,
                                 inMonth: d.month == month.month,
                                 selected: _dateOnly(d) == selected,
-                                lectures: byDay[_key(d)] ?? const [],
+                                lectures: byDay[formatIsoDay(d)] ?? const [],
                                 onTap: () => onSelect(d),
                               );
                             },
@@ -432,6 +437,7 @@ class _CellState extends State<_Cell> {
     final narrow = AppBreakpoints.isWebMobile(context);
     final ls = widget.lectures;
     final isToday = _dateOnly(widget.date) == _dateOnly(DateTime.now());
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final maxMarks = narrow ? 3 : 8;
     final absent = ls.where((l) => l.status == 'A').length;
 
@@ -445,8 +451,11 @@ class _CellState extends State<_Cell> {
           selected: widget.selected,
           color: p.accent,
           builder: (context, {required filled}) => Container(
-            height: narrow ? 62 : 96,
-            padding: EdgeInsets.all(narrow ? 5 : 8),
+            height: (narrow ? 62.0 : 96.0) + 24 * (scale - 1).clamp(0, 2),
+            padding: EdgeInsets.symmetric(
+              horizontal: narrow ? 3 : 6,
+              vertical: narrow ? 5 : 8,
+            ),
             decoration: BoxDecoration(
               color: filled
                   ? p.accentSoft
@@ -464,56 +473,80 @@ class _CellState extends State<_Cell> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.only(bottom: 1),
-                      decoration: isToday
-                          ? BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(color: p.ink, width: 2),
-                              ),
-                            )
-                          : null,
-                      child: Text(
-                        '${widget.date.day}',
-                        style: display(
-                          narrow ? 16 : 18,
-                          !widget.inMonth
-                              ? p.rule
-                              : (ls.isEmpty ? p.faint : p.ink),
-                          weight: FontWeight.w600,
-                          height: 1,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.only(bottom: 1),
+                          decoration: isToday
+                              ? BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(color: p.ink, width: 2),
+                                  ),
+                                )
+                              : null,
+                          child: Text(
+                            '${widget.date.day}',
+                            style: display(
+                              narrow ? 16 : 18,
+                              !widget.inMonth
+                                  ? p.rule
+                                  : (ls.isEmpty ? p.faint : p.ink),
+                              weight: FontWeight.w600,
+                              height: 1,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
                     if (absent > 0 && !narrow)
-                      Text(
-                        '$absent absent',
-                        style: sans(10.5, p.bad, weight: FontWeight.w600),
+                      Expanded(
+                        flex: 2,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '$absent absent',
+                              style: sans(10.5, p.bad, weight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
-                const Spacer(),
                 if (ls.isNotEmpty && widget.inMonth)
-                  Wrap(
-                    spacing: 1,
-                    runSpacing: 1,
-                    children: [
-                      for (final l in ls.take(maxMarks))
-                        WebMark(
-                          status: l.status,
-                          size: narrow ? 12 : 15,
-                          simulated: l.simulated,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.5,
+                        child: Wrap(
+                          spacing: 1,
+                          runSpacing: 1,
+                          children: [
+                            for (final l in ls.take(maxMarks))
+                              WebMark(
+                                status: l.status,
+                                size: narrow ? 12 : 15,
+                                simulated: l.simulated,
+                              ),
+                            if (ls.length > maxMarks)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 2),
+                                child: Text(
+                                  '+${ls.length - maxMarks}',
+                                  style: sans(
+                                    10,
+                                    p.muted,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                      if (ls.length > maxMarks)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 2),
-                          child: Text(
-                            '+${ls.length - maxMarks}',
-                            style: sans(10, p.muted, weight: FontWeight.w600),
-                          ),
-                        ),
-                    ],
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -542,14 +575,18 @@ class _Register extends StatelessWidget {
     required this.onSelect,
   });
 
-  static const _col = 30.0;
-  static const _rowH = 40.0;
-
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final narrow = AppBreakpoints.isWebMobile(context);
-    final nameW = narrow ? 128.0 : 200.0;
+    final scale = (MediaQuery.textScalerOf(context).scale(13) / 13).clamp(
+      1.0,
+      double.infinity,
+    );
+    final nameW = (narrow ? 128.0 : 200.0) * scale;
+    final col = 30 * scale;
+    final rowH = 40 * scale;
+    final totalWidth = 64 * scale;
 
     final days =
         byDay.keys
@@ -567,8 +604,8 @@ class _Register extends StatelessWidget {
 
     // Subject → day key → that day's lectures.
     final cells = <int, Map<String, List<WebLecture>>>{};
-    for (final d in days) {
-      final k = _key(d);
+    final keys = {for (final d in days) d: _key(d)};
+    for (final k in keys.values) {
       for (final l in byDay[k]!) {
         ((cells[l.subjectId] ??= {})[k] ??= []).add(l);
       }
@@ -593,8 +630,8 @@ class _Register extends StatelessWidget {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: Container(
-            width: _col,
-            height: 46,
+            width: col,
+            height: 46 * scale,
             color: sel ? p.sunken : null,
             alignment: Alignment.center,
             child: Column(
@@ -632,7 +669,7 @@ class _Register extends StatelessWidget {
             ),
             for (final d in days) headerCell(d),
             SizedBox(
-              width: 64,
+              width: totalWidth,
               child: Text(
                 'MONTH',
                 textAlign: TextAlign.right,
@@ -643,12 +680,12 @@ class _Register extends StatelessWidget {
         ),
         Container(
           height: 1,
-          width: nameW + days.length * _col + 64,
+          width: nameW + days.length * col + totalWidth,
           color: p.ruleStrong,
         ),
         for (final s in subjects) ...[
           SizedBox(
-            height: _rowH,
+            height: rowH,
             child: Row(
               children: [
                 SizedBox(
@@ -667,15 +704,15 @@ class _Register extends StatelessWidget {
                   GestureDetector(
                     onTap: () => onSelect(d),
                     child: Container(
-                      width: _col,
-                      height: _rowH,
+                      width: col,
+                      height: rowH,
                       color: d == selected ? p.sunken : null,
                       alignment: Alignment.center,
-                      child: _RegisterCell(lectures: cells[s.id]![_key(d)]),
+                      child: _RegisterCell(lectures: cells[s.id]![keys[d]]),
                     ),
                   ),
                 SizedBox(
-                  width: 64,
+                  width: totalWidth,
                   child: Text(
                     '${monthPct(s.id!).toStringAsFixed(0)}%',
                     textAlign: TextAlign.right,
@@ -692,7 +729,7 @@ class _Register extends StatelessWidget {
           ),
           Container(
             height: 1,
-            width: nameW + days.length * _col + 64,
+            width: nameW + days.length * col + totalWidth,
             color: p.rule,
           ),
         ],

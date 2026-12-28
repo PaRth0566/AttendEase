@@ -43,14 +43,7 @@ Map<DateTime, _Day> _daysOf(WebReport r) {
 
 /// The last day anything is marked, simulated days included — where "so far"
 /// ends, matching the projection.
-DateTime? _lastMarked(WebReport r) {
-  DateTime? last;
-  for (final l in r.lectures) {
-    final d = l.day;
-    if (d != null && (last == null || d.isAfter(last))) last = d;
-  }
-  return last;
-}
+DateTime? _lastMarked(WebReport r) => r.lastMarkedDay;
 
 const _weekdayLong = [
   'Monday',
@@ -266,12 +259,7 @@ List<Standout> standoutsFor(WebReport r, double overallTarget) {
   }
 
   // 2. Weakest weekday, once a few weekdays have enough lectures to compare.
-  final byWeekday = <int, (int, int)>{};
-  for (final l in r.lectures) {
-    if ((l.status != 'P' && l.status != 'A') || l.day == null) continue;
-    final (a, t) = byWeekday[l.day!.weekday] ?? (0, 0);
-    byWeekday[l.day!.weekday] = (a + (l.status == 'P' ? 1 : 0), t + 1);
-  }
+  final byWeekday = r.weekdayCounts;
   final rated = [
     for (final e in byWeekday.entries)
       if (e.value.$2 >= 3) (e.key, e.value.$1 / e.value.$2),
@@ -303,17 +291,18 @@ List<Standout> standoutsFor(WebReport r, double overallTarget) {
     final future = end.isAfter(from)
         ? r.expectedBetween(from, end)
         : const <WebLecture>[];
+    // expectedBetween already emits dates in chronological order.
+    final bySubject = <int, List<WebLecture>>{};
+    for (final slot in future) {
+      (bySubject[slot.subjectId] ??= []).add(slot);
+    }
     (String, DateTime?, double)? best;
     for (final s in r.subjects) {
       final st = stats[s.id];
       if (st == null || st['total']! == 0) continue;
       final m = marginLectures(st['attended']!, st['total']!, s.requiredPercent);
       if (s.requiredPercent <= 0 || m == null || m < 1) continue;
-      final mine = future.where((l) => l.subjectId == s.id).toList()
-        ..sort((a, b) {
-          final c = a.baseDate.compareTo(b.baseDate);
-          return c != 0 ? c : a.minuteOfDay.compareTo(b.minuteOfDay);
-        });
+      final mine = bySubject[s.id] ?? const <WebLecture>[];
       // The first lecture whose miss would drop it below target; null means
       // it can coast to the end of term.
       final until = m >= mine.length ? null : mine[m].day;
@@ -509,7 +498,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
   static _HeatmapData? _prepareData(WebReport r) {
     final days = _daysOf(r);
     if (days.isEmpty) return null;
-    final first = (days.keys.toList()..sort()).first;
+    final first = days.keys.reduce((a, b) => a.isBefore(b) ? a : b);
     final start = first.subtract(Duration(days: first.weekday - 1));
     final last = _lastMarked(r)!;
     final (end, _) = termEndFor(r);
@@ -603,7 +592,7 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text('100% attended', style: sans(12.5, p.muted)),
+                Flexible(child: Text('100% attended', style: sans(12.5, p.muted))),
               ],
             ),
             _Swatch(
@@ -639,7 +628,17 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
             final h = narrow ? _selectedDay : _hover;
             Positioned? tip;
             Widget? details;
+            Rect? anchor;
             if (h != null) {
+              final col =
+                  DateTime.utc(h.year, h.month, h.day)
+                      .difference(
+                        DateTime.utc(start.year, start.month, start.day),
+                      )
+                      .inDays ~/
+                  7;
+              anchor = geometry.rectFor(col, h.weekday - 1);
+
               final d = days[h];
               final title = DateFormat('EEEE d MMM').format(h);
               final status = switch (d) {
@@ -660,14 +659,6 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                   onDismiss: () => _selectDay(null),
                 );
               } else {
-                final col =
-                    DateTime.utc(h.year, h.month, h.day)
-                        .difference(
-                          DateTime.utc(start.year, start.month, start.day),
-                        )
-                        .inDays ~/
-                    7;
-                final anchor = geometry.rectFor(col, h.weekday - 1);
                 tip = Positioned.fill(
                   child: CustomSingleChildLayout(
                     delegate: _HeatmapTipLayout(anchor),
@@ -712,8 +703,9 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                       : (e) {
                           _cancelDismiss();
                           final d = dayAt(e.localPosition);
-                          if (d != null && d != _hover)
+                          if (d != null && d != _hover) {
                             setState(() => _hover = d);
+                          }
                         },
                   onHorizontalDragEnd: narrow || scrollable
                       ? null
@@ -724,20 +716,34 @@ class _WebTermHeatmapState extends State<WebTermHeatmap> {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      CustomPaint(
-                        key: const ValueKey('term-attendance-grid'),
-                        size: size,
-                        painter: _HeatmapPainter(
-                          start: start,
-                          geometry: geometry,
-                          days: days,
-                          upcoming: upcoming,
-                          last: last,
-                          end: end,
-                          palette: p,
-                          hover: h,
+                      // Pointer movement changes only the outline and tooltip.
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          key: const ValueKey('term-attendance-grid'),
+                          size: size,
+                          painter: _HeatmapPainter(
+                            start: start,
+                            geometry: geometry,
+                            days: days,
+                            upcoming: upcoming,
+                            last: last,
+                            end: end,
+                            palette: p,
+                          ),
                         ),
                       ),
+                      if (anchor != null && h != last)
+                        Positioned.fromRect(
+                          rect: anchor,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(color: p.ink, width: 1.5),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (!narrow)
                         Positioned.fill(child: GlassTooltipLayer(tip: tip)),
                     ],
@@ -1001,7 +1007,6 @@ class _HeatmapPainter extends CustomPainter {
   final DateTime last;
   final DateTime end;
   final WebPalette palette;
-  final DateTime? hover;
 
   _HeatmapPainter({
     required this.start,
@@ -1011,7 +1016,6 @@ class _HeatmapPainter extends CustomPainter {
     required this.last,
     required this.end,
     required this.palette,
-    required this.hover,
   });
 
   @override
@@ -1026,6 +1030,7 @@ class _HeatmapPainter extends CustomPainter {
     ]) {
       final tp = _label(name, p.faint);
       tp.paint(canvas, Offset(0, geometry.rectFor(0, row).center.dy - tp.height / 2));
+      tp.dispose();
     }
 
     var lastMonth = -1;
@@ -1035,8 +1040,9 @@ class _HeatmapPainter extends CustomPainter {
       final sunday = DateTime(monday.year, monday.month, monday.day + 6);
       final m = sunday.day <= 7 ? sunday.month : (col == 0 ? monday.month : -1);
       if (m != -1 && m != lastMonth) {
-        _label(DateFormat('MMM').format(DateTime(2000, m)), p.faint)
-            .paint(canvas, Offset(geometry.rectFor(col, 0).left, 0));
+        final tp = _label(DateFormat('MMM').format(DateTime(2000, m)), p.faint);
+        tp.paint(canvas, Offset(geometry.rectFor(col, 0).left, 0));
+        tp.dispose();
         lastMonth = m;
       }
       for (var row = 0; row < geometry.rows; row++) {
@@ -1089,7 +1095,7 @@ class _HeatmapPainter extends CustomPainter {
               ..strokeWidth = 1,
           );
         }
-        if (day == last || day == hover) {
+        if (day == last) {
           canvas.drawRRect(
             rect.deflate(0.75),
             Paint()
@@ -1104,7 +1110,9 @@ class _HeatmapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HeatmapPainter old) =>
-      old.hover != hover ||
+      old.start != start ||
+      old.last != last ||
+      old.upcoming != upcoming ||
       old.geometry.side != geometry.side ||
       old.geometry.weeks != geometry.weeks ||
       old.geometry.rows != geometry.rows ||
@@ -1130,17 +1138,12 @@ class WebSubjectTrend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mine = report.sortedLecturesBySubject[subjectId] ?? const [];
     return SubjectTimelineChart(
       name: report.subjectName(subjectId),
-      points: runningAttendance(
-        report.lectures
-            .where((l) => l.subjectId == subjectId)
-            .map((l) => (l.day, l.status)),
-      ),
-      from: runningAttendance(
-        report.lectures.map((l) => (l.day, l.status)),
-      ).firstOrNull?.day,
-      to: _lastMarked(report),
+      points: runningAttendance(mine.map((l) => (l.day, l.status))),
+      from: report.firstCountedDay,
+      to: report.lastMarkedDay,
       target: target,
     );
   }
@@ -1179,7 +1182,7 @@ class SubjectTimelineChart extends StatelessWidget {
       children: [
         Text(
           narrow
-              ? 'Hold two fingers to compare dates. Tap the chart to clear.'
+              ? 'Hold two fingers to compare dates. Lift to dismiss.'
               : 'Drag across the chart to compare dates. Click to clear.',
           style: sans(12, p.muted, height: 1.4),
         ),
@@ -1306,6 +1309,7 @@ class _MiniPainter extends CustomPainter {
         canvas,
         Offset(plot.left - 5 - label.width, y - label.height / 2),
       );
+      label.dispose();
     }
 
     // Month starts share the term's time axis across subjects.
@@ -1320,9 +1324,13 @@ class _MiniPainter extends CustomPainter {
         g.x(month) - label.width / 2,
         size.width - label.width,
       );
-      if (left <= lastRight + 8) continue;
+      if (left <= lastRight + 8) {
+        label.dispose();
+        continue;
+      }
       label.paint(canvas, Offset(left, plot.bottom + 5));
       lastRight = left + label.width;
+      label.dispose();
     }
 
     final highlight = HistoryRangeHighlight(

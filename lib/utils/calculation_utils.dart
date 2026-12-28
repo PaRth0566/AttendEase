@@ -3,6 +3,44 @@ double calculatePercentage(int attended, int total) {
   return (attended / total) * 100;
 }
 
+/// Room for the rounding of decimals, far less than one lecture is worth.
+///
+/// 57 of 100 comes out as 56.99999999999999%, which is not under a target of
+/// 57%, and 11 / 0.55 as 19.999999999999996, which is room for 20 lectures.
+const double _rounding = 1e-9;
+
+/// Whether [percent] is at or above [target].
+bool meetsTarget(double percent, double target) =>
+    percent >= target - _rounding;
+
+/// How many of the next lectures can be missed with attendance staying at or
+/// above [target]. 0 when it is under already.
+int lecturesToSpare(int attended, int total, double target) {
+  if (total == 0 ||
+      target <= 0 ||
+      !meetsTarget(calculatePercentage(attended, total), target)) {
+    return 0;
+  }
+  final spare = (attended / (target / 100) - total + _rounding).floor();
+  return spare < 0 ? 0 : spare;
+}
+
+/// How many lectures in a row have to be attended to be back at [target]. 0 when
+/// there is nothing to make up, or no number of lectures would do it.
+int lecturesToAttend(int attended, int total, double target) {
+  if (total == 0 ||
+      target >= 100 ||
+      meetsTarget(calculatePercentage(attended, total), target)) {
+    return 0;
+  }
+  final share = target / 100;
+  return ((share * total - attended) / (1 - share) - _rounding).ceil();
+}
+
+/// `75`, or `72.5` for a target that is not a whole number.
+String targetLabel(double target) =>
+    target.toStringAsFixed(target == target.roundToDouble() ? 0 : 1);
+
 /// The result of a "safe to skip" projection for a single subject.
 class SkipPlan {
   /// How many future lectures can be skipped while staying at or above the
@@ -50,12 +88,8 @@ SkipPlan computeSkipPlan({
   final reqFrac = requiredPercent / 100;
   if (reqFrac <= 0) return SkipPlan.empty;
 
-  final currentPercent = (attended / total) * 100;
-  if (currentPercent < requiredPercent) return SkipPlan.empty;
-
   // Skipping a lecture leaves `attended` unchanged while `total` grows by 1.
-  // Largest x with attended / (total + x) >= reqFrac  ->  attended/reqFrac - total.
-  final maxSkips = ((attended / reqFrac) - total).floor();
+  final maxSkips = lecturesToSpare(attended, total, requiredPercent);
   if (maxSkips <= 0) return SkipPlan.empty;
 
   // Build the subject's weekly footprint from its history.

@@ -85,6 +85,15 @@ enum DayShape {
       BorderRadius.circular(size * 0.27);
 }
 
+/// How a day of several is picked. See [MonthCalendar.pickOf].
+enum DayPick {
+  /// Tapped, or at either end of a range.
+  picked,
+
+  /// Inside a range.
+  between,
+}
+
 /// What the colours of a [MonthCalendar] mean, in a bar for the foot of its
 /// card. The keys are the days in small.
 class CalendarLegend extends StatelessWidget {
@@ -181,6 +190,7 @@ class MonthCalendar extends StatefulWidget {
     required this.selectedDay,
     required this.onDaySelected,
     this.markOf,
+    this.pickOf,
     this.shape = DayShape.square,
     this.swipes = true,
   });
@@ -206,6 +216,9 @@ class MonthCalendar extends StatefulWidget {
   /// Without it the days have no colours, and the selected one is filled with
   /// blue, since there is no colour under it to keep in sight.
   final DayMark? Function(DateTime day)? markOf;
+
+  /// For picking several days or a range, in place of [selectedDay].
+  final DayPick? Function(DateTime day)? pickOf;
   final DayShape shape;
 
   /// Whether a swipe over the days turns the month. Where it does not, the swipe
@@ -819,7 +832,9 @@ class _Days extends StatelessWidget {
     required Color ink,
   }) {
     final bool isToday = DateUtils.isSameDay(day, today);
-    final bool isSelected = DateUtils.isSameDay(day, calendar.selectedDay);
+    final bool isSelected =
+        DateUtils.isSameDay(day, calendar.selectedDay) ||
+        calendar.pickOf?.call(day) != null;
     final Widget number = Text(
       '${day.day}',
       maxLines: 1,
@@ -860,8 +875,22 @@ class _Days extends StatelessWidget {
         ).isBefore(DateUtils.dateOnly(calendar.firstDay)) &&
         !DateUtils.dateOnly(day).isAfter(DateUtils.dateOnly(calendar.lastDay));
     final bool isToday = DateUtils.isSameDay(day, today);
-    final bool isSelected = DateUtils.isSameDay(day, calendar.selectedDay);
+    final DayPick? pick = open ? calendar.pickOf?.call(day) : null;
+    final bool isPicked = pick == DayPick.picked;
+    final bool isSelected =
+        pick != null || DateUtils.isSameDay(day, calendar.selectedDay);
     final DayMark? mark = open ? calendar.markOf?.call(day) : null;
+    BoxDecoration plate = calendar.shape._plate(
+      context,
+      mark,
+      size: _plate,
+      edged: !isSelected,
+    );
+    if (pick != null) {
+      plate = plate.copyWith(
+        color: AppTheme.primaryBlue.withValues(alpha: isPicked ? 1 : 0.2),
+      );
+    }
 
     final Widget face = Center(
       child: AnimatedContainer(
@@ -869,17 +898,14 @@ class _Days extends StatelessWidget {
         width: _plate,
         height: _plate,
         alignment: Alignment.center,
-        decoration: calendar.shape._plate(
-          context,
-          mark,
-          size: _plate,
-          edged: !isSelected,
-        ),
+        decoration: plate,
         child: _number(
           context,
           day,
           today,
-          ink: isToday
+          ink: isPicked
+              ? Colors.white
+              : isToday
               ? blue
               : !open
               ? ink.withValues(alpha: 0.2)

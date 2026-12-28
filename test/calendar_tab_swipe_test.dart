@@ -1,6 +1,4 @@
-// On the Calendar tab a sideways swipe changes the tab from anywhere, the month
-// card too, and the bar's pill moves by exactly as much of a tab as the page
-// moves of a screen.
+// Swipes over the days change months. Outside the grid they change tabs.
 import 'package:attend_ease/database/db_helper.dart';
 import 'package:attend_ease/screens/calendar/calender_screen.dart';
 import 'package:attend_ease/screens/root/root_screen.dart';
@@ -29,10 +27,13 @@ void main() {
     await databaseFactory.deleteDatabase(path);
   });
 
-  testWidgets('a swipe over the month card carries the page and the pill', (
+  testWidgets('only swipes outside the grid move the page and the pill', (
     tester,
   ) async {
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
     SharedPreferences.setMockInitialValues({
+      'semester_start_1': previous.toIso8601String(),
       AppTour.seenKey: true,
       'battery_prompt_shown': true,
     });
@@ -81,8 +82,13 @@ void main() {
       }
     }
 
-    final from = tester.getCenter(card);
+    await tester.drag(card, const Offset(280, 0));
+    await settle();
+    final shown = tester.widget<MonthCalendar>(card).month;
+    expect(DateUtils.isSameMonth(shown, previous), isTrue);
+    expect(location(), '/calendar');
     expect(pill(), 1);
+    final from = tester.getRect(card).bottomCenter + const Offset(0, 12);
 
     // Out and back under one finger: the pill has no motion of its own.
     final finger = await tester.startGesture(from);
@@ -108,7 +114,7 @@ void main() {
     expect(location(), '/profile');
     router.go('/calendar');
     await settle();
-    await tester.dragFrom(tester.getCenter(card), const Offset(280, 0));
+    await tester.dragFrom(from, const Offset(280, 0));
     await settle();
     expect(location(), '/dashboard');
 

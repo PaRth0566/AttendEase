@@ -118,11 +118,20 @@ class _TimetableBodyState extends State<_TimetableBody> {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final narrow = AppBreakpoints.isWebMobile(context);
-    final cols = _columns();
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final width = AppBreakpoints.widthOf(context);
+    final stackActions = width < 166 + 166 * scale;
+    final inlineReset = !narrow && scale <= 1.6;
+    final cols = _editing ? const <_DayColumn>[] : _columns();
+    final save = WebButton(label: 'Save timetable', onPressed: _save);
+    final cancel = WebButton.secondary(
+      label: 'Cancel',
+      onPressed: () => setState(() => _editing = false),
+    );
 
     final page = WebPageScaffold(
       maxWidth: _editing ? 760 : 1240,
-      bottomExtra: _editing ? _barHeight + 12 : 0,
+      bottomExtra: _editing ? (stackActions ? 184 : _barHeight + 12) : 0,
       children: [
         WebScreenHeading(
           title: _editing ? 'Edit timetable' : 'Timetable',
@@ -144,7 +153,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
             padding: EdgeInsets.all(narrow ? 14 : 20),
             child: _Editor(report: report, draft: _draft),
           ),
-          if (narrow && report.hasCustomTimetable) ...[
+          if (!inlineReset && report.hasCustomTimetable) ...[
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerLeft,
@@ -163,7 +172,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
         else ...[
           _Summary(report: report, columns: cols),
           const SizedBox(height: 16),
-          if (narrow)
+          if (narrow || width < 110 + cols.length * 94 * scale)
             _DayList(report: report, columns: cols)
           else
             WebPanel(
@@ -189,29 +198,33 @@ class _TimetableBodyState extends State<_TimetableBody> {
               child: GlassSurface(
                 depth: GlassDepth.bar,
                 radius: BorderRadius.circular(_barHeight / 2),
-                child: SizedBox(
-                  height: _barHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        WebButton(label: 'Save timetable', onPressed: _save),
-                        const SizedBox(width: 12),
-                        WebButton.secondary(
-                          label: 'Cancel',
-                          onPressed: () => setState(() => _editing = false),
-                        ),
-                        const Spacer(),
-                        if (!narrow && report.hasCustomTimetable)
-                          WebLink(
-                            label: 'Reset to detected',
-                            size: 13.5,
-                            color: p.muted,
-                            onTap: _reset,
-                          ),
-                      ],
-                    ),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: _barHeight),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
                   ),
+                  child: stackActions
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [save, cancel],
+                        )
+                      : Row(
+                          children: [
+                            save,
+                            const SizedBox(width: 12),
+                            cancel,
+                            const Spacer(),
+                            if (inlineReset && report.hasCustomTimetable)
+                              WebLink(
+                                label: 'Reset to detected',
+                                size: 13.5,
+                                color: p.muted,
+                                onTap: _reset,
+                              ),
+                          ],
+                        ),
                 ),
               ),
             ),
@@ -238,8 +251,10 @@ class _WeekGrid extends StatelessWidget {
 
     // minuteOfDay -> display time; slots without a time sort first as "—".
     final slots = <int, String>{};
+    final byTime = <(int, int), List<WebLecture>>{};
     for (final c in columns) {
       for (final l in c.lectures) {
+        (byTime[(c.weekday, l.minuteOfDay)] ??= []).add(l);
         slots[l.minuteOfDay] ??= l.time.isEmpty ? '—' : shortTime(l.time);
       }
     }
@@ -296,9 +311,8 @@ class _WeekGrid extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final l in c.lectures.where(
-                            (l) => l.minuteOfDay == m,
-                          ))
+                          for (final l
+                              in byTime[(c.weekday, m)] ?? const <WebLecture>[])
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Text(
@@ -571,14 +585,17 @@ class _EditorState extends State<_Editor> {
     final p = WebPalette.of(context);
     final r = widget.report;
 
+    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final stacked = AppBreakpoints.widthOf(context) < 100 + 280 * scale;
+    final subjectIds = {for (final s in r.subjects) s.id};
     Widget row(int wd, int i) {
       final slot = _draft[wd]![i];
       final timeBtn = InkWell(
         onTap: () => _pickTime(wd, i),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          width: 92,
-          height: 40,
+          width: 92 * scale.clamp(1, 2),
+          constraints: const BoxConstraints(minHeight: 40),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border.all(color: p.ruleStrong),
@@ -593,9 +610,7 @@ class _EditorState extends State<_Editor> {
       final subject = DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           isExpanded: true,
-          value: r.subjects.any((s) => s.id == slot.subjectId)
-              ? slot.subjectId
-              : null,
+          value: subjectIds.contains(slot.subjectId) ? slot.subjectId : null,
           dropdownColor: p.raised,
           style: sans(14, p.ink, weight: FontWeight.w500),
           items: [
@@ -615,21 +630,26 @@ class _EditorState extends State<_Editor> {
           },
         ),
       );
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            timeBtn,
+      final controls = Row(
+        children: [
+          timeBtn,
+          if (stacked)
+            const Spacer()
+          else ...[
             const SizedBox(width: 12),
             Expanded(child: subject),
-            AppTooltipIconButton(
-              glass: true,
-              tooltip: 'Remove lecture',
-              onPressed: () => setState(() => _draft[wd]!.removeAt(i)),
-              icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
-            ),
           ],
-        ),
+          AppTooltipIconButton(
+            glass: true,
+            tooltip: 'Remove lecture',
+            onPressed: () => setState(() => _draft[wd]!.removeAt(i)),
+            icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
+          ),
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: stacked ? Column(children: [controls, subject]) : controls,
       );
     }
 

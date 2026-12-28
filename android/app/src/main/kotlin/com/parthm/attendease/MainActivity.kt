@@ -15,6 +15,7 @@ import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -372,6 +373,16 @@ class MainActivity : FlutterActivity() {
      */
     private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
+        try {
+            readPdfFrom(intent)
+        } catch (error: RuntimeException) {
+            // Any app can start this one with extras it cannot unpack, which
+            // throws. That is not a reason to close.
+            Log.w("AttendEase", "ignored an unreadable intent", error)
+        }
+    }
+
+    private fun readPdfFrom(intent: Intent) {
         // The activity holds onto its intent, so a recreated activity — process
         // death, or any configuration change that outlives the portrait lock —
         // would read the same URI a second time and prompt to import a report

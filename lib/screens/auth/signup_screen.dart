@@ -2,6 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'auth_footer.dart';
 import '../../theme/app_dimens.dart';
 
 import 'package:go_router/go_router.dart';
@@ -30,7 +31,25 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  void _backToLogin() {
+    // Opened from a link there is no login page underneath to go back to.
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/login');
+    }
+  }
+
   Future<void> _signUp() async {
+    if (_isLoading) return;
     if (_emailController.text.trim().isEmpty ||
         _passwordController.text.isEmpty) {
       Haptics.error();
@@ -48,23 +67,24 @@ class _SignupScreenState extends State<SignupScreen> {
       return;
     }
 
+    // Before anything is awaited, so a second tap can't sign up twice.
+    setState(() => _isLoading = true);
     final List<ConnectivityResult> connectivityResult = await (Connectivity()
         .checkConnectivity());
+    if (!mounted) return;
     if (connectivityResult.contains(ConnectivityResult.none)) {
-      if (mounted) {
-        Haptics.error();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No internet connection. Please connect to sign up.'),
-          ),
-        );
-      }
+      setState(() => _isLoading = false);
+      Haptics.error();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No internet connection. Please connect to sign up.'),
+        ),
+      );
       return;
     }
 
-    setState(() => _isLoading = true);
     try {
-      User? user = await _authService.signUpWithEmail(
+      final (:user, :verificationSent) = await _authService.signUpWithEmail(
         _emailController.text.trim(),
         _passwordController.text,
       );
@@ -85,7 +105,7 @@ class _SignupScreenState extends State<SignupScreen> {
               ),
             ),
             content: Text(
-              'Account created! We have sent a verification link to your email.\n\n'
+              '${verificationSent ? 'Account created! We have sent a verification link to your email.' : 'Account created! The verification email could not be sent just now. We will send it again the next time you log in.'}\n\n'
               'Please click the link in your inbox to verify your account. If you do not verify your email, your password will be disabled if you use "Continue with Google" later.',
               style: TextStyle(
                 color: Theme.of(context).textTheme.bodyMedium?.color,
@@ -114,11 +134,16 @@ class _SignupScreenState extends State<SignupScreen> {
       String errorMessage = 'Sign up failed. Please try again.';
 
       if (e.code == 'email-already-in-use') {
-        errorMessage = 'Email or account already exist please login.';
+        errorMessage = 'An account with this email already exists. Please log in.';
       } else if (e.code == 'weak-password') {
         errorMessage = 'Password is too weak. Please use a stronger password.';
       } else if (e.code == 'invalid-email') {
         errorMessage = 'The email address is not formatted correctly.';
+      } else if (e.code == 'too-many-requests') {
+        errorMessage =
+            'Too many attempts. Please wait a few minutes and try again.';
+      } else if (e.code == 'network-request-failed') {
+        errorMessage = 'Network error. Check your connection and try again.';
       } else {
         errorMessage = e.message ?? errorMessage;
       }
@@ -193,6 +218,9 @@ class _SignupScreenState extends State<SignupScreen> {
                       TextField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        autocorrect: false,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,
@@ -205,6 +233,8 @@ class _SignupScreenState extends State<SignupScreen> {
                       TextField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.newPassword],
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,
@@ -230,6 +260,9 @@ class _SignupScreenState extends State<SignupScreen> {
                       TextField(
                         controller: _confirmPasswordController,
                         obscureText: _obscureConfirmPassword,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _signUp(),
+                        autofillHints: const [AutofillHints.newPassword],
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,
@@ -305,26 +338,18 @@ class _SignupScreenState extends State<SignupScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "Already have an account?",
+                      AuthFooter(
+                        prompt: "Already have an account?",
+                        action: TextButton(
+                          onPressed: _backToLogin,
+                          child: Text(
+                            'Log In',
                             style: TextStyle(
-                              color: theme.textTheme.bodyMedium?.color,
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          TextButton(
-                            onPressed: () => context.pop(),
-                            child: Text(
-                              'Log In',
-                              style: TextStyle(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),

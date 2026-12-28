@@ -47,7 +47,7 @@ class WebTermsPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               WebPanel(
-                padding: const EdgeInsets.all(18),
+                padding: EdgeInsets.all(webNarrow(context) ? 14 : 18),
                 child: Text(
                   'By using AttendEase, you agree to these terms. Use your college’s official attendance records when making academic decisions.',
                   style: sans(15, p.ink, height: 1.55),

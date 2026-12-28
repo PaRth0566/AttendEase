@@ -6,6 +6,10 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../utils/calculation_utils.dart' show meetsTarget;
+import '../utils/calculation_utils.dart' as calc;
+import 'pdf_words.dart';
+
 /// One subject's line in the exported attendance report.
 class ReportSubjectRow {
   const ReportSubjectRow({
@@ -30,25 +34,33 @@ class ReportSubjectRow {
 
   /// Same test the on-screen report applies, so the PDF and the screen can never
   /// disagree about which subjects count as met.
-  bool get isOnTrack => percent >= requiredPercent;
+  bool get isOnTrack => meetsTarget(percent, requiredPercent);
 
   /// Lectures that can still be missed while staying at or above
   /// [requiredPercent] — the mirror of [lecturesToAttend].
-  int get lecturesToSpare {
-    final reqFrac = requiredPercent / 100;
-    if (total == 0 || !isOnTrack || reqFrac <= 0) return 0;
-    final spare = ((attended / reqFrac) - total).floor();
-    return spare < 0 ? 0 : spare;
-  }
+  int get lecturesToSpare =>
+      calc.lecturesToSpare(attended, total, requiredPercent);
 
   /// Lectures that must be attended consecutively to climb back to
   /// [requiredPercent].
-  int get lecturesToAttend {
-    final reqFrac = requiredPercent / 100;
-    if (total == 0 || isOnTrack || reqFrac >= 1) return 0;
-    final needed = (((reqFrac * total) - attended) / (1 - reqFrac)).ceil();
-    return needed < 0 ? 0 : needed;
-  }
+  int get lecturesToAttend =>
+      calc.lecturesToAttend(attended, total, requiredPercent);
+}
+
+/// One calendar month of the report's period.
+class ReportMonth {
+  const ReportMonth({
+    required this.month,
+    required this.attended,
+    required this.total,
+  });
+
+  /// Any day in it.
+  final DateTime month;
+  final int attended;
+  final int total;
+
+  double get percent => calc.calculatePercentage(attended, total);
 }
 
 /// Everything the exported PDF needs beyond the subject rows.
@@ -71,6 +83,11 @@ class ReportMeta {
 
   /// The period itself: "Semester 5", "FYJC", or "12 Jan – 3 Mar 2026".
   final String periodLabel;
+
+  /// Whether the figures stop short of today, as a picked range's do. What can
+  /// still be missed follows from the whole term, never from a slice of it, so
+  /// such a report says how much was missed instead.
+  bool get isSlice => periodKind == 'Date range';
 
   final int semester;
   final String collegeType;
@@ -131,10 +148,14 @@ PdfColor get reportColorBad => _Ink.bad;
 PdfColor get reportColorBrand => _Ink.brand;
 
 class _ReportFonts {
-  const _ReportFonts(this.regular, this.bold);
+  const _ReportFonts(this.regular, this.bold, this.letters, this.logo);
 
   final pw.Font regular;
   final pw.Font bold;
+
+  /// The bold face's file, for [PdfWordBook].
+  final ByteData letters;
+  final pw.ImageProvider logo;
 }
 
 /// The bundled Inter faces, loaded once per process.
@@ -154,10 +175,14 @@ Future<_ReportFonts> _loadFonts() async {
   // SemiBold rather than Bold as the bold face: at 9pt body sizes Inter Bold
   // reads as shouting next to Regular, and every emphasised run in this document
   // is short (a name, a percentage, a caption).
-  final bold = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/Inter-SemiBold.ttf'),
+  final letters = await rootBundle.load('assets/fonts/Inter-SemiBold.ttf');
+  final logo = await rootBundle.load('assets/icon/app_icon_small.png');
+  return _cachedFonts = _ReportFonts(
+    regular,
+    pw.Font.ttf(letters),
+    letters,
+    pw.MemoryImage(logo.buffer.asUint8List()),
   );
-  return _cachedFonts = _ReportFonts(regular, bold);
 }
 
 /// The target percentage most subjects share, for the one headline comparison.
@@ -209,7 +234,7 @@ pw.Widget _sectionLabel(String text) {
 }
 
 /// A caption above its value, for the identity strip under the title.
-pw.Widget _metaPair(String label, String value) {
+pw.Widget _metaPair(String label, PdfWords value, PdfWordBook words) {
   return pw.Column(
     crossAxisAlignment: pw.CrossAxisAlignment.start,
     children: [
@@ -223,17 +248,22 @@ pw.Widget _metaPair(String label, String value) {
         ),
       ),
       pw.SizedBox(height: 3),
-      pw.Text(
-        value,
-        style: pw.TextStyle(
-          fontSize: 9.5,
-          color: _Ink.ink,
-          fontWeight: pw.FontWeight.bold,
-        ),
+      pw.ConstrainedBox(
+        constraints: pw.BoxConstraints(maxWidth: value.width),
+        child: words.show(value),
       ),
     ],
   );
 }
+
+/// How the student's own words are set where they appear. The document asks for
+/// each twice, once to have it drawn and once to place it.
+PdfWords _metaWords(String text) =>
+    (text: text, size: 9.5, color: _Ink.ink, width: 235);
+PdfWords _subjectWords(String text, {bool isJunior = false}) =>
+    (text: text, size: 9.5, color: _Ink.ink, width: isJunior ? 250 : 210);
+PdfWords _behindWords(String text) =>
+    (text: text, size: 8.5, color: _Ink.ink, width: 240);
 
 /// A thin horizontal meter with a tick at the required percentage.
 ///
@@ -326,6 +356,7 @@ typedef _Meter = ReportMeter;
 Future<Uint8List> buildAttendanceReportPdf({
   required ReportMeta meta,
   required List<ReportSubjectRow> rows,
+  List<ReportMonth> months = const [],
 }) async {
   final fonts = await _loadFonts();
   final generatedAt = meta.generatedAt ?? DateTime.now();
@@ -338,11 +369,21 @@ Future<Uint8List> buildAttendanceReportPdf({
   }
   final overall = conducted == 0 ? 0.0 : (attended / conducted) * 100;
   final isJunior = meta.collegeType == 'junior';
-  final target = isJunior
-      ? (meta.overallRequiredPercent ?? 75.0)
-      : dominantTarget(rows);
+  // The overall target the app itself uses, so that the two never disagree. It
+  // is not the one for each subject: 71% can be enough for every subject and
+  // still too little overall.
+  final target =
+      meta.overallRequiredPercent ?? (isJunior ? 75.0 : dominantTarget(rows));
   final counted = rows.where((r) => r.total > 0).toList();
   final behind = counted.where((r) => !r.isOnTrack).toList();
+  // Subjects without a lecture have nothing to say, so they come last.
+  rows = [...counted, ...rows.where((r) => r.total == 0)];
+  final words = await PdfWordBook.of([
+    for (final text in [meta.studentName, meta.course, meta.year])
+      _metaWords(text.trim()),
+    for (final r in rows) _subjectWords(r.name, isJunior: isJunior),
+    for (final r in behind) _behindWords(r.name),
+  ], fonts.letters);
 
   final doc = pw.Document(
     title: 'Attendance Report — ${meta.periodLabel}',
@@ -362,7 +403,7 @@ Future<Uint8List> buildAttendanceReportPdf({
         ),
   );
 
-  final identity = _identityStrip(meta);
+  final identity = _identityStrip(meta, words);
 
   doc.addPage(
     pw.MultiPage(
@@ -391,7 +432,7 @@ Future<Uint8List> buildAttendanceReportPdf({
         ),
       ),
       build: (context) => [
-        _masthead(meta, generatedAt),
+        _masthead(meta, generatedAt, fonts.logo),
         if (identity != null) ...[
           pw.SizedBox(height: 12),
           identity,
@@ -405,12 +446,13 @@ Future<Uint8List> buildAttendanceReportPdf({
           subjectCount: counted.length,
           behindCount: behind.length,
           isJunior: isJunior,
+          isSlice: meta.isSlice,
         ),
         if (!isJunior && behind.isNotEmpty) ...[
           pw.SizedBox(height: 10),
-          _actionNote(behind),
+          _actionNote(behind, words, isSlice: meta.isSlice),
         ],
-        pw.SizedBox(height: 22),
+        pw.SizedBox(height: 18),
         _sectionLabel('Subject breakdown'),
         pw.SizedBox(height: 9),
         if (rows.isEmpty)
@@ -426,8 +468,17 @@ Future<Uint8List> buildAttendanceReportPdf({
                     overallPercent: overall,
                     requiredPercent: target,
                   ),
+                  words: words,
                 )
-              : _buildDegreeTable(rows),
+              : _buildDegreeTable(rows, words: words, isSlice: meta.isSlice),
+        if (months.where((m) => m.total > 0).length > 1) ...[
+          pw.SizedBox(height: 18),
+          // On the next page whole, rather than its heading here and its bars
+          // there.
+          pw.Inseparable(child: _monthByMonth(months, target)),
+        ],
+        pw.SizedBox(height: 16),
+        pw.Inseparable(child: _notes()),
       ],
     ),
   );
@@ -523,7 +574,11 @@ pw.Widget _statStrip(List<pw.Widget> items) {
 /// A full-bleed blue slab was the loudest thing on the old page and carried no
 /// information; a rule does the same job of saying "this is the top" without
 /// spending a quarter of the sheet on it.
-pw.Widget _masthead(ReportMeta meta, DateTime generatedAt) {
+pw.Widget _masthead(
+  ReportMeta meta,
+  DateTime generatedAt,
+  pw.ImageProvider logo,
+) {
   return pw.Column(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     children: [
@@ -531,38 +586,33 @@ pw.Widget _masthead(ReportMeta meta, DateTime generatedAt) {
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
-              pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.center,
+              pw.Image(logo, height: 30),
+              pw.SizedBox(width: 9),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Container(
-                    width: 3,
-                    height: 15,
-                    color: _Ink.brand,
-                    margin: const pw.EdgeInsets.only(right: 7),
-                  ),
                   pw.Text(
-                    'AttendEase',
+                    'Attendance Report',
                     style: pw.TextStyle(
-                      fontSize: 15,
+                      fontSize: 16,
                       fontWeight: pw.FontWeight.bold,
                       color: _Ink.ink,
                       letterSpacing: -0.2,
                     ),
                   ),
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'AttendEase',
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      color: _Ink.brand,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
                 ],
-              ),
-              pw.SizedBox(height: 5),
-              pw.Text(
-                'Attendance Report',
-                style: pw.TextStyle(
-                  fontSize: 8,
-                  color: _Ink.muted,
-                  letterSpacing: 1.6,
-                  fontWeight: pw.FontWeight.bold,
-                ),
               ),
             ],
           ),
@@ -595,7 +645,7 @@ pw.Widget _masthead(ReportMeta meta, DateTime generatedAt) {
 
 /// The identity strip. Rendered only for the fields the profile actually holds —
 /// printing "Course: —" three times is worse than printing nothing.
-pw.Widget? _identityStrip(ReportMeta meta) {
+pw.Widget? _identityStrip(ReportMeta meta, PdfWordBook words) {
   final isJunior = meta.collegeType == 'junior';
   final effectiveTerm = meta.term?.isNotEmpty == true
       ? meta.term!
@@ -603,22 +653,22 @@ pw.Widget? _identityStrip(ReportMeta meta) {
 
   final pairs = <pw.Widget>[
     if (meta.studentName.trim().isNotEmpty)
-      _metaPair('Student', meta.studentName.trim()),
-    if (meta.course.trim().isNotEmpty) _metaPair('Course', meta.course.trim()),
-    if (meta.year.trim().isNotEmpty) _metaPair('Year', meta.year.trim()),
-    if (isJunior)
-      _metaPair('Term', effectiveTerm)
-    else
-      _metaPair('Semester', '${meta.semester}'),
+      _metaPair('Student', _metaWords(meta.studentName.trim()), words),
+    if (meta.course.trim().isNotEmpty)
+      _metaPair('Course', _metaWords(meta.course.trim()), words),
+    if (meta.year.trim().isNotEmpty)
+      _metaPair('Year', _metaWords(meta.year.trim()), words),
+    // Otherwise the heading has said it already.
+    if (meta.isSlice)
+      isJunior
+          ? _metaPair('Term', _metaWords(effectiveTerm), words)
+          : _metaPair('Semester', _metaWords('${meta.semester}'), words),
   ];
-  if (pairs.length <= 1) return null;
+  if (pairs.isEmpty) return null;
 
-  final spaced = <pw.Widget>[];
-  for (var i = 0; i < pairs.length; i++) {
-    if (i > 0) spaced.add(pw.SizedBox(width: 26));
-    spaced.add(pairs[i]);
-  }
-  return pw.Row(children: spaced);
+  // Onto a second line where a long name or course needs it, instead of off the
+  // edge of the paper.
+  return pw.Wrap(spacing: 26, runSpacing: 9, children: pairs);
 }
 
 /// The headline: overall percentage, the meter it sits on, and the four figures
@@ -631,8 +681,9 @@ pw.Widget _headline({
   required int subjectCount,
   required int behindCount,
   bool isJunior = false,
+  bool isSlice = false,
 }) {
-  final ok = overall >= target;
+  final ok = meetsTarget(overall, target);
   final accent = ok ? _Ink.good : _Ink.bad;
   final gap = overall - target;
 
@@ -701,23 +752,21 @@ pw.Widget _headline({
                 child: isJunior
                     ? _statStrip([
                         _statItem('$attended / $conducted', 'attended'),
-                        _statItem('${target.toStringAsFixed(0)}%', 'required'),
+                        _statItem('${conducted - attended}', 'missed'),
+                        _statItem('${calc.targetLabel(target)}%', 'required'),
                         _statItem(
-                          ok ? 'ON TRACK' : 'BELOW REQ.',
+                          ok ? 'MET' : 'BELOW',
                           'status',
                           color: ok ? _Ink.good : _Ink.bad,
                         ),
                       ])
                     : _statStrip([
                         _statItem('$attended / $conducted', 'attended'),
-                        _statItem('${target.toStringAsFixed(0)}%', 'target'),
+                        _statItem('${conducted - attended}', 'missed'),
+                        _statItem('${calc.targetLabel(target)}%', 'target'),
                         _statItem(
                           '${subjectCount - behindCount} / $subjectCount',
-                          'on track',
-                        ),
-                        _statItem(
-                          '$behindCount',
-                          'at risk',
+                          'subjects met',
                           color: behindCount > 0 ? _Ink.bad : _Ink.good,
                         ),
                       ]),
@@ -734,30 +783,158 @@ pw.Widget _headline({
         ),
         pw.SizedBox(height: 6),
         pw.Text(
-          conducted == 0
-              ? 'No lectures were conducted in this period, so there is nothing to '
-                    'measure yet.'
-              : isJunior
-                  ? ok
-                      ? 'Clear of the ${target.toStringAsFixed(0)}% overall requirement by '
-                            '${gap.toStringAsFixed(1)} points. The tick on the bar marks '
-                            'the requirement.'
-                      : '${(-gap).toStringAsFixed(1)} points short of the '
-                            '${target.toStringAsFixed(0)}% overall requirement. The tick on the bar '
-                            'marks the requirement.'
-                  : ok
-                      ? 'Clear of the ${target.toStringAsFixed(0)}% target by '
-                            '${gap.toStringAsFixed(1)} points. The tick on the bar marks '
-                            'the target.'
-                      : '${(-gap).toStringAsFixed(1)} points short of the '
-                            '${target.toStringAsFixed(0)}% target. The tick on the bar '
-                            'marks the target.',
-          style: pw.TextStyle(fontSize: 8, color: _Ink.muted),
+          _standing(
+            attended: attended,
+            conducted: conducted,
+            target: target,
+            gap: gap,
+            goal: isJunior ? 'overall requirement' : 'overall target',
+            isSlice: isSlice,
+          ),
+          style: pw.TextStyle(fontSize: 8.5, color: _Ink.body),
         ),
       ],
     ),
   );
 }
+
+/// The headline in a sentence: how far from the target, and what follows.
+String _standing({
+  required int attended,
+  required int conducted,
+  required double target,
+  required double gap,
+  required String goal,
+  required bool isSlice,
+}) {
+  if (conducted == 0) {
+    return 'No lectures were conducted in this period, so there is nothing to '
+        'measure yet.';
+  }
+  final ok = gap >= -1e-9;
+  final points = gap.abs().toStringAsFixed(1);
+  final where = '${calc.targetLabel(target)}% $goal';
+  final standing = points == '0.0'
+      ? '${ok ? 'Right on' : 'Just short of'} the $where.'
+      : ok
+      ? '$points points above the $where.'
+      : '$points points short of the $where.';
+  if (isSlice) return '$standing This report covers the chosen dates only.';
+
+  String lectures(int n) => n == 1 ? 'lecture' : '$n lectures';
+  final spare = calc.lecturesToSpare(attended, conducted, target);
+  final need = calc.lecturesToAttend(attended, conducted, target);
+  if (!ok) {
+    return need == 0
+        ? standing
+        : '$standing Attending the next ${lectures(need)} in a row reaches it.';
+  }
+  return spare == 0
+      ? '$standing The next lecture cannot be missed.'
+      : '$standing The next ${lectures(spare)} can be missed without falling '
+            'below it.';
+}
+
+/// Attendance in each month, against the overall target.
+///
+/// One percentage for a whole term hides which way it is going, and that is the
+/// first thing a parent or a mentor asks.
+pw.Widget _monthByMonth(List<ReportMonth> months, double target) {
+  const double height = 58;
+  // Further back than a year there is no room, and little to learn.
+  final shown = months.length > 12
+      ? months.sublist(months.length - 12)
+      : months;
+  final format = DateFormat(
+    shown.first.month.year == shown.last.month.year ? 'MMM' : "MMM ''yy",
+  );
+  pw.Widget bar(ReportMonth m) {
+    final held = m.total > 0;
+    final color = !held
+        ? _Ink.rule
+        : meetsTarget(m.percent, target)
+        ? _Ink.good
+        : _Ink.bad;
+    return pw.Column(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.SizedBox(
+          height: height + 12,
+          child: pw.Column(
+            mainAxisAlignment: pw.MainAxisAlignment.end,
+            children: [
+              pw.Text(
+                held ? '${m.percent.round()}%' : '—',
+                style: pw.TextStyle(
+                  fontSize: 8,
+                  color: held ? color : _Ink.faint,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Container(
+                width: 26,
+                height: held ? (height * m.percent / 100).clamp(1.5, height) : 1.5,
+                decoration: pw.BoxDecoration(
+                  color: color,
+                  borderRadius: const pw.BorderRadius.vertical(
+                    top: pw.Radius.circular(3),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        pw.Container(height: 0.8, color: _Ink.rule),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          format.format(m.month),
+          style: pw.TextStyle(
+            fontSize: 7.5,
+            color: _Ink.body,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        pw.SizedBox(height: 1),
+        pw.Text(
+          held ? '${m.attended} / ${m.total}' : 'none held',
+          style: pw.TextStyle(fontSize: 7, color: _Ink.faint),
+        ),
+      ],
+    );
+  }
+
+  return pw.Column(
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    children: [
+      _sectionLabel('Month by month'),
+      pw.SizedBox(height: 10),
+      pw.Row(
+        // A few months stay together on the left; a whole year fills the page.
+        children: [
+          for (final m in shown)
+            shown.length > 6
+                ? pw.Expanded(child: bar(m))
+                : pw.SizedBox(width: 72, child: bar(m)),
+        ],
+      ),
+      pw.SizedBox(height: 7),
+      pw.Text(
+        'Green months met the ${calc.targetLabel(target)}% overall target and red '
+        'ones did not.',
+        style: pw.TextStyle(fontSize: 7.5, color: _Ink.muted),
+      ),
+    ],
+  );
+}
+
+/// What the figures leave out, and what they are not.
+pw.Widget _notes() => pw.Text(
+  'Counts lectures marked present or absent. Lectures not updated on SAP yet, and '
+  'ones that were not conducted, are left out. This is the student’s own record, '
+  'not an official document: check it against the college’s.',
+  style: pw.TextStyle(fontSize: 7.5, color: _Ink.muted, lineSpacing: 1.5),
+);
 
 final _juniorBreakdownColumns = <int, pw.TableColumnWidth>{
   0: const pw.FlexColumnWidth(3.8), // subject + meter
@@ -770,15 +947,18 @@ final _juniorBreakdownColumns = <int, pw.TableColumnWidth>{
 pw.Widget buildJuniorTable(
   List<ReportSubjectRow> rows, {
   required PdfColor barColor,
-}) => _buildJuniorTable(rows, barColor: barColor);
+}) => _buildJuniorTable(rows, barColor: barColor, words: PdfWordBook.plain);
 
 @visibleForTesting
-pw.Widget buildDegreeTable(List<ReportSubjectRow> rows) =>
-    _buildDegreeTable(rows);
+pw.Widget buildDegreeTable(
+  List<ReportSubjectRow> rows, {
+  bool isSlice = false,
+}) => _buildDegreeTable(rows, words: PdfWordBook.plain, isSlice: isSlice);
 
 pw.Widget _buildJuniorTable(
   List<ReportSubjectRow> rows, {
   required PdfColor barColor,
+  required PdfWordBook words,
 }) {
   return pw.Table(
     columnWidths: _juniorBreakdownColumns,
@@ -798,7 +978,12 @@ pw.Widget _buildJuniorTable(
         ],
       ),
       for (var i = 0; i < rows.length; i++)
-        _juniorBreakdownRow(rows[i], shade: i.isOdd, barColor: barColor),
+        _juniorBreakdownRow(
+          rows[i],
+          shade: i.isOdd,
+          barColor: barColor,
+          words: words,
+        ),
     ],
   );
 }
@@ -807,11 +992,12 @@ pw.TableRow _juniorBreakdownRow(
   ReportSubjectRow r, {
   required bool shade,
   required PdfColor barColor,
+  required PdfWordBook words,
 }) {
   final hasData = r.total > 0;
 
   pw.Widget cell(pw.Widget child, {bool right = false}) => pw.Padding(
-    padding: pw.EdgeInsets.fromLTRB(0, 8, right ? 0 : 8, 8),
+    padding: pw.EdgeInsets.fromLTRB(0, 7, right ? 0 : 8, 7),
     child: child,
   );
 
@@ -823,15 +1009,7 @@ pw.TableRow _juniorBreakdownRow(
         pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pw.Text(
-              r.name,
-              maxLines: 2,
-              style: pw.TextStyle(
-                fontSize: 9.5,
-                color: _Ink.ink,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
+            words.show(_subjectWords(r.name, isJunior: true)),
             pw.SizedBox(height: 4),
             _Meter(
               value: hasData ? r.percent / 100 : 0,
@@ -878,7 +1056,11 @@ pw.TableRow _juniorBreakdownRow(
   );
 }
 
-pw.Widget _buildDegreeTable(List<ReportSubjectRow> rows) {
+pw.Widget _buildDegreeTable(
+  List<ReportSubjectRow> rows, {
+  required PdfWordBook words,
+  required bool isSlice,
+}) {
   return pw.Table(
     columnWidths: _breakdownColumns,
     children: [
@@ -894,11 +1076,11 @@ pw.Widget _buildDegreeTable(List<ReportSubjectRow> rows) {
           _headCell('Attended', align: pw.TextAlign.center),
           _headCell('Actual', align: pw.TextAlign.center),
           _headCell('Target', align: pw.TextAlign.center),
-          _headCell('Next step', align: pw.TextAlign.right),
+          _headCell(isSlice ? 'Missed' : 'Next step', align: pw.TextAlign.right),
         ],
       ),
       for (var i = 0; i < rows.length; i++)
-        _breakdownRow(rows[i], shade: i.isOdd),
+        _breakdownRow(rows[i], shade: i.isOdd, words: words, isSlice: isSlice),
     ],
   );
 }
@@ -934,19 +1116,27 @@ pw.Widget _headCell(String text, {pw.TextAlign align = pw.TextAlign.left}) {
 /// reading ten numbers — that ranking is the thing the old all-green table could
 /// not express at all. The last column says what to *do*, which is the only
 /// column a student actually acts on.
-pw.TableRow _breakdownRow(ReportSubjectRow r, {required bool shade}) {
+pw.TableRow _breakdownRow(
+  ReportSubjectRow r, {
+  required bool shade,
+  required PdfWordBook words,
+  required bool isSlice,
+}) {
   final hasData = r.total > 0;
   final ok = hasData ? r.isOnTrack : null;
   final accent = !hasData ? _Ink.faint : (r.isOnTrack ? _Ink.good : _Ink.bad);
 
   pw.Widget cell(pw.Widget child, {bool right = false}) => pw.Padding(
-    padding: pw.EdgeInsets.fromLTRB(0, 8, right ? 0 : 8, 8),
+    padding: pw.EdgeInsets.fromLTRB(0, 7, right ? 0 : 8, 7),
     child: child,
   );
 
   final String action;
   if (!hasData) {
     action = 'No lectures held';
+  } else if (isSlice) {
+    final missed = r.total - r.attended;
+    action = missed == 0 ? 'None' : '$missed missed';
   } else if (r.isOnTrack) {
     final spare = r.lecturesToSpare;
     action = spare == 0 ? 'Miss none' : 'Can miss $spare';
@@ -963,15 +1153,7 @@ pw.TableRow _breakdownRow(ReportSubjectRow r, {required bool shade}) {
         pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pw.Text(
-              r.name,
-              maxLines: 2,
-              style: pw.TextStyle(
-                fontSize: 9.5,
-                color: _Ink.ink,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
+            words.show(_subjectWords(r.name)),
             pw.SizedBox(height: 4),
             _Meter(
               value: hasData ? r.percent / 100 : 0,
@@ -1005,7 +1187,7 @@ pw.TableRow _breakdownRow(ReportSubjectRow r, {required bool shade}) {
       ),
       cell(
         pw.Text(
-          '${r.requiredPercent.toStringAsFixed(0)}%',
+          '${calc.targetLabel(r.requiredPercent)}%',
           textAlign: pw.TextAlign.center,
           style: pw.TextStyle(fontSize: 8.5, color: _Ink.muted),
         ),
@@ -1072,12 +1254,16 @@ pw.Widget _runningHead(ReportMeta meta) {
 ///
 /// Capped: past a handful of names the line stops informing and starts wrapping,
 /// and the table above already holds the full list.
-pw.Widget _actionNote(List<ReportSubjectRow> behind) {
+pw.Widget _actionNote(
+  List<ReportSubjectRow> behind,
+  PdfWordBook words, {
+  required bool isSlice,
+}) {
   const shown = 4;
-  final names = behind.take(shown).map((r) => r.name).join(', ');
   final rest = behind.length - shown;
 
   return pw.Container(
+    width: double.infinity,
     padding: const pw.EdgeInsets.fromLTRB(11, 9, 11, 10),
     decoration: pw.BoxDecoration(
       color: _Ink.badWash,
@@ -1097,14 +1283,45 @@ pw.Widget _actionNote(List<ReportSubjectRow> behind) {
             fontWeight: pw.FontWeight.bold,
           ),
         ),
-        pw.SizedBox(height: 3),
-        pw.Text(
-          rest > 0
-              ? '$names, and $rest more — the “next step” column below says what '
-                    'each one needs.'
-              : '$names — the “next step” column below says what each one needs.',
-          style: pw.TextStyle(fontSize: 8.5, color: _Ink.ink),
+        pw.SizedBox(height: 5),
+        pw.Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          crossAxisAlignment: pw.WrapCrossAlignment.center,
+          children: [
+            for (final r in behind.take(shown))
+              pw.Row(
+                mainAxisSize: pw.MainAxisSize.min,
+                children: [
+                  pw.ConstrainedBox(
+                    constraints: const pw.BoxConstraints(maxWidth: 240),
+                    child: words.show(_behindWords(r.name)),
+                  ),
+                  pw.SizedBox(width: 5),
+                  pw.Text(
+                    '${r.percent.toStringAsFixed(1)}%',
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      color: _Ink.bad,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            if (rest > 0)
+              pw.Text(
+                'and $rest more',
+                style: pw.TextStyle(fontSize: 8.5, color: _Ink.body),
+              ),
+          ],
         ),
+        if (!isSlice) ...[
+          pw.SizedBox(height: 5),
+          pw.Text(
+            'The “next step” column below says what each one needs.',
+            style: pw.TextStyle(fontSize: 8, color: _Ink.body),
+          ),
+        ],
       ],
     ),
   );

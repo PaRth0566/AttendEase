@@ -108,7 +108,7 @@
 
        Flutter paints the real field on the canvas underneath, so the overlaid
        element must be visually inert — background and border included. */
-    input,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
     textarea,
     [contenteditable="true"],
     flt-text-editing-host input,
@@ -162,11 +162,16 @@
       place-content: center;
       justify-items: center;
       gap: 16px;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
       background: var(--light), var(--bg-color);
       font-size: 25px;
       letter-spacing: -0.4px;
       z-index: 2;
+      --gutter: 20px;
     }
+
+    @media (min-width: 768px) { #startup-loader:not([hidden]) { --gutter: 32px; } }
+    @media (min-width: 1024px) { #startup-loader:not([hidden]) { --gutter: 64px; } }
 
     .loading-bar {
       width: 110px;
@@ -187,73 +192,165 @@
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      .loading-bar::after {
+      :root:not([data-attendease-effects="lightweight"]) .loading-bar::after {
         animation: loading-slide 1.25s ease-in-out infinite;
       }
       @keyframes loading-slide {
         from { transform: translateX(-44px); }
         to { transform: translateX(110px); }
       }
+      :root:not([data-attendease-effects="lightweight"]) .skeleton i {
+        animation: skeleton-pulse 1.5s ease-in-out infinite alternate;
+      }
+      @keyframes skeleton-pulse {
+        from { opacity: .62; }
+        to { opacity: 1; }
+      }
     }
 
-    [data-attendease-effects="lightweight"] .loading-bar::after {
+    [data-attendease-effects="lightweight"] .loading-bar::after,
+    [data-attendease-effects="lightweight"] .skeleton i {
       animation: none;
     }
 
-    #startup-text { font-size: 15px; letter-spacing: 0; color: var(--muted); }
+    #startup-text { font-size: 15px; letter-spacing: 0; color: var(--muted); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     #startup-text:empty { display: none; }
 
     /* Someone returning to their report sees the shape of their dashboard. */
     .skeleton { display: none; }
-    [data-skeleton] #startup-loader:not([hidden]) { place-content: start center; padding: 104px 20px 0; }
+    [data-skeleton] #startup-loader:not([hidden]) {
+      place-content: start stretch;
+      justify-items: center;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(var(--gutter) + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) calc(var(--gutter) + env(safe-area-inset-left, 0px));
+    }
     [data-skeleton] #startup-loader > :not(.skeleton) { display: none; }
-    [data-skeleton] .skeleton { display: grid; gap: 16px; width: min(1080px, calc(100vw - 40px)); }
-    .skeleton i { display: block; border-radius: 22px; background: var(--pane); }
+    [data-skeleton] .skeleton { display: grid; gap: 16px; width: min(100%, 70rem); }
+    .skeleton i { display: block; border-radius: 22px; background: var(--pane); box-shadow: 0 0 0 1px var(--line); }
+    .skeleton .sk-nav { height: 52px; border-radius: 999px; margin-bottom: 16px; }
+    .skeleton .sk-title { width: min(52%, 22rem); height: 26px; border-radius: 12px; }
+    .skeleton .sk-stat { width: min(34%, 14rem); height: 56px; border-radius: 16px; }
+    .skeleton .sk-meter { width: 100%; height: 10px; border-radius: 999px; }
+    .skeleton .sk-card-a { height: 210px; }
+    .skeleton .sk-card-b { height: 260px; }
+    @media (min-width: 768px) {
+      .skeleton .sk-nav { height: 60px; margin-bottom: 20px; }
+    }
+    @media (max-height: 500px) {
+      [data-skeleton] #startup-loader:not([hidden]) { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+      [data-skeleton] .skeleton { gap: 10px; }
+      .skeleton .sk-nav { margin-bottom: 6px; }
+      .skeleton .sk-card-a { height: 130px; }
+      .skeleton .sk-card-b { height: 160px; }
+    }
 
     #startup-error:not([hidden]) {
       position: fixed;
       inset: 0;
       display: grid;
       place-content: center;
-      padding: 24px;
+      overflow-y: auto;
+      padding: max(16px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
       background: var(--light), var(--bg-color);
       text-align: center;
       z-index: 1;
     }
 
-    #startup-error button {
-      justify-self: center;
-      padding: 10px 18px;
+    .startup-error-card {
+      display: grid;
+      justify-items: center;
+      gap: 16px;
+      width: min(100%, 26rem);
+      padding: clamp(1.4rem, 4vw, 2rem);
+      border-radius: 26px;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    #startup-message {
+      margin: 0;
+      color: var(--ink-color);
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+
+    #file-error {
+      box-sizing: border-box;
+      width: min(26rem, 92vw);
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      padding: 24px;
       border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: var(--pane-shadow);
+      color: var(--ink-color);
+      font: 1rem/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #file-error strong {
+      display: block;
+      margin: 0 0 8px;
+      font: 700 1.15rem/1.3 'Plus Jakarta Sans', system-ui, sans-serif;
+      letter-spacing: -.02em;
+    }
+    #file-error p {
+      margin: 0 0 18px;
+      color: var(--muted);
+    }
+    #file-error form {
+      display: flex;
+      justify-content: flex-end;
+      margin: 0;
+    }
+    #file-error::backdrop { background: rgb(0 0 0 / 38%); }
+    #file-error button, #startup-retry {
+      min-height: 44px;
+      padding: 10px 22px;
+      border: 0;
+      box-shadow: 0 0 0 1px var(--line);
       border-radius: 999px;
       color: var(--ink-color);
       background: var(--control);
-      font: inherit;
+      font: 600 .95rem/1.2 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       cursor: pointer;
+      transition: background-color .15s ease;
+    }
+
+    #file-error button:hover, #startup-retry:hover { background: var(--sunken); }
+    #file-error button:focus-visible, #startup-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (forced-colors: active) {
+      #file-error button, #startup-retry { border: 1px solid ButtonText; }
     }
   </style>
 </head>
 <body>
+  <dialog id="file-error" aria-labelledby="file-error-title" aria-describedby="file-error-desc">
+    <strong id="file-error-title">Couldn’t read the PDF</strong>
+    <p id="file-error-desc">Save the file on this device, then select it again.</p>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </dialog>
   <div id="startup-loader" role="status" aria-label="Loading AttendEase">
     <div aria-hidden="true"><strong>Attend</strong>Ease</div>
     <div class="loading-bar" aria-hidden="true"></div>
     <div id="startup-text"></div>
     <div class="skeleton" aria-hidden="true">
-      <i style="width:52%;height:26px"></i>
-      <i style="width:34%;height:56px"></i>
-      <i style="width:100%;height:10px"></i>
-      <i style="height:210px"></i>
-      <i style="height:260px"></i>
+      <i class="sk-nav"></i>
+      <i class="sk-title"></i>
+      <i class="sk-stat"></i>
+      <i class="sk-meter"></i>
+      <i class="sk-card-a"></i>
+      <i class="sk-card-b"></i>
     </div>
   </div>
-  <section id="startup-error" hidden>
-    <p role="status" id="startup-message">AttendEase is taking longer than expected to open.</p>
-    <button type="button" id="startup-retry">Try again</button>
+  <section id="startup-error" hidden aria-labelledby="startup-message">
+    <div class="startup-error-card glass">
+      <p role="status" id="startup-message">AttendEase is taking longer than expected to open.</p>
+      <button type="button" id="startup-retry" class="glass-edge">Try again</button>
+    </div>
   </section>
   <main id="landing">
+    <a class="skip-link" href="#landing-content">Skip to content</a>
     <header>
       <div class="wrap glass-bar">
-        <div class="brand"><img src="icons/favicon-32.png" width="28" height="28" alt=""><div>Attend<span>Ease</span></div></div>
+        <div class="brand"><img src="assets/assets/icon/app_icon_small.png" width="28" height="28" alt="" decoding="async"><div>Attend<span>Ease</span></div></div>
         <a class="nav" href="/web/faq" data-open>FAQ</a>
         <button class="nav" type="button" data-toggle-theme hidden>
           <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></svg>
@@ -263,7 +360,7 @@
       </div>
     </header>
 
-    <div class="wrap hero">
+    <div class="wrap hero" id="landing-content" tabindex="-1">
       <div>
         <h1>Know which lectures you can miss</h1>
         <p>Import your SVKM SAP attendance report. AttendEase works out how many lectures you can skip in each subject and what a day off will cost you.</p>
@@ -271,15 +368,15 @@
           <label class="button file glass-edge">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
             Import attendance PDF
-            <input type="file" accept="application/pdf,.pdf" aria-label="Import attendance PDF">
+            <input type="file" accept="application/pdf,.pdf" aria-label="Import attendance PDF" aria-describedby="import-note import-problem">
           </label>
           <a class="button glass-edge" href="https://sdc-sppap1.svkm.ac.in:50001/irj/portal" target="_blank" rel="noopener">Get your report from SAP</a>
         </div>
-        <p class="problem" role="alert"></p>
-        <p class="note">No account needed. SAP PDFs are read in this browser and never uploaded. By importing, you accept the <a href="/web/terms" data-open>Terms and Conditions</a>.</p>
+        <p class="problem" id="import-problem" role="alert"></p>
+        <p class="note" id="import-note">No account needed. SAP PDFs are read in this browser and never uploaded. By importing, you accept the <a href="/web/terms" data-open>Terms and Conditions</a>.</p>
       </div>
       <div class="demo glass">
-        <h2 style="font-size:1.3rem">What if you skip on Monday?</h2>
+        <h2>What if you skip on Monday?</h2>
         <p>Sample data. Tick the lectures you’d miss.</p>
         <fieldset aria-label="Sample Monday lectures">
           <label><time>9:00 AM</time>Computer Networks<input type="checkbox" checked></label>
@@ -336,6 +433,7 @@
         <a href="/delete-account">Delete account and data</a>
       </nav>
     </footer>
+    <div class="drop-hint" hidden aria-hidden="true">Drop your SAP PDF to open it</div>
   </main>
   <script src="startup.js"></script>
   <script src="landing.js"></script>
@@ -344,26 +442,35 @@
     // Runs outside Flutter's shadow root so events are always captured.
     var _dragCounter = 0;
 
+    function _hasDraggedFiles(e) {
+      var types = e.dataTransfer && e.dataTransfer.types;
+      return !types || Array.prototype.indexOf.call(types, 'Files') !== -1;
+    }
+
     document.addEventListener('dragenter', function(e) {
+      if (!_hasDraggedFiles(e)) return;
       e.preventDefault();
       _dragCounter++;
       window.dispatchEvent(new CustomEvent('flutter_drag_enter'));
     }, false);
 
     document.addEventListener('dragleave', function(e) {
+      if (!_hasDraggedFiles(e)) return;
       e.preventDefault();
       _dragCounter--;
-      if (_dragCounter <= 0) {
+      if (_dragCounter <= 0 || e.relatedTarget === null) {
         _dragCounter = 0;
         window.dispatchEvent(new CustomEvent('flutter_drag_leave'));
       }
     }, false);
 
     document.addEventListener('dragover', function(e) {
+      if (!_hasDraggedFiles(e)) return;
       e.preventDefault();
     }, false);
 
     document.addEventListener('drop', function(e) {
+      if (!_hasDraggedFiles(e)) return;
       e.preventDefault();
       _dragCounter = 0;
       window.dispatchEvent(new CustomEvent('flutter_drag_leave'));
@@ -374,15 +481,34 @@
       window.attendEaseSendFile(files[0]);
     }, false);
 
+    window.addEventListener('flutter_file_drop_error', function() {
+      var dialog = document.getElementById('file-error');
+      if (dialog && !dialog.open && typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      }
+    });
+
     window.attendEaseSendFile = function(file) {
+      if (!file) return;
       var reader = new FileReader();
       reader.onload = function(evt) {
         // FileReader encodes in the browser without a per-byte JS loop.
-        var data = evt.target.result;
-        var base64 = data.slice(data.indexOf(',') + 1);
+        var data = evt.target && evt.target.result;
+        if (typeof data !== 'string') return;
+        var comma = data.indexOf(',');
         window._flutterDropFileName = file.name;
-        window._flutterDropFileBase64 = base64;
-        window.dispatchEvent(new CustomEvent('flutter_file_dropped'));
+        window._flutterDropFileBase64 = comma >= 0 ? data.slice(comma + 1) : data;
+        // Flutter reads both values synchronously. Release the encoded report
+        // before the planner starts rendering its charts.
+        try {
+          window.dispatchEvent(new CustomEvent('flutter_file_dropped'));
+        } finally {
+          window._flutterDropFileName = null;
+          window._flutterDropFileBase64 = null;
+        }
+      };
+      reader.onerror = function() {
+        window.dispatchEvent(new CustomEvent('flutter_file_drop_error'));
       };
       reader.readAsDataURL(file);
     };

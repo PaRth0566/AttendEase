@@ -2,7 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_core/firebase_core.dart' show Firebase;
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/db_helper.dart';
@@ -130,6 +130,42 @@ class AutoRefreshService {
   // racing would sign in twice.
   static bool _running = false;
 
+  /// Goes up when the data on this device stops belonging to the account a run
+  /// began for: a log-out, or SAP being disconnected.
+  static int _account = 0;
+
+  /// The part of a run that is writing right now, if any.
+  static Future<void>? _writing;
+
+  /// Stops every run from storing anything more, and waits for one that is in
+  /// the middle of it.
+  ///
+  /// A download takes a while. One still going at log-out used to finish after
+  /// the device had been cleared, and left the old account's attendance there
+  /// for whoever logged in next.
+  static Future<void> abandonRuns() async {
+    _account++;
+    await _writing;
+  }
+
+  /// Runs [action], which stores something for the account that was signed in
+  /// when the run began, or throws if that is no longer so.
+  static Future<T> _write<T>(int account, Future<T> Function() action) async {
+    // Nothing is awaited between this check and the start of the work, so
+    // [abandonRuns] always sees one or the other.
+    if (account != _account) throw StateError('The account has changed.');
+    final work = action();
+    _writing = work.then<void>((_) {}, onError: (Object _) {});
+    return work;
+  }
+
+  @visibleForTesting
+  static int get accountForTest => _account;
+
+  @visibleForTesting
+  static Future<T> writeForTest<T>(int account, Future<T> Function() action) =>
+      _write(account, action);
+
   static bool credentialsRejected(SharedPreferences prefs) =>
       prefs.getBool(_rejectedKey) ?? false;
 
@@ -176,8 +212,10 @@ class AutoRefreshService {
     final failed = prefs.getInt(_openFailedKey) ?? 0;
     if (now - failed < _openRetryAfter.inMilliseconds) return false;
     if (!await _store.has()) return false;
+    if (_running) return false; // started while the checks above were read
 
     _running = true;
+    final account = _account;
     try {
       final check = await _scrapeAndImport();
       debugPrint('[AutoRefresh] on open: ${check.message}');
@@ -189,7 +227,7 @@ class AutoRefreshService {
       return check.imported;
     } catch (e) {
       debugPrint('[AutoRefresh] on open failed: $e');
-      if (e is! PortalException || e.code != 'network') {
+      if (account == _account && (e is! PortalException || e.code != 'network')) {
         await prefs.setInt(_openFailedKey, DateTime.now().millisecondsSinceEpoch);
       }
       return false;
@@ -428,6 +466,7 @@ class AutoRefreshService {
     if (semesters.isEmpty) {
       return const FetchResult(FetchOutcome.nothingNew, 'No past semesters to fetch.');
     }
+    final account = _account;
     final creds = await _store.read();
     if (creds == null) {
       return const FetchResult(FetchOutcome.notEnrolled,
@@ -454,7 +493,7 @@ class AutoRefreshService {
     } on PortalException catch (e) {
       // Only the sign-in throws here; per-semester failures come back below.
       if (e.code == 'invalid_credentials') {
-        await prefs.setBool(_rejectedKey, true);
+        if (account == _account) await prefs.setBool(_rejectedKey, true);
         return const FetchResult(FetchOutcome.rejected,
             'The SVKM portal rejected your saved password. Update it in Profile → Auto-Refresh from SAP.');
       }
@@ -463,6 +502,7 @@ class AutoRefreshService {
     } catch (_) {
       return const FetchResult(FetchOutcome.failed, 'Something went wrong. Please try again.');
     }
+    if (account != _account) return _abandoned;
     await prefs.remove(_rejectedKey);
 
     // Each import switches the active semester to the one it wrote; put the
@@ -478,12 +518,15 @@ class AutoRefreshService {
         continue;
       }
       try {
-        final result = await const AttendanceReportSyncService().syncFromBytes(
-          report.bytes,
-          confirmReplace: confirmReplace,
-          expectedSemester: f.semester,
-          updateProfile: false,
-          backup: false,
+        final result = await _write(
+          account,
+          () => const AttendanceReportSyncService().syncFromBytes(
+            report.bytes,
+            confirmReplace: confirmReplace,
+            expectedSemester: f.semester,
+            updateProfile: false,
+            backup: false,
+          ),
         );
         if (result == null) {
           ownerMismatch = true;
@@ -497,6 +540,7 @@ class AutoRefreshService {
         failures[f.semester] = 'could not be imported';
       }
     }
+    if (account != _account) return _abandoned;
     if (openSemester != null) await _openSemester(prefs, openSemester);
     if (imported.isNotEmpty) {
       AppRefreshBus.instance.refreshAll();
@@ -506,6 +550,9 @@ class AutoRefreshService {
 
     return _pastFetchResult(semesters, imported, failures, ownerMismatch);
   }
+
+  static const _abandoned =
+      FetchResult(FetchOutcome.nothingNew, 'The fetch was stopped.');
 
   /// One past semester — see [fetchPastSemesters].
   Future<FetchResult> fetchPastSemester(
@@ -594,6 +641,7 @@ class AutoRefreshService {
   /// the new semester, so without this the old one's last weeks would never
   /// arrive.
   Future<AutoRefreshCheck> _scrapeAndImport({ReportReplaceConfirm? confirmReplace, int? firstFetch, bool manual = false}) async {
+    final account = _account;
     final creds = await _store.read();
     if (creds == null) {
       if (firstFetch != null) throw const FormatException('Reconnect SAP in Profile.');
@@ -607,7 +655,7 @@ class AutoRefreshService {
     try {
       session = await const PortalScraper().signIn(creds.username, creds.password);
     } on PortalException catch (e) {
-      if (e.code != 'invalid_credentials') rethrow;
+      if (e.code != 'invalid_credentials' || account != _account) rethrow;
       // A portal under load shows its login form again to a good password too.
       // In the background, a login that has worked before gets one more try
       // later on before the student is told to change it.
@@ -621,7 +669,7 @@ class AutoRefreshService {
     }
 
     AttendanceReportSyncResult? result;
-    PortalReport report;
+    final PortalReport report;
     String? finalized;
     var wrote = false;
     try {
@@ -637,21 +685,22 @@ class AutoRefreshService {
         // keeps this import from competing with it.
         AppRefreshBus.instance.refreshAll();
       }
-      result = await sync.syncFromBytes(
-        report.bytes,
-        confirmReplace: confirmReplace,
-        expectedSemester: report.semester,
-        skipIfUnchanged: true,
-        backup: false,
-      );
-      await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
-      await prefs.remove(_openFailedKey);
-      await prefs.remove(_rejectedKey);
-      await prefs.remove(_doubtedKey);
-      if (result != null) {
-        await setCurrentSemester(report.semester);
-        wrote = !result.unchanged;
-      }
+      result = await _write(account, () async {
+        final imported = await sync.syncFromBytes(
+          report.bytes,
+          confirmReplace: confirmReplace,
+          expectedSemester: report.semester,
+          skipIfUnchanged: true,
+          backup: false,
+        );
+        await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
+        await prefs.remove(_openFailedKey);
+        await prefs.remove(_rejectedKey);
+        await prefs.remove(_doubtedKey);
+        if (imported != null) await setCurrentSemester(report.semester);
+        return imported;
+      });
+      wrote = result != null && !result.unchanged;
 
       // Only within one college: a login that has moved from a degree semester
       // to a junior term (or back) is a different student's.
@@ -664,12 +713,15 @@ class AutoRefreshService {
         // still pick up.
         try {
           final old = await session.fetch(semester: previous);
-          final oldResult = await sync.syncFromBytes(
-            old.bytes,
-            expectedSemester: previous,
-            updateProfile: false,
-            skipIfUnchanged: true,
-            backup: false,
+          final oldResult = await _write(
+            account,
+            () => sync.syncFromBytes(
+              old.bytes,
+              expectedSemester: previous,
+              updateProfile: false,
+              skipIfUnchanged: true,
+              backup: false,
+            ),
           );
           if (oldResult != null && !oldResult.unchanged) {
             finalized = periodName(previous);
@@ -679,7 +731,7 @@ class AutoRefreshService {
           debugPrint('[AutoRefresh] finalizing ${periodName(previous)} failed: $e');
         }
         // The old semester's import switched the open semester to it.
-        await _openSemester(prefs, report.semester);
+        await _write(account, () => _openSemester(prefs, report.semester));
       }
     } finally {
       session.close();
@@ -731,6 +783,7 @@ class AutoRefreshService {
   /// prove the pair works, else null.
   Future<String?> enroll(String username, String password) async {
     username = username.trim();
+    final account = _account;
     String? warning;
     try {
       await const PortalScraper().verifyLogin(username, password);
@@ -740,6 +793,9 @@ class AutoRefreshService {
       }
       warning = 'Saved, but the portal could not be reached to verify right now.';
     }
+    // Logged out while the portal was being asked: this is not the next
+    // account's login.
+    if (account != _account) throw StateError('The account has changed.');
     await _store.write(username, password);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_openFailedKey);
@@ -751,6 +807,7 @@ class AutoRefreshService {
   }
 
   Future<void> disenroll() async {
+    await abandonRuns();
     await _store.delete();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_pausedKey);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -31,6 +32,7 @@ import '../calendar/calender_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../profile/profile_screen.dart';
 import '../web/web_glass.dart';
+import '../web/web_rendering.dart';
 import 'tab_page_state.dart';
 
 class RootScreen extends StatefulWidget {
@@ -125,6 +127,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   int _tourFirstStep = 0;
   bool _tourRewinding = false;
 
+  /// Whether the tour has the screen, its opening and closing cards included.
+  bool _touring = false;
+
+  void _setTouring(bool value) {
+    if (mounted && _touring != value) setState(() => _touring = value);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -160,11 +169,6 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     );
     AppTour.instance.addListener(_startTour);
     AppTour.instance.onBack = _backTour;
-    // Past the launch frames and the dashboard's first-open progress sweeps
-    // (600 ms), so building the other two tabs lands on a still screen.
-    _prebuildTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted && !_prebuildPages) setState(() => _prebuildPages = true);
-    });
     // The router restores missing account data before this screen opens.
     if (kIsWeb) unawaited(_performSilentSync());
     // First-run: play the tour once after setup, on mobile. (Web users land in
@@ -193,6 +197,23 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Only the web app installs WebRendering. Keep visited tabs alive, but
+    // avoid building unseen pages when the browser is short on resources.
+    if (WebRendering.lightweightOf(context)) {
+      _prebuildTimer?.cancel();
+      _prebuildTimer = null;
+      _prebuildPages = false;
+    } else if (!_prebuildPages) {
+      // Wait until the dashboard's first-open progress sweeps have settled.
+      _prebuildTimer ??= Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _prebuildPages = true);
+      });
+    }
+  }
+
   /// Whether this run of the app has already asked about a sync conflict on its
   /// own. Syncing by hand always asks.
   static bool _askedAboutConflict = false;
@@ -207,9 +228,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       SnackBar(
         duration: const Duration(seconds: 10),
         content: Text(
-          'Your nightly fetch now runs at ${time.format(context)}, so everyone '
-          'doesn\'t load the SVKM portal at once. Change it in Profile → '
-          'Auto-Refresh from SAP.',
+          'Your nightly fetch now runs at ${time.format(context)}. That way '
+          'everyone doesn\'t load the SVKM portal at once. Change it in '
+          'Profile → Auto-Refresh from SAP.',
         ),
       ),
     );
@@ -277,6 +298,18 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // again here would restart the motion the user just finished.
     if (_pageController.hasClients &&
         _pageController.page?.round() != shellIndex) {
+      if (WebRendering.lightweightOf(context)) {
+        // A jump sends scroll notifications synchronously. Wait for the
+        // router to finish building before updating the selected page.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _navTarget == shellIndex &&
+              _pageController.hasClients) {
+            _pageController.jumpToPage(shellIndex);
+          }
+        });
+        return;
+      }
       _pageController.animateToPage(
         shellIndex,
         duration: AppMotion.emphasized,
@@ -293,6 +326,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     if (_tourSegment != -1) return;
     _tourSegment =
         0; // Claim the tour now, so a second request can't start one.
+    _setTouring(true);
     if (_currentIndex != 0) _onTabSelected(0);
     // The dimmed layer stays up from the welcome card to the finish card, so
     // the cut-out can glide between steps instead of the dim flashing on/off.
@@ -382,6 +416,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     await Future<void>.delayed(_pillSettleDelay);
     if (!mounted || _tourSegment != -1) {
       AppTour.closeSpotlight();
+      if (_tourSegment == -1) _setTouring(false);
       return;
     }
     await AppTour.showCard(
@@ -394,7 +429,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       showSkip: false,
     );
     // Unless a replay already started a new tour on the same layer.
-    if (_tourSegment == -1) AppTour.closeSpotlight();
+    if (_tourSegment == -1) {
+      AppTour.closeSpotlight();
+      _setTouring(false);
+    }
   }
 
   /// [keepSpotlight] leaves the dimmed layer up for the finish card, which
@@ -402,7 +440,10 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   void _finishTour({required bool markSeen, bool keepSpotlight = false}) {
     _tourSegment = -1;
     AppTour.instance.active.value = null;
-    if (!keepSpotlight) AppTour.closeSpotlight();
+    if (!keepSpotlight) {
+      AppTour.closeSpotlight();
+      _setTouring(false);
+    }
     if (markSeen) AppTour.markSeen();
     if (mounted && _currentIndex != 0) _onTabSelected(0);
   }
@@ -574,7 +615,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
         // between two screens.
         physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
         // Two viewports either side reaches every tab from any tab.
-        cacheExtent: _prebuildPages ? MediaQuery.sizeOf(context).width * 2 : 0,
+        scrollCacheExtent: ScrollCacheExtent.pixels(
+          _prebuildPages ? MediaQuery.sizeOf(context).width * 2 : 0,
+        ),
         slivers: [
           SliverFillViewport(
             delegate: SliverChildBuilderDelegate(
@@ -659,12 +702,27 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Android's back button on the tabs: out of the tour, then to the Dashboard,
+  /// and from there out of the app, which is left to Android.
+  void _onBack() {
+    if (_touring) {
+      if (AppTour.cancelCard case final cancel?) {
+        cancel();
+      } else if (_tour.isShowcaseRunning) {
+        _tour.dismiss();
+      }
+      return;
+    }
+    if (_currentIndex != 0) _onTabSelected(0);
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: false,
+      canPop: !kIsWeb && !_touring && _arrivedIndex == 0,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
+        if (!kIsWeb) return _onBack();
 
         // 1. Try to pop any sub-screens pushed via Navigator.push (e.g., from Profile)
         final bool handledLocally = await Navigator.maybePop(context);
@@ -974,11 +1032,13 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // Claim the destination before the strip starts moving, so the pages it
     // crosses on the way are recognised as crossings rather than arrivals.
     _navTarget = index;
-    // Not jumpToPage: animating is what makes a tap read as the same motion as
-    // a drag. onPageChanged fires as it settles, so _onPageSettled does the
-    // GoRouter + reload work for both paths. Under "remove animations",
-    // AppMotion.duration collapses to zero, so tap-switching is instant.
-    //
+    if (WebRendering.lightweightOf(context) ||
+        (kIsWeb && MediaQuery.disableAnimationsOf(context))) {
+      // A zero-duration animateToPage is invalid. Jump directly so a far
+      // tap does not construct the intermediate tab just to pass through it.
+      _pageController.jumpToPage(index);
+      return;
+    }
     // Duration scales with the distance so a far tap (Dashboard↔Profile, two
     // pages) does not cover twice the ground in the same time and whip past the
     // middle screen. Scaling is sub-linear — √distance, so a two-page trip runs

@@ -1,6 +1,7 @@
 import 'package:connectivity_plus/connectivity_plus.dart'; // ✅ NEW IMPORT
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/haptics.dart';
@@ -18,8 +19,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final AuthService _authService = AuthService();
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
   Future<void> _resetPassword() async {
-    if (_emailController.text.isEmpty) {
+    if (_isLoading) return;
+    if (_emailController.text.trim().isEmpty) {
       Haptics.error();
       ScaffoldMessenger.of(
         context,
@@ -28,23 +36,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
 
     // ✅ NETWORK CHECK BEFORE STARTING
+    setState(() => _isLoading = true);
     final List<ConnectivityResult> connectivityResult = await (Connectivity()
         .checkConnectivity());
+    if (!mounted) return;
     if (connectivityResult.contains(ConnectivityResult.none)) {
-      if (mounted) {
-        Haptics.error();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'No internet connection. Please connect to reset your password.',
-            ),
+      setState(() => _isLoading = false);
+      Haptics.error();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No internet connection. Please connect to reset your password.',
           ),
-        );
-      }
+        ),
+      );
       return;
     }
 
-    setState(() => _isLoading = true);
     try {
       await _authService.sendPasswordResetEmail(_emailController.text);
 
@@ -57,16 +65,27 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           content: Text('Password reset email sent! Check your inbox.'),
         ),
       );
-      Navigator.pop(context); // Go back to login screen
+      // Go back to the login screen. Opened from a link there is none below.
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/login');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
       String errorMessage =
           'Could not send reset link. Please check your email and try again.';
-      if (e is FirebaseAuthException && e.code == 'user-not-found') {
-        errorMessage = 'User not found';
-      } else if (e.toString().contains('user-not-found')) {
-        errorMessage = 'User not found';
+      if (e is FirebaseAuthException) {
+        errorMessage = switch (e.code) {
+          'user-not-found' => 'No account uses this email.',
+          'invalid-email' => 'The email address is not formatted correctly.',
+          'too-many-requests' =>
+            'Too many attempts. Please wait a few minutes and try again.',
+          'network-request-failed' =>
+            'Network error. Check your connection and try again.',
+          _ => errorMessage,
+        };
       }
 
       Haptics.error();
@@ -120,6 +139,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       TextField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _resetPassword(),
+                        autofillHints: const [AutofillHints.email],
+                        autocorrect: false,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,

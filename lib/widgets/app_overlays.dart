@@ -77,7 +77,9 @@ Future<T?> showAppDialog<T>({
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: maxDialogWidth),
-              child: _GlassDialogTheme(child: Builder(builder: builder)),
+              child: _GlassDialogTheme(
+                child: OneTouchAtATime(child: Builder(builder: builder)),
+              ),
             ),
           ),
         ),
@@ -182,7 +184,9 @@ Future<T?> showAppModalSheet<T>({
       Widget pane(Widget child) => FrostedGlass(
         borderRadius: const BorderRadius.all(Radius.circular(30)),
         color: backgroundColor,
-        child: Material(type: MaterialType.transparency, child: child),
+        child: OneTouchAtATime(
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
       );
 
       // How much of the sheet's own bottom edge the system covers.
@@ -236,6 +240,83 @@ Future<T?> showAppModalSheet<T>({
         ),
       );
     },
+  );
+}
+
+/// Covers the page with [child] while something runs. Call the returned function
+/// when it has finished.
+///
+/// Android's back button closes an ordinary dialog even when a tap beside it
+/// does not. The work then ended by closing "the dialog" again, and took the
+/// page underneath instead, which on a tab left a black screen. This one stays
+/// until it is told to go, and closes itself and nothing else.
+VoidCallback showProgressOverlay(
+  BuildContext context, {
+  Widget child = const Center(
+    child: CircularProgressIndicator(color: Colors.white),
+  ),
+}) {
+  final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
+  ModalRoute<Object?>? route;
+  bool closed = false;
+  showAppDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) {
+      route = ModalRoute.of(dialogContext);
+      return PopScope(canPop: false, child: child);
+    },
+  );
+  return () {
+    if (closed) return;
+    closed = true;
+    if (!navigator.mounted) return;
+    final ModalRoute<Object?>? own = route;
+    // Not built yet, so nothing can have been opened on top of it.
+    if (own == null || own.isCurrent) {
+      navigator.pop();
+    } else if (own.isActive) {
+      navigator.removeRoute(own);
+    }
+  };
+}
+
+extension PopOnce on BuildContext {
+  /// Closes this page or dialog, unless it is already on its way out. Closing
+  /// twice would take the page underneath with it.
+  void popOnce<T extends Object?>([T? result]) {
+    if (ModalRoute.of(this)?.isCurrent ?? false) {
+      Navigator.of(this).pop(result);
+    }
+  }
+}
+
+/// Lets [child] take one finger at a time.
+///
+/// Two fingers on two buttons of a dialog pressed both, and each closed what it
+/// thought was the dialog: the second one closed the page underneath.
+class OneTouchAtATime extends StatefulWidget {
+  const OneTouchAtATime({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<OneTouchAtATime> createState() => _OneTouchAtATimeState();
+}
+
+class _OneTouchAtATimeState extends State<OneTouchAtATime> {
+  final Set<int> _down = {};
+
+  void _lift(PointerEvent event) {
+    if (_down.remove(event.pointer) && mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => setState(() => _down.add(event.pointer)),
+    onPointerUp: _lift,
+    onPointerCancel: _lift,
+    child: AbsorbPointer(absorbing: _down.isNotEmpty, child: widget.child),
   );
 }
 

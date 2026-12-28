@@ -95,6 +95,19 @@ VoidCallback watchWebViewRestored(VoidCallback onRestored) {
       web.window.removeEventListener('attendease-view-restored', listener);
 }
 
+// Only fixed phase names are recorded locally. Never include a route or data.
+void markWebStartup(String phase) {
+  try {
+    web.window.performance.mark('attendease-$phase');
+  } catch (_) {
+    // Timing instrumentation is optional.
+  }
+}
+
+void notifyWebBootFailed() {
+  web.window.dispatchEvent(web.Event('attendease-boot-failed'));
+}
+
 void notifyWebViewReady() {
   web.window.dispatchEvent(web.Event('attendease-view-ready'));
 }
@@ -102,10 +115,6 @@ void notifyWebViewReady() {
 bool prefersLightweightWebEffects() =>
     web.document.documentElement?.getAttribute('data-attendease-effects') ==
     'lightweight';
-
-/// Asked for in the system's accessibility settings.
-bool prefersReducedTransparency() =>
-    web.window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
 
 VoidCallback watchWebEffects(VoidCallback onChanged) {
   final listener = ((web.Event _) => onChanged()).toJS;

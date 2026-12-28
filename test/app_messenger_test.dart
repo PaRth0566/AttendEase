@@ -35,7 +35,8 @@ SnackBar _bar(String text) => SnackBar(content: Text(text));
 
 void main() {
   testWidgets('many taps on Submit show the message once', (tester) async {
-    const message = 'Please fill out both the title and description.';
+    // A toast's title takes no full stop.
+    const message = 'Please fill out both the title and description';
     final submit = find.text('Submit Bug Report');
     await _pump(tester, const BugReportScreen());
     for (var i = 0; i < 8; i++) {

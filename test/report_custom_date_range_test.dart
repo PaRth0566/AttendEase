@@ -22,6 +22,7 @@ import 'package:attend_ease/database/attendance_dao.dart';
 import 'package:attend_ease/database/db_helper.dart';
 import 'package:attend_ease/screens/report/report_screen.dart';
 import 'package:attend_ease/theme/app_theme.dart';
+import 'package:attend_ease/widgets/day_picker.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -133,12 +134,12 @@ void main() {
   Future<void> pickDay(WidgetTester tester, String day) async {
     await tester.tap(
       find.descendant(
-        of: find.byType(DatePickerDialog),
+        of: find.byType(DayPickerDialog),
         matching: find.text(day),
-      ),
+      ).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
   }
 
@@ -235,8 +236,8 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
 
-        final dialog = tester.widget<DatePickerDialog>(
-          find.byType(DatePickerDialog),
+        final dialog = tester.widget<DayPickerDialog>(
+          find.byType(DayPickerDialog),
         );
         expect(dialog.firstDate, DateTime.parse(spanStart));
         expect(dialog.lastDate, DateTime.parse(spanEnd));
@@ -316,7 +317,7 @@ void main() {
       await tester.tap(find.text('Start Date'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byType(DayPickerDialog), findsNothing);
       expect(
         find.textContaining('no date range to pick from'),
         findsOneWidget,

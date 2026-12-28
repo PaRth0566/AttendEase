@@ -1,16 +1,23 @@
-// The first page for a new visitor. The planner is a 3 MB download, so it is
-// fetched quietly in the background and only started when it is needed.
+// The first page for a new visitor. On capable devices with fast networks and
+// versioned immutable builds, warm the planner sequentially only once the
+// visitor shows intent (hover, keyboard focus, or dragging a PDF). Passive
+// reads, low-tier hardware, and slow/metered connections download 0 extra bytes.
 (() => {
   const root = document.documentElement;
   const page = document.getElementById('landing');
+  if (!page) return;
   if (!('landing' in root.dataset)) {
     page.remove();
     return;
   }
 
   const problem = page.querySelector('.problem');
+  const dropHint = page.querySelector('.drop-hint');
+  const warmedUrls = new Set();
   let file;
   let ready = false;
+  let prefetchController;
+  let prefetchPromise;
 
   // Sample term so far: [subject, attended, held]. Matches the 75% target used
   // in the planner.
@@ -37,7 +44,39 @@
   boxes.forEach((box) => box.addEventListener('change', showSample));
   showSample();
 
+  function setDragging(active) {
+    page.toggleAttribute('data-dragging', active);
+    if (dropHint) dropHint.hidden = !active;
+  }
+
+  function isSlowConnection() {
+    const conn = navigator.connection;
+    if (!conn) return false;
+    if (conn.saveData) return true;
+    if (/^(slow-2g|2g|3g)$/.test(conn.effectiveType || '')) return true;
+    if (conn.downlink > 0 && conn.downlink < 1.5) return true;
+    if (conn.rtt > 400) return true;
+    return false;
+  }
+
+  function canPrefetch() {
+    if (ready || !('landing' in root.dataset) || document.hidden) return false;
+    if (root.dataset.attendeaseEffects === 'lightweight') return false;
+    if (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4) return false;
+    if (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) return false;
+    if (isSlowConnection()) return false;
+    const base = window.attendEaseRendererConfig?.entrypointBaseUrl;
+    return typeof base === 'string' && /\/v\/[0-9a-f]+\/$/i.test(base);
+  }
+
+  function cancelPrefetch() {
+    prefetchController?.abort();
+    prefetchController = undefined;
+  }
+
   function leave() {
+    cancelPrefetch();
+    setDragging(false);
     delete root.dataset.landing;
     window.attendEaseBoot();
   }
@@ -53,28 +92,133 @@
   }
 
   function choose(next) {
+    setDragging(false);
     if (!next) return;
-    if (!/\.pdf$/i.test(next.name)) {
+    const isPdf = /\.pdf$/i.test(next.name || '') || next.type === 'application/pdf';
+    if (!isPdf) {
       problem.textContent = 'That isn’t a PDF. Download the report from SAP as a PDF and try again.';
+      return;
+    }
+    if (next.size === 0) {
+      problem.textContent = 'That PDF is empty. Download the report from SAP again and try again.';
       return;
     }
     problem.textContent = '';
     file = next;
-    document.getElementById('startup-loader').setAttribute('aria-label', 'Opening your report');
-    document.getElementById('startup-text').textContent = 'Opening your report…';
+    const loader = document.getElementById('startup-loader');
+    const text = document.getElementById('startup-text');
+    if (loader) loader.setAttribute('aria-label', 'Opening your report');
+    if (text) text.textContent = 'Opening your report…';
     leave();
   }
 
-  page.querySelector('.file input').addEventListener('change', (event) => {
-    choose(event.target.files[0]);
-    event.target.value = '';
-  });
+  async function drainResponse(res) {
+    // Stream chunks to fill the HTTP cache without buffering multi-MB files in
+    // one contiguous ArrayBuffer on the JS heap.
+    const reader = res.body?.getReader?.();
+    if (reader) {
+      try {
+        while (!(await reader.read()).done) { /* Discard chunk reference. */ }
+      } catch (err) {
+        reader.cancel?.().catch?.(() => {});
+        throw err;
+      }
+      return;
+    }
+    await res.arrayBuffer();
+  }
+
+  function canvasKitPrefix() {
+    // Mirror Flutter's flutter_bootstrap.js blink + codec + segmenter checks so
+    // we never download the wrong 5.8-7.2 MB CanvasKit binary.
+    const vendor = navigator.vendor || '';
+    const ua = navigator.userAgent || '';
+    const blink = vendor === 'Google Inc.' || ua.includes('Edg/');
+    const chromium = blink && typeof window.ImageDecoder === 'function' &&
+      typeof Intl.v8BreakIterator === 'function' && typeof Intl.Segmenter === 'function';
+    return `canvaskit/${chromium ? 'chromium/' : ''}`;
+  }
+
+  async function warmAhead() {
+    if (prefetchPromise || !canPrefetch()) return;
+    const base = window.attendEaseRendererConfig.entrypointBaseUrl;
+    const kit = canvasKitPrefix();
+    const urls = ['main.dart.js', `${kit}canvaskit.js`, `${kit}canvaskit.wasm`]
+      .map((name) => base + name)
+      .filter((url) => !warmedUrls.has(url));
+    if (urls.length === 0) return;
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+    prefetchController = controller;
+    prefetchPromise = (async () => {
+      for (const url of urls) {
+        if (controller?.signal.aborted || !canPrefetch()) break;
+        try {
+          const res = await fetch(url, {
+            priority: 'low',
+            cache: 'force-cache',
+            signal: controller?.signal,
+          });
+          if (!res.ok) break;
+          await drainResponse(res);
+          if (!controller?.signal.aborted) warmedUrls.add(url);
+        } catch {
+          break;
+        }
+      }
+    })();
+    try {
+      await prefetchPromise;
+    } finally {
+      if (prefetchController === controller) prefetchController = undefined;
+      prefetchPromise = undefined;
+    }
+  }
+
+  function onIntent(event) {
+    if (event.type === 'pointerover' && event.pointerType === 'touch') return;
+    if (!event.target?.closest?.('a[data-open], .file')) return;
+    warmAhead();
+  }
+
+  function onVisibilityChange() {
+    if (document.hidden) cancelPrefetch();
+  }
+
+  function onConnectionChange() {
+    if (isSlowConnection()) cancelPrefetch();
+  }
+
+  const input = page.querySelector('.file input');
+  if (input) {
+    input.addEventListener('change', (event) => {
+      choose(event.target.files?.[0]);
+      event.target.value = '';
+    });
+  }
+
   page.addEventListener('click', (event) => {
     const link = event.target.closest('a[data-open]');
-    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     open(link.getAttribute('href'));
   });
+  page.addEventListener('pointerover', onIntent, { passive: true });
+  page.addEventListener('focusin', onIntent, { passive: true });
+
+  function dragEnter() {
+    if (!('landing' in root.dataset)) return;
+    setDragging(true);
+    warmAhead();
+  }
+  function dragLeave() {
+    setDragging(false);
+  }
+  window.addEventListener('flutter_drag_enter', dragEnter);
+  window.addEventListener('flutter_drag_leave', dragLeave);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  navigator.connection?.addEventListener?.('change', onConnectionChange);
 
   // Files dropped anywhere on the page come through the bridge in index.html.
   window.attendEaseTakeDrop = (dropped) => {
@@ -84,20 +228,14 @@
   };
   window.addEventListener('attendease-view-ready', () => {
     ready = true;
+    cancelPrefetch();
+    window.removeEventListener('flutter_drag_enter', dragEnter);
+    window.removeEventListener('flutter_drag_leave', dragLeave);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    navigator.connection?.removeEventListener?.('change', onConnectionChange);
+    window.attendEaseTakeDrop = () => false;
     page.remove();
     if (file) window.attendEaseSendFile(file);
+    file = undefined;
   }, { once: true });
-
-  // Warm the browser cache once the page has settled.
-  function fetchAhead() {
-    if (navigator.connection?.saveData) return;
-    const chromium = !!window.chrome && typeof window.ImageDecoder === 'function' &&
-      typeof Intl.v8BreakIterator === 'function';
-    const kit = `canvaskit/${chromium ? 'chromium/' : ''}`;
-    const base = window.attendEaseRendererConfig.entrypointBaseUrl;
-    for (const name of ['main.dart.js', `${kit}canvaskit.js`, `${kit}canvaskit.wasm`]) {
-      fetch(base + name, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
-    }
-  }
-  window.addEventListener('load', () => setTimeout(fetchAhead, 1200), { once: true });
 })();

@@ -15,7 +15,8 @@ import 'glass_group.dart';
 /// dashboard's actions (`GlassDrop`): small enough to swell more and to stretch
 /// any way it is pulled. Without it, the feel is that of "Add record".
 ///
-/// Inside a [GlassGroup] it also runs together with the buttons beside it.
+/// Inside a [GlassGroup] a [round] one also runs together with the round ones
+/// beside it.
 ///
 /// The website keeps its own buttons, which stay still.
 class Jelly extends StatefulWidget {
@@ -63,7 +64,7 @@ class _JellyState extends State<Jelly> with SingleTickerProviderStateMixin {
     value: 0,
   );
   final ValueNotifier<Offset> _lean = ValueNotifier(Offset.zero);
-  final GlassBody _body = GlassBody();
+  late final GlassBody _body = GlassBody(joins: widget.round);
   GlassGroupBox? _group;
   late final Listenable _motion = Listenable.merge([_held, _lean, _body.tug]);
   Offset _start = Offset.zero;
@@ -148,7 +149,14 @@ class _JellyState extends State<Jelly> with SingleTickerProviderStateMixin {
     _body.touch = event.position;
     _limit = _group == null
         ? Offset(_maxLean, _maxLean)
-        : _body.reach(pull, _maxLean * _give);
+        : _body.reach(
+            pull,
+            _maxLean * _give,
+            (context.size ?? Size.zero).center(Offset.zero).scale(
+              _swell * _give,
+              _swell,
+            ),
+          );
     _lean.value = Offset(
       GlassJelly.resist(pull.dx, math.max(1, _limit.dx)),
       GlassJelly.resist(pull.dy, math.max(1, _limit.dy)),

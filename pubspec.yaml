@@ -17,7 +17,6 @@ dependencies:
   intl: ^0.19.0
   sqflite_common_ffi: ^2.3.3
   shared_preferences: ^2.2.3
-  table_calendar: ^3.1.1
 
   # No app code imports this, but do not drop it: the vendored
   # liquid_glass_widgets draws `CupertinoIcons.chevron_forward` and

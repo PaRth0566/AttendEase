@@ -5,6 +5,12 @@
   const softwareKey = 'attendease.canvasKitSoftware';
   let started = false;
   let firstFrame = false;
+  let suspended = false;
+  const inactive = () => suspended || document.hidden;
+  // Fixed event names only. No route, account, report or error payloads.
+  const mark = window.attendEaseMark = phase => {
+    try { performance.mark('attendease-' + phase); } catch { /* optional */ }
+  };
   let graphicsLost = false;
   let startupTimer;
   let recoveryTimer;
@@ -27,17 +33,22 @@
   };
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const reducedTransparency = window.matchMedia('(prefers-reduced-transparency: reduce)');
   const modestDevice = software ||
-    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
-    (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2);
+    (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4) ||
+    (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
   const effects = document.documentElement.dataset;
   let frameSample;
   let nextSample = 0;
   let slowRendering = false;
   let smoothSamples = 0;
 
+  function preferLightweight() {
+    return modestDevice || reducedMotion.matches || reducedTransparency.matches;
+  }
+
   function updateEffects() {
-    const next = modestDevice || reducedMotion.matches || slowRendering
+    const next = preferLightweight() || slowRendering
       ? 'lightweight'
       : 'full';
     if (effects.attendeaseEffects === next) return;
@@ -49,8 +60,8 @@
   // deliver, including OS/browser throttling and dropped frames. Sample only
   // after paint, on resume, or during interaction, with no idle frame loop.
   function sampleFrames() {
-    if (!firstFrame || document.hidden || graphicsLost || modestDevice ||
-        reducedMotion.matches || frameSample !== undefined ||
+    if (!firstFrame || inactive() || graphicsLost ||
+        preferLightweight() || frameSample !== undefined ||
         performance.now() < nextSample) return;
     const intervals = [];
     let previous;
@@ -87,10 +98,12 @@
   }
 
   updateEffects();
-  reducedMotion.addEventListener('change', () => {
-    updateEffects();
-    resetFrameSample();
-  });
+  for (const preference of [reducedMotion, reducedTransparency]) {
+    preference.addEventListener('change', () => {
+      updateEffects();
+      resetFrameSample();
+    });
+  }
   for (const event of ['pointerdown', 'wheel', 'resize']) {
     window.addEventListener(event, sampleFrames, { passive: true });
   }
@@ -101,17 +114,34 @@
     fallback.hidden = false;
   }
 
+  function bootFailed() {
+    if (!started || firstFrame || graphicsLost) return;
+    mark('boot-failed');
+    clearTimeout(startupTimer);
+    showRetry('AttendEase couldn’t load. Check your connection and try again.');
+  }
+
+  window.addEventListener('attendease-boot-failed', bootFailed);
+
+  // With Flutter's callback loader, main.dart.js is an injected script whose
+  // network errors do not reject loader.load(). Ignore unrelated page assets.
+  const entrypoint = new URL('main.dart.js', window.attendEaseRendererConfig.entrypointBaseUrl).href;
+  function scriptFailed(event) {
+    if (event.target?.tagName === 'SCRIPT' && event.target.src === entrypoint) bootFailed();
+  }
+
   function waitForFirstFrame() {
     clearTimeout(startupTimer);
-    if (started && !firstFrame && !graphicsLost && !document.hidden && fallback.hidden) {
+    if (started && !firstFrame && !graphicsLost && !inactive() && fallback.hidden) {
       startupTimer = setTimeout(() => {
+        mark('startup-timeout');
         showRetry('AttendEase is taking longer than expected to open.');
       }, 20000);
     }
   }
 
   function recoverGraphics() {
-    if (document.hidden || recoveryTimer !== undefined || !fallback.hidden) return;
+    if (inactive() || recoveryTimer !== undefined || !fallback.hidden) return;
     try {
       sessionStorage.setItem(softwareKey, '1');
     } catch {
@@ -121,7 +151,7 @@
     // Let the browser paint the recovery screen before reloading this route.
     recoveryTimer = setTimeout(() => {
       recoveryTimer = undefined;
-      if (!document.hidden) location.reload();
+      if (!inactive()) location.reload();
     }, 100);
   }
 
@@ -155,7 +185,7 @@
   }
 
   function resumeView() {
-    if (document.hidden) return;
+    if (inactive()) return;
     if (graphicsLost) {
       recoverGraphics();
     } else if (firstFrame) {
@@ -164,24 +194,32 @@
   }
 
   document.getElementById('startup-retry').addEventListener('click', () => location.reload());
-  document.addEventListener('visibilitychange', () => {
+  function refreshLifecycle() {
     waitForFirstFrame();
     resumeView();
     resetFrameSample();
+  }
+
+  document.addEventListener('visibilitychange', refreshLifecycle);
+  window.addEventListener('pagehide', () => {
+    suspended = true;
+    clearTimeout(recoveryTimer);
+    recoveryTimer = undefined;
+    refreshLifecycle();
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) {
-      resumeView();
-      resetFrameSample();
-    }
+    if (!event.persisted) return;
+    suspended = false;
+    refreshLifecycle();
   });
   window.addEventListener('attendease-view-ready', () => {
     firstFrame = true;
+    window.removeEventListener('error', scriptFailed, true);
     clearTimeout(startupTimer);
     if (!graphicsLost) {
       loader.hidden = true;
       fallback.hidden = true;
-      performance.mark('attendease-view-ready');
+      mark('view-ready');
       sampleFrames();
     }
   }, { once: true });
@@ -191,9 +229,11 @@
   window.attendEaseBoot = () => {
     if (started) return;
     started = true;
+    mark('boot');
+    window.addEventListener('error', scriptFailed, true);
     const script = document.createElement('script');
     script.src = `${build}flutter_bootstrap.js`;
-    script.onerror = () => showRetry('AttendEase couldn’t load. Check your connection and try again.');
+    script.onerror = bootFailed;
     document.head.append(script);
     waitForFirstFrame();
   };

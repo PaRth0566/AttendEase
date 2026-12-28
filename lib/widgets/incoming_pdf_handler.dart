@@ -61,6 +61,9 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   /// Guards against a second PDF stacking a dialog on the first.
   bool _busy = false;
 
+  /// A PDF that arrived while another was being dealt with.
+  IncomingPdf? _next;
+
   StreamSubscription<User?>? _authSub;
 
   @override
@@ -105,7 +108,12 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
 
   /// Routes [pdf] according to how far into the app the user is.
   Future<void> _handle(IncomingPdf pdf) async {
-    if (_busy || !mounted) return;
+    if (!mounted) return;
+    if (_busy) {
+      // One at a time. The newest waits its turn instead of being dropped.
+      _next = pdf;
+      return;
+    }
     _busy = true;
     try {
       // Signed-in only, guest or Google alike — importing writes into a
@@ -135,6 +143,9 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
     } finally {
       _busy = false;
     }
+    final next = _next;
+    _next = null;
+    if (next != null) await _handle(next);
   }
 
   /// Polls briefly for the root navigator to come up. True once it has.
@@ -494,27 +505,26 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
   _ProgressHandle _showProgress({String label = 'Syncing your attendance…'}) {
     final uiContext = _uiContext;
     if (uiContext == null) return _ProgressHandle(null);
-    final navigator = Navigator.of(uiContext, rootNavigator: true);
-    showAppDialog<void>(
-      context: uiContext,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        content: Row(
-          children: [
-            SizedBox.square(
-              dimension: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: Theme.of(dialogContext).colorScheme.primary,
+    return _ProgressHandle(
+      showProgressOverlay(
+        uiContext,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Theme.of(uiContext).colorScheme.primary,
+                ),
               ),
-            ),
-            const SizedBox(width: 18),
-            Expanded(child: Text(label)),
-          ],
+              const SizedBox(width: 18),
+              Expanded(child: Text(label)),
+            ],
+          ),
         ),
       ),
     );
-    return _ProgressHandle(navigator);
   }
 
   /// Shows a message in the app's theme-aware snackbar chip.
@@ -554,17 +564,11 @@ class _IncomingPdfHandlerState extends State<IncomingPdfHandler> {
 
 /// Closes a progress dialog exactly once, whatever path gets there.
 class _ProgressHandle {
-  _ProgressHandle(this._navigator);
+  _ProgressHandle(this._close);
 
   /// Null when there was no navigator to show a dialog on, which makes [close]
   /// a no-op — callers can close unconditionally without checking.
-  final NavigatorState? _navigator;
-  bool _closed = false;
+  final VoidCallback? _close;
 
-  void close() {
-    if (_closed) return;
-    _closed = true;
-    final navigator = _navigator;
-    if (navigator != null && navigator.canPop()) navigator.pop();
-  }
+  void close() => _close?.call();
 }

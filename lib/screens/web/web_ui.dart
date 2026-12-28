@@ -209,6 +209,12 @@ String statusWord(String s) => switch (s) {
 /// Phone-width browser window. Mirrors `AppBreakpoints.isWebMobile`.
 bool webNarrow(BuildContext context) => AppBreakpoints.isWebMobile(context);
 
+/// Avoid covering the active field when a landscape keyboard leaves only a few lines.
+bool webKeyboardCrowdsHeader(BuildContext context) {
+  final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+  return keyboard > 0 && MediaQuery.sizeOf(context).height - keyboard < 240;
+}
+
 /// Compact, equal-width controls with balanced rows and a fixed gap.
 class WebControlGrid extends StatelessWidget {
   const WebControlGrid({
@@ -1004,28 +1010,42 @@ class WebWordmark extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Flexible(
-          child: Text.rich(
-            TextSpan(
-              text: 'Attend',
-              style: display(21, p.ink, weight: FontWeight.w700, spacing: -0.4),
-              children: const [
-                TextSpan(
-                  text: 'Ease',
-                  style: TextStyle(fontWeight: FontWeight.w400),
+          // Fit the logo in the space left by the header actions.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(
+                text: 'Attend',
+                style: display(
+                  21,
+                  p.ink,
+                  weight: FontWeight.w700,
+                  spacing: -0.4,
                 ),
-              ],
+                children: const [
+                  TextSpan(
+                    text: 'Ease',
+                    style: TextStyle(fontWeight: FontWeight.w400),
+                  ),
+                ],
+              ),
+              maxLines: 1,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
     );
     if (onTap == null) return brand;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: brand,
+    return Semantics(
+      link: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: brand,
+        ),
+      ),
     );
   }
 }
@@ -1165,6 +1185,7 @@ class WebPercentField extends StatelessWidget {
   final String? hint;
   final bool enabled;
   final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
 
   const WebPercentField({
     super.key,
@@ -1173,6 +1194,7 @@ class WebPercentField extends StatelessWidget {
     this.hint,
     this.enabled = true,
     this.onSubmitted,
+    this.textInputAction,
   });
 
   @override
@@ -1187,6 +1209,7 @@ class WebPercentField extends StatelessWidget {
       focusNode: focusNode,
       enabled: enabled,
       onSubmitted: onSubmitted,
+      textInputAction: textInputAction,
       keyboardType: TextInputType.number,
       inputFormatters: const <TextInputFormatter>[PercentInputFormatter()],
       textAlign: TextAlign.right,
@@ -1367,37 +1390,53 @@ Future<bool> confirmWeb(
     maxWidth: 440,
     builder: (ctx) {
       final p = WebPalette.of(ctx);
-      return Padding(
-        padding: const EdgeInsets.all(26),
+      void respond(bool choice) {
+        if (ModalRoute.of(ctx)?.isCurrent == true) {
+          Navigator.of(ctx).pop(choice);
+        }
+      }
+
+      return SingleChildScrollView(
+        padding: EdgeInsets.all(webNarrow(ctx) ? 18 : 26),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: display(22, p.ink, weight: FontWeight.w600)),
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: display(22, p.ink, weight: FontWeight.w600),
+              ),
+            ),
             const SizedBox(height: 10),
             Text(message, style: sans(14, p.muted, height: 1.55)),
             const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                WebButton.secondary(
-                  label: 'Cancel',
-                  compact: true,
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                ),
-                const SizedBox(width: 8),
-                danger
-                    ? WebButton.danger(
-                        label: confirmLabel,
-                        compact: true,
-                        onPressed: () => Navigator.of(ctx).pop(true),
-                      )
-                    : WebButton(
-                        label: confirmLabel,
-                        compact: true,
-                        onPressed: () => Navigator.of(ctx).pop(true),
-                      ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  WebButton.secondary(
+                    label: 'Cancel',
+                    compact: true,
+                    onPressed: () => respond(false),
+                  ),
+                  danger
+                      ? WebButton.danger(
+                          label: confirmLabel,
+                          compact: true,
+                          onPressed: () => respond(true),
+                        )
+                      : WebButton(
+                          label: confirmLabel,
+                          compact: true,
+                          onPressed: () => respond(true),
+                        ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1428,7 +1467,7 @@ void showWebToast(BuildContext context, String message) {
     ..showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        width: 360,
+        width: math.min(360.0, MediaQuery.sizeOf(context).width * .92),
         elevation: 0,
         backgroundColor: Colors.transparent,
         padding: EdgeInsets.zero,

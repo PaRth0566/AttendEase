@@ -45,6 +45,10 @@ class _WebFaqPageState extends State<WebFaqPage> {
     final p = WebPalette.of(context);
     final sections = _filtered;
     final searching = _query.trim().isNotEmpty;
+    final count = sections.fold<int>(
+      0,
+      (sum, section) => sum + section.items.length,
+    );
     return WebHelpLayout(
       title: 'Frequently asked questions',
       description:
@@ -52,6 +56,17 @@ class _WebFaqPageState extends State<WebFaqPage> {
       currentPath: '/web/faq',
       children: [
         _searchField(p),
+        if (searching && count > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                count == 1 ? '1 match' : '$count matches',
+                style: sans(14, p.muted),
+              ),
+            ),
+          ),
         if (sections.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 40),
@@ -104,6 +119,7 @@ class _WebFaqPageState extends State<WebFaqPage> {
   Widget _searchField(WebPalette p) {
     return TextField(
       controller: _searchController,
+      textInputAction: TextInputAction.search,
       onChanged: (v) => setState(() {
         _query = v;
         _collapsedMatches.clear();
@@ -215,7 +231,7 @@ class _WebFaqItem extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                 child: Text(
                   item.answer,
-                  style: sans(13.5, p.muted, height: 1.6),
+                  style: sans(15, p.muted, height: 1.55),
                 ),
               ),
           ],

@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
-import 'web_rendering.dart';
-
 /// Gives a page a controller that glides on the mouse wheel.
 ///
 /// A wheel sends whole notches of about 100 pixels, and Flutter jumps by each
@@ -20,12 +18,14 @@ class WebSmoothScroll extends StatefulWidget {
 }
 
 class _WebSmoothScrollState extends State<WebSmoothScroll> {
-  late final _controller = _GlideController(
-    () =>
-        mounted &&
-        WebRendering.duration(context, const Duration(seconds: 1)) !=
-            Duration.zero,
-  );
+  bool _enabled = false;
+  late final _controller = _GlideController(() => _enabled);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _enabled = !MediaQuery.disableAnimationsOf(context);
+  }
 
   @override
   void dispose() {
@@ -87,7 +87,11 @@ class _GlidePosition extends ScrollPositionWithSingleContext {
       minScrollExtent,
       maxScrollExtent,
     );
-    if (goal == pixels || (gliding && goal == _goal)) return;
+    if (goal == pixels) {
+      if (gliding) goIdle();
+      return;
+    }
+    if (gliding && goal == _goal) return;
     _goal = goal;
     final velocity = gliding ? activity!.velocity : 0.0;
     updateUserScrollDirection(

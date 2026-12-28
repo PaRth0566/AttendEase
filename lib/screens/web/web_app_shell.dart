@@ -52,9 +52,9 @@ class _WebAppShellState extends State<WebAppShell> {
     super.initState();
     WebReportStore.instance.addListener(_onStoreChanged);
     // A returning visitor lands here, not on the home page.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => maybePromptAndroidApp(context),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybePromptAndroidApp(context);
+    });
   }
 
   @override
@@ -121,10 +121,12 @@ class _WebAppShellState extends State<WebAppShell> {
         child: Scaffold(
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
-          appBar: PreferredSize(
-            preferredSize: WebNavBar.sizeOf(context),
-            child: _WideHeader(index: index, onSelect: _go),
-          ),
+          appBar: webKeyboardCrowdsHeader(context)
+              ? null
+              : PreferredSize(
+                  preferredSize: WebNavBar.sizeOf(context),
+                  child: _WideHeader(index: index, onSelect: _go),
+                ),
           // Every page's text is selectable and copyable, as on the home page.
           body: SelectionArea(child: widget.navigationShell),
         ),
@@ -136,22 +138,30 @@ class _WebAppShellState extends State<WebAppShell> {
         backgroundColor: Colors.transparent,
         extendBody: true,
         extendBodyBehindAppBar: true,
-        appBar: PreferredSize(
-          preferredSize: WebNavBar.sizeOf(context),
-          child: ValueListenableBuilder(
-            valueListenable: _barVisible,
-            child: _PhoneTopBar(onBrandTap: () => _go(0)),
-            builder: (context, visible, child) => AnimatedSlide(
-              offset: visible ? Offset.zero : const Offset(0, -1.4),
-              duration: WebRendering.duration(
-                context,
-                const Duration(milliseconds: 220),
+        appBar: webKeyboardCrowdsHeader(context)
+            ? null
+            : PreferredSize(
+                preferredSize: WebNavBar.sizeOf(context),
+                child: ValueListenableBuilder(
+                  valueListenable: _barVisible,
+                  child: _PhoneTopBar(onBrandTap: () => _go(0)),
+                  builder: (context, visible, child) => ExcludeFocus(
+                    excluding: !visible,
+                    child: ExcludeSemantics(
+                      excluding: !visible,
+                      child: AnimatedSlide(
+                        offset: visible ? Offset.zero : const Offset(0, -1.4),
+                        duration: WebRendering.duration(
+                          context,
+                          const Duration(milliseconds: 220),
+                        ),
+                        curve: Curves.easeOutCubic,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              curve: Curves.easeOutCubic,
-              child: child,
-            ),
-          ),
-        ),
         body: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
           child: widget.navigationShell,
@@ -237,10 +247,14 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
       Directionality.of(context) == TextDirection.ltr ? 1 : -1;
 
   @override
-  void initState() {
-    super.initState();
-    if (WebSwipeTabs.warmUp) {
-      _warming = Timer(const Duration(milliseconds: 1400), _warm);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (WebRendering.lightweightOf(context) || !WebSwipeTabs.warmUp) {
+      _warming?.cancel();
+      _warming = null;
+      _drawing = null;
+    } else {
+      _warming ??= Timer(const Duration(milliseconds: 1400), _warm);
     }
   }
 
@@ -282,6 +296,7 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
     _offset.value = 0;
     // A swipe has already carried the page here.
     if (_swiped ||
+        WebRendering.lightweightOf(context) ||
         WebRendering.duration(context, _enter.duration!) == Duration.zero) {
       _enter.value = 1;
     } else {
@@ -383,26 +398,29 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
                             (!preview || index != adjacent),
                         child: TickerMode(
                           enabled: index == _index,
-                          child: IgnorePointer(
-                            ignoring: index != _index || _offset.value != 0,
-                            child: ExcludeSemantics(
-                              excluding: index != _index,
-                              child: Opacity(
-                                opacity: index == _drawing ? 0.004 : 1,
-                                child: Transform.translate(
-                                  offset: Offset(
-                                    preview
-                                        ? (index - _index + offset) *
-                                              width *
-                                              direction
-                                        : index == _index
-                                        ? _enterFrom *
-                                              (1 - _enterEase.value) *
-                                              direction
-                                        : 0,
-                                    0,
+                          child: ExcludeFocus(
+                            excluding: index != _index,
+                            child: IgnorePointer(
+                              ignoring: index != _index || _offset.value != 0,
+                              child: ExcludeSemantics(
+                                excluding: index != _index,
+                                child: Opacity(
+                                  opacity: index == _drawing ? 0.004 : 1,
+                                  child: Transform.translate(
+                                    offset: Offset(
+                                      preview
+                                          ? (index - _index + offset) *
+                                                width *
+                                                direction
+                                          : index == _index
+                                          ? _enterFrom *
+                                                (1 - _enterEase.value) *
+                                                direction
+                                          : 0,
+                                      0,
+                                    ),
+                                    child: RepaintBoundary(child: page),
                                   ),
-                                  child: RepaintBoundary(child: page),
                                 ),
                               ),
                             ),
@@ -465,15 +483,28 @@ class _WideHeader extends StatelessWidget {
     final p = WebPalette.of(context);
     final desktop = AppBreakpoints.isWebDesktop(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final widths = [
-      for (final dest in _dests)
-        (TextPainter(
-              text: TextSpan(text: dest.label, style: _label(p.ink)),
-              textDirection: TextDirection.ltr,
-              textScaler: scaler,
-            )..layout()).width.ceilToDouble() +
-            (desktop ? 34 : 24),
-    ];
+    final available =
+        (MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal -
+                2 * _gutter(context))
+            .clamp(0.0, 1120.0);
+    final useFullActions =
+        desktop && scaler.scale(14) <= 16 && available >= 960;
+    final widths = <double>[];
+    for (final dest in _dests) {
+      final painter = TextPainter(
+        text: TextSpan(text: dest.label, style: _label(p.ink)),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout();
+      widths.add(painter.width.ceilToDouble() + (desktop ? 34 : 24));
+      painter.dispose();
+    }
+    // Leave equal room on either side so the tab strip stays centred.
+    final icons =
+        scaler.scale(14) > 22 ||
+        widths.reduce((a, b) => a + b) + (useFullActions ? 600 : 360) >
+            available;
     final name = ListenableBuilder(
       listenable: WebReportStore.instance,
       builder: (context, _) {
@@ -502,22 +533,32 @@ class _WideHeader extends StatelessWidget {
             count: _dests.length,
             selectedIndex: index,
             onSelect: onSelect,
-            height: 42,
-            widths: widths,
+            height: 48,
+            widths: icons ? List.filled(_dests.length, 52.0) : widths,
             semanticLabels: [for (final dest in _dests) dest.label],
             itemBuilder: (context, i, {required lit}) => Center(
-              child: GlassLabel(
-                _dests[i].label,
-                lit: lit,
-                style: _label(lit ? p.accent : p.muted),
-              ),
+              child: icons
+                  ? Tooltip(
+                      message: _dests[i].label,
+                      excludeFromSemantics: true,
+                      child: Icon(
+                        lit ? _dests[i].activeIcon : _dests[i].icon,
+                        size: 21,
+                        color: lit ? p.accent : p.muted,
+                      ),
+                    )
+                  : GlassLabel(
+                      _dests[i].label,
+                      lit: lit,
+                      style: _label(lit ? p.accent : p.muted),
+                    ),
             ),
           ),
           Expanded(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (desktop) ...[
+                if (useFullActions) ...[
                   const SizedBox(width: 12),
                   Flexible(child: name),
                   const SizedBox(width: 12),

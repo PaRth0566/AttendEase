@@ -1,34 +1,69 @@
 (() => {
+  // Standalone legal pages do not load the planner's startup script.
+  const { deviceMemory, hardwareConcurrency } = navigator;
+  const modest = (deviceMemory > 0 && deviceMemory <= 4) ||
+    (hardwareConcurrency > 0 && hardwareConcurrency <= 4);
+  const reduced = window.matchMedia(
+    '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce)'
+  );
+  function updateEffects() {
+    document.documentElement.dataset.attendeaseEffects =
+      modest || reduced.matches ? 'lightweight' : 'full';
+  }
+  updateEffects();
+  reduced.addEventListener('change', updateEffects);
+
   const phone = window.matchMedia('(max-width: 767px)');
   const threshold = 96;
-  const indicator = document.createElement('div');
-  indicator.className = 'legal-refresh';
-  indicator.setAttribute('aria-hidden', 'true');
-  document.body.append(indicator);
-  document.documentElement.classList.add('has-pull-refresh');
+  let indicator;
 
   let start;
   let distance = 0;
   let refreshing = false;
+  let reloadTimer;
+  let attached = false;
+
+  function ensureIndicator() {
+    if (!indicator) {
+      indicator = document.createElement('div');
+      indicator.className = 'legal-refresh';
+      indicator.setAttribute('aria-hidden', 'true');
+    }
+    if (!indicator.parentNode) document.body.append(indicator);
+    return indicator;
+  }
 
   function cancel() {
     start = null;
     distance = 0;
+    if (!indicator) return;
     indicator.classList.remove('is-pulling');
+    indicator.style.removeProperty('--pull-offset');
+    indicator.style.removeProperty('--pull-angle');
   }
 
-  document.addEventListener('touchstart', event => {
+  function reset() {
+    clearTimeout(reloadTimer);
+    reloadTimer = undefined;
+    refreshing = false;
+    indicator?.classList.remove('is-refreshing');
+    cancel();
+  }
+
+  function onTouchStart(event) {
     if (refreshing) return;
     cancel();
-    if (phone.matches && window.scrollY <= 0 && event.touches.length === 1) {
+    const scale = window.visualViewport?.scale ?? 1;
+    if (phone.matches && window.scrollY <= 0 && scale <= 1.01 && event.touches.length === 1) {
       const { clientX: x, clientY: y } = event.touches[0];
       start = { x, y };
     }
-  }, { passive: true });
+  }
 
-  document.addEventListener('touchmove', event => {
+  function onTouchMove(event) {
     if (!start || refreshing) return;
-    if (window.scrollY > 0 || event.touches.length !== 1) {
+    const scale = window.visualViewport?.scale ?? 1;
+    if (window.scrollY > 0 || scale > 1.01 || event.touches.length !== 1) {
       cancel();
       return;
     }
@@ -41,17 +76,18 @@
     }
     distance = dy;
     if (dy <= 12) {
-      indicator.classList.remove('is-pulling');
+      indicator?.classList.remove('is-pulling');
       return;
     }
     if (event.cancelable) event.preventDefault();
+    const el = ensureIndicator();
     const progress = Math.min(1, distance / threshold);
-    indicator.style.setProperty('--pull-offset', `${-24 + 76 * progress}px`);
-    indicator.style.setProperty('--pull-angle', `${360 * progress}deg`);
-    indicator.classList.add('is-pulling');
-  }, { passive: false });
+    el.style.setProperty('--pull-offset', `${-24 + 76 * progress}px`);
+    el.style.setProperty('--pull-angle', `${360 * progress}deg`);
+    el.classList.add('is-pulling');
+  }
 
-  document.addEventListener('touchend', () => {
+  function onTouchEnd() {
     if (!start || refreshing) return;
     if (distance < threshold) {
       cancel();
@@ -59,9 +95,37 @@
     }
     refreshing = true;
     start = null;
-    indicator.classList.add('is-refreshing');
-    window.setTimeout(() => window.location.reload(), 140);
-  }, { passive: true });
+    ensureIndicator().classList.add('is-refreshing');
+    reloadTimer = window.setTimeout(() => window.location.reload(), 140);
+  }
 
-  document.addEventListener('touchcancel', cancel, { passive: true });
+  function syncListeners() {
+    const active = phone.matches;
+    document.documentElement.classList.toggle('has-pull-refresh', active);
+    if (active && !attached) {
+      ensureIndicator();
+      document.addEventListener('touchstart', onTouchStart, { passive: true });
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+      document.addEventListener('touchend', onTouchEnd, { passive: true });
+      document.addEventListener('touchcancel', cancel, { passive: true });
+      attached = true;
+    } else if (!active && attached) {
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('touchend', onTouchEnd);
+      document.removeEventListener('touchcancel', cancel);
+      attached = false;
+      reset();
+      indicator?.remove?.();
+    }
+  }
+
+  syncListeners();
+  phone.addEventListener('change', syncListeners);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !refreshing) cancel();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) reset();
+  });
 })();

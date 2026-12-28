@@ -289,6 +289,15 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
 
   // ✅ NEW: Delete Record Logic
   Future<void> _deleteRecord(int timetableId, String date) async {
+    // Off the list at once: a swiped-away row may not still be there when the
+    // list is next drawn, and the database answers later than that.
+    setState(() {
+      _history = [
+        for (final row in _history)
+          if (row['timetable_entry_id'] != timetableId || row['date'] != date)
+            row,
+      ];
+    });
     await _attendanceDao.deleteAttendance(timetableId, date);
     CloudSyncService().backupDataToCloud(); // Auto-sync
 
@@ -338,7 +347,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
 
     final percent = _total == 0 ? 0.0 : (_attended / _total) * 100;
     final isJunior = _isJunior;
-    final isSafe = percent >= widget.subject.requiredPercent;
+    final isSafe = meetsTarget(percent, widget.subject.requiredPercent);
     final Color percentColor = isJunior
         ? (theme.textTheme.bodyLarge?.color ?? theme.colorScheme.primary)
         : (isSafe ? c.success : c.danger);
@@ -629,7 +638,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                     if (_skippableDates.isNotEmpty) ...[
                                       const SizedBox(height: 6),
                                       Text(
-                                        'Upcoming lectures you can miss and still stay above ${widget.subject.requiredPercent.toStringAsFixed(0)}%:',
+                                        'Upcoming lectures you can miss and still stay above ${targetLabel(widget.subject.requiredPercent)}%:',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -760,33 +769,28 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             horizontal: 20.0,
                             vertical: 8.0,
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          // The hint goes under the heading where the two do
+                          // not fit side by side, instead of cutting both off.
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: AppDimens.space8,
+                            runSpacing: AppDimens.space2,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  'Attendance History',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: theme.textTheme.bodyLarge?.color,
-                                  ),
+                              Text(
+                                'Attendance History',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.textTheme.bodyLarge?.color,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              // ✅ Awesome UX Hint for the user
-                              Flexible(
-                                child: Text(
-                                  'Tap to edit • Swipe to delete',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: theme.textTheme.bodyMedium?.color,
-                                    fontStyle: FontStyle.italic,
-                                  ),
+                              Text(
+                                'Tap to edit • Swipe to delete',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.textTheme.bodyMedium?.color,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
                             ],

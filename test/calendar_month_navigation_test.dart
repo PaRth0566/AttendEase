@@ -47,7 +47,7 @@ void main() {
     await databaseFactory.deleteDatabase(databasePath);
   });
 
-  testWidgets('arrows stop at both month limits, and a swipe turns no month', (tester) async {
+  testWidgets('arrows and swipes respect both month limits', (tester) async {
     final currentMonth = DateTime(now.year, now.month);
     final previousMonth = DateTime(now.year, now.month - 1);
     final nextMonth = DateTime(now.year, now.month + 1);
@@ -94,8 +94,16 @@ void main() {
     await tester.pumpAndSettle();
     expectMonth(currentMonth, back: true, forward: false);
 
-    // The swipe belongs to the tabs: it turns no month, not even one there is.
+    await tester.fling(page, const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+    expectMonth(currentMonth, back: true, forward: false);
     await tester.fling(page, const Offset(400, 0), 1000);
+    await tester.pumpAndSettle();
+    expectMonth(previousMonth, back: false, forward: true);
+    await tester.fling(page, const Offset(400, 0), 1000);
+    await tester.pumpAndSettle();
+    expectMonth(previousMonth, back: false, forward: true);
+    await tester.fling(page, const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
     expectMonth(currentMonth, back: true, forward: false);
 

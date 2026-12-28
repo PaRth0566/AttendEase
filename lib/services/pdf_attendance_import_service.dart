@@ -454,17 +454,24 @@ class PdfAttendanceImportService {
     var end = lastRecorded;
     if (headerEnd != null && headerEnd.isBefore(end)) end = headerEnd;
     if (end.isBefore(start)) return const {};
+    // No report covers years. One whose header says so (a misread or made-up
+    // date) would have the app write a row for every day in between.
+    if (end.difference(start).inDays > _maxCoverageDays) return const {};
 
     final dates = <String>{};
     for (
       var date = start;
       !date.isAfter(end);
-      date = date.add(const Duration(days: 1))
+      // By the calendar, not by 24 hours: a clock change makes a day longer.
+      date = DateTime(date.year, date.month, date.day + 1)
     ) {
       dates.add(_dateKey(date));
     }
     return dates;
   }
+
+  /// Two academic years, twice what the longest report covers.
+  static const _maxCoverageDays = 731;
 
   /// The latest date carrying a usable record, which stands in for "when this
   /// report was generated".

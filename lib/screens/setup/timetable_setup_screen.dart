@@ -12,6 +12,7 @@ import '../../services/cloud_sync_service.dart';
 import '../../services/haptics.dart';
 import '../../services/timetable_service.dart';
 import '../../theme/app_dimens.dart';
+import '../../widgets/app_overlays.dart';
 import '../../widgets/glass_menu_picker.dart';
 import '../../widgets/liquid_tab_bar.dart';
 import '../../widgets/setup_page.dart';
@@ -106,7 +107,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
               ),
             ),
           )
-          .where((s) => s.name != 'Unknown')
+          .where((s) => s.id != null)
           .toList();
       _storedDay = [for (final s in _daySubjects) s.id];
     });
@@ -135,7 +136,7 @@ class _TimetableSetupScreenState extends State<TimetableSetupScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Timetable updated!')));
-      Navigator.pop(context);
+      context.popOnce();
     } else {
       await _completeSetupAndNavigate();
     }

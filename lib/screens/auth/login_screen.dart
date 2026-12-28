@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'auth_footer.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -122,7 +123,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) context.go(AppRouter.accountStoragePath);
       return;
     }
-    if (FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+    if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+      if (mounted) setState(() => _loadingAction = null);
+      return;
+    }
 
     final creationTime = user.metadata.creationTime;
     final lastSignIn = user.metadata.lastSignInTime;
@@ -210,32 +214,35 @@ class _LoginScreenState extends State<LoginScreen> {
 
           // Restore SQLite data (sanitize Firestore num types)
           if (!kIsWeb && db != null) {
-            await db.delete('subjects');
-            await db.delete('timetable');
-            await db.delete('attendance_records');
+            // All or nothing, so a bad row can't leave half of it behind.
+            await db.transaction((txn) async {
+              await txn.delete('subjects');
+              await txn.delete('timetable');
+              await txn.delete('attendance_records');
 
-            for (var row in (data['subjects'] as List<dynamic>? ?? [])) {
-              await db.insert(
-                'subjects',
-                DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
-            }
-            for (var row in (data['timetable'] as List<dynamic>? ?? [])) {
-              await db.insert(
-                'timetable',
-                DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
-            }
-            for (var row
-                in (data['attendance_records'] as List<dynamic>? ?? [])) {
-              await db.insert(
-                'attendance_records',
-                DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
-            }
+              for (var row in (data['subjects'] as List<dynamic>? ?? [])) {
+                await txn.insert(
+                  'subjects',
+                  DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+              }
+              for (var row in (data['timetable'] as List<dynamic>? ?? [])) {
+                await txn.insert(
+                  'timetable',
+                  DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+              }
+              for (var row
+                  in (data['attendance_records'] as List<dynamic>? ?? [])) {
+                await txn.insert(
+                  'attendance_records',
+                  DbUtils.sanitizeRow(Map<String, dynamic>.from(row)),
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+              }
+            });
           }
 
           // Also backup to the new user's Firestore doc so future logins work
@@ -276,7 +283,32 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Whether the phone has a connection to log in over. Says so, and frees the
+  /// buttons again, when it has none.
+  Future<bool> _isOnline() async {
+    if (kIsWeb) return true;
+    var online = true;
+    try {
+      final result = await Connectivity().checkConnectivity();
+      online = !result.contains(ConnectivityResult.none);
+    } catch (error) {
+      // Can't tell. The login itself will report a network failure.
+      debugPrint('Connectivity check failed: $error');
+    }
+    if (!mounted) return false;
+    if (online) return true;
+    setState(() => _loadingAction = null);
+    Haptics.error();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('No internet connection. Please connect to log in.'),
+      ),
+    );
+    return false;
+  }
+
   Future<void> _loginWithEmail() async {
+    if (_isLoading || _isLockedOut) return;
     if (_emailController.text.trim().isEmpty ||
         _passwordController.text.isEmpty) {
       Haptics.error();
@@ -288,25 +320,9 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    if (!kIsWeb) {
-      final List<ConnectivityResult> connectivityResult = await (Connectivity()
-          .checkConnectivity());
-      if (connectivityResult.contains(ConnectivityResult.none)) {
-        if (mounted) {
-          Haptics.error();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'No internet connection. Please connect to log in.',
-              ),
-            ),
-          );
-        }
-        return;
-      }
-    }
-
+    // Before anything is awaited, so a second tap can't start a second login.
     setState(() => _loadingAction = _LoadingAction.email);
+    if (!await _isOnline()) return;
     try {
       User? user = await _authService.signInWithEmail(
         _emailController.text.trim(),
@@ -328,7 +344,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (e.code == 'user-not-found' ||
           e.code == 'wrong-password' ||
           e.code == 'invalid-credential') {
-        errorMessage = 'Email or password incorrect please verify.';
+        errorMessage = 'Incorrect email or password. Please try again.';
       } else if (e.code == 'invalid-email') {
         errorMessage = 'The email address is not formatted correctly.';
       } else if (e.code == 'user-disabled') {
@@ -364,25 +380,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _loginWithGoogle() async {
     if (_isLoading) return;
-    if (!kIsWeb) {
-      final List<ConnectivityResult> connectivityResult = await (Connectivity()
-          .checkConnectivity());
-      if (connectivityResult.contains(ConnectivityResult.none)) {
-        if (mounted) {
-          Haptics.error();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'No internet connection. Please connect to log in.',
-              ),
-            ),
-          );
-        }
-        return;
-      }
-    }
-
+    // Before anything is awaited, so a second tap can't start a second login.
     setState(() => _loadingAction = _LoadingAction.google);
+    if (!await _isOnline()) return;
     try {
       User? user = await _authService.signInWithGoogle();
       await _handlePostLogin(user);
@@ -420,25 +420,9 @@ class _LoginScreenState extends State<LoginScreen> {
   // ✅ NEW: Guest Login Logic
   Future<void> _loginAsGuest() async {
     if (_isLoading) return;
-    if (!kIsWeb) {
-      final List<ConnectivityResult> connectivityResult = await (Connectivity()
-          .checkConnectivity());
-      if (connectivityResult.contains(ConnectivityResult.none)) {
-        if (mounted) {
-          Haptics.error();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'No internet connection. Please connect to log in.',
-              ),
-            ),
-          );
-        }
-        return;
-      }
-    }
-
+    // Before anything is awaited, so a second tap can't start a second login.
     setState(() => _loadingAction = _LoadingAction.guest);
+    if (!await _isOnline()) return;
     try {
       User? user = await _authService.signInGuest();
       if (user == null) {
@@ -529,6 +513,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        autocorrect: false,
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,
@@ -541,6 +528,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _loginWithEmail(),
+                        autofillHints: const [AutofillHints.password],
                         style: theme.textTheme.bodyLarge,
                         decoration: InputDecoration(
                           fillColor: theme.cardColor,
@@ -682,29 +672,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       const SizedBox(height: 32),
 
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "Don't have an account?",
-                            style: TextStyle(
-                              color: theme.textTheme.bodyMedium?.color,
-                            ),
-                          ),
-                          ContainerTransformAnchor(
-                            borderRadius: AppDimens.radiusSm,
-                            child: TextButton(
-                              onPressed: () => context.push('/signup'),
-                              child: Text(
-                                'Sign up',
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                      AuthFooter(
+                        prompt: "Don't have an account?",
+                        action: ContainerTransformAnchor(
+                          borderRadius: AppDimens.radiusSm,
+                          child: TextButton(
+                            onPressed: () => context.push('/signup'),
+                            child: Text(
+                              'Sign up',
+                              style: TextStyle(
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
 
                       const SizedBox(height: 28),

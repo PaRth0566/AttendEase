@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:table_calendar/table_calendar.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/attendance_absence.dart';
 import 'app_overlays.dart';
-import 'app_buttons.dart';
+import 'day_picker.dart';
 import 'glass_group.dart';
+import 'month_calendar.dart';
 
 enum ForecastAbsenceMode {
   recurring,
@@ -293,45 +293,8 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
   late DateTime? _end = widget.plan?.range?.end;
   late DateTime _focused =
       _start ?? (_selected.toList()..sort()).firstOrNull ?? widget.first;
-  late PageController _calendarPages;
-
-  Widget _buildMonthHeader(BuildContext context, DateTime month) {
-    final labels = MaterialLocalizations.of(context);
-    const duration = Duration(milliseconds: 300);
-    const curve = Curves.easeOut;
-    return Row(
-      children: [
-        IconButton(
-          tooltip: labels.previousMonthTooltip,
-          onPressed: DateUtils.isSameMonth(month, widget.first)
-              ? null
-              : () => _calendarPages.previousPage(
-                  duration: duration,
-                  curve: curve,
-                ),
-          icon: const Icon(Icons.chevron_left),
-        ),
-        Expanded(
-          child: Text(
-            labels.formatMonthYear(month),
-            style: Theme.of(context).textTheme.titleMedium,
-            textAlign: TextAlign.center,
-          ),
-        ),
-        IconButton(
-          tooltip: labels.nextMonthTooltip,
-          onPressed: DateUtils.isSameMonth(month, widget.last)
-              ? null
-              : () => _calendarPages.nextPage(duration: duration, curve: curve),
-          icon: const Icon(Icons.chevron_right),
-        ),
-      ],
-    );
-  }
-
-  void _select(DateTime day, DateTime focused) {
+  void _select(DateTime day) {
     setState(() {
-      _focused = focused;
       final date = DateUtils.dateOnly(day);
       if (!widget.rangeMode) {
         if (!_selected.add(date)) _selected.remove(date);
@@ -347,98 +310,42 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
     });
   }
 
+  DayPick? _pickOf(DateTime day) {
+    final date = DateUtils.dateOnly(day);
+    if (!widget.rangeMode) return _selected.contains(date) ? DayPick.picked : null;
+    if (date == _start || date == _end) return DayPick.picked;
+    final (start, end) = (_start, _end);
+    return start != null &&
+            end != null &&
+            date.isAfter(start) &&
+            date.isBefore(end)
+        ? DayPick.between
+        : null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final dayTextStyle = TextStyle(color: colors.onSurface);
-    final selectedDayDecoration = BoxDecoration(
-      color: colors.primary,
-      shape: BoxShape.circle,
-    );
-    final selectedDayTextStyle = TextStyle(
-      color: colors.primary.computeLuminance() < 0.179
-          ? Colors.white
-          : Colors.black,
-      fontWeight: FontWeight.bold,
-    );
     final rangeMode = widget.rangeMode;
     final range = _start != null && _end != null
         ? AbsencePlan.range(_start!, _end!)
         : null;
-    return AlertDialog(
-      title: Text(rangeMode ? 'Pick a date range' : 'Pick specific dates'),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      contentPadding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            range != null
-                ? _selectionLabel(range)
-                : rangeMode
-                ? (_start == null
-                      ? 'Tap the first day off'
-                      : 'Tap the last day off')
-                : 'Tap each day off',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          SizedBox(
-            width: 312,
-            // Bound the calendar's paged layout inside AlertDialog.
-            height: 290 + MediaQuery.textScalerOf(context).scale(24),
-            child: TableCalendar<void>(
-              firstDay: widget.first,
-              lastDay: widget.last,
-              focusedDay: _focused,
-              rowHeight: 38,
-              sixWeekMonthsEnforced: true,
-              rangeSelectionMode: RangeSelectionMode.disabled,
-              rangeStartDay: _start,
-              rangeEndDay: _end,
-              availableGestures: AvailableGestures.horizontalSwipe,
-              headerStyle: const HeaderStyle(
-                formatButtonVisible: false,
-                leftChevronVisible: false,
-                rightChevronVisible: false,
-              ),
-              calendarBuilders: CalendarBuilders(
-                headerTitleBuilder: _buildMonthHeader,
-              ),
-              daysOfWeekStyle: DaysOfWeekStyle(
-                weekdayStyle: dayTextStyle,
-                weekendStyle: dayTextStyle,
-              ),
-              calendarStyle: CalendarStyle(
-                outsideDaysVisible: false,
-                isTodayHighlighted: false,
-                cellMargin: const EdgeInsets.all(4),
-                defaultTextStyle: dayTextStyle,
-                weekendTextStyle: dayTextStyle,
-                disabledTextStyle: TextStyle(
-                  color: colors.onSurface.withValues(alpha: 0.48),
-                ),
-                selectedDecoration: selectedDayDecoration,
-                selectedTextStyle: selectedDayTextStyle,
-                rangeStartDecoration: selectedDayDecoration,
-                rangeEndDecoration: selectedDayDecoration,
-                rangeStartTextStyle: selectedDayTextStyle,
-                rangeEndTextStyle: selectedDayTextStyle,
-                rangeHighlightColor: colors.primary.withValues(alpha: 0.28),
-                withinRangeTextStyle: dayTextStyle.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              selectedDayPredicate: (day) =>
-                  _selected.contains(DateUtils.dateOnly(day)),
-              onCalendarCreated: (controller) => _calendarPages = controller,
-              onPageChanged: (focused) => _focused = focused,
-              onDaySelected: _select,
-            ),
-          ),
-        ],
+    return CalendarDialog(
+      title: rangeMode ? 'Pick a date range' : 'Pick specific dates',
+      note: range != null
+          ? _selectionLabel(range)
+          : rangeMode
+          ? (_start == null ? 'Tap the first day off' : 'Tap the last day off')
+          : 'Tap each day off',
+      calendar: MonthCalendar(
+        firstDay: widget.first,
+        lastDay: widget.last,
+        month: _focused,
+        onMonthChanged: (month) => setState(() => _focused = month),
+        selectedDay: null,
+        pickOf: _pickOf,
+        onDaySelected: _select,
       ),
-      actions: dialogActions([
+      actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -454,7 +361,7 @@ class _AbsenceCalendarDialogState extends State<AbsenceCalendarDialog> {
             rangeMode ? 'Apply range' : 'Apply (${_selected.length})',
           ),
         ),
-      ]),
+      ],
     );
   }
 }

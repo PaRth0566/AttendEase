@@ -30,7 +30,11 @@ Future<void> maybePromptAndroidApp(BuildContext context) async {
     // Storage blocked: prompting once per visit is still fine.
   }
   await Future<void>.delayed(const Duration(milliseconds: 900));
-  if (!context.mounted) return;
+  if (!context.mounted ||
+      ModalRoute.of(context)?.isCurrent == false ||
+      MediaQuery.viewInsetsOf(context).bottom > 0) {
+    return;
+  }
 
   final installed = await showWebSheet<bool>(
     context: context,
@@ -42,9 +46,13 @@ Future<void> maybePromptAndroidApp(BuildContext context) async {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('ON ANDROID?', style: caps(p.muted)),
-            const SizedBox(height: 8),
-            Text('There\'s an app for that.', style: display(24, p.ink, weight: FontWeight.w600)),
+            Semantics(
+              header: true,
+              child: Text(
+                'AttendEase for Android',
+                style: display(24, p.ink, weight: FontWeight.w700),
+              ),
+            ),
             const SizedBox(height: 10),
             Text(
               'Mark attendance every day, open reports straight from the SAP '
@@ -54,7 +62,7 @@ Future<void> maybePromptAndroidApp(BuildContext context) async {
             const SizedBox(height: 22),
             WebButton(
               label: 'Get it on Google Play',
-              leading: const GooglePlayIcon(size: 18),
+              leading: GooglePlayIcon(size: 18, color: p.onAccent),
               onPressed: () => Navigator.of(ctx).pop(true),
             ),
             const SizedBox(height: 8),

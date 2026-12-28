@@ -296,7 +296,8 @@ class _GlassFace extends StatelessWidget {
     round: disc != null,
     enabled: !_off,
     // On its own, a disc is clear glass like the back arrow's. Among others it is
-    // cut from the same glass as they are, so that they can run together.
+    // cut from the same glass as they are, so that it matches the ones with words
+    // and can run together with the ones without.
     glass: disc != null && GlassGroup.maybeOf(context) == null
         ? GlassDisc(
             size: disc!,

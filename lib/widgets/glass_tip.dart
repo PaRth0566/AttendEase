@@ -321,50 +321,14 @@ class _Swatch extends StatelessWidget {
   );
 }
 
-/// How far above a touch a tip stays. The touch is the middle of the fingertip,
-/// which hides about 25 points more above it.
-const double tipFingerClearance = 40;
+/// How far above a graph its tip stays. A touch is the middle of the fingertip,
+/// which hides about 25 points more above it, so even a finger on the graph's
+/// top edge leaves the tip in sight.
+const double tipFingerClearance = 28;
 
-/// Where a graph's tip goes so that no finger hides it: where it [wants] to be,
-/// or as much higher as the fingers need. The hand is always below them, so it
-/// never goes there.
-///
-/// Where there is no room above, inside [room], it moves beside the fingers.
-/// Failing that too, it rises to [screenTop], over the status bar.
-Rect tipClearOfFingers({
-  required Rect wants,
-  required Iterable<Offset> fingers,
-  required Rect room,
-  required double screenTop,
-}) {
-  double top = wants.top;
-  for (final Offset finger in fingers) {
-    top = math.min(top, finger.dy - tipFingerClearance - wants.height);
-  }
-  final Offset spot = Offset(wants.left, math.max(top, room.top));
-  if (top >= room.top || fingers.isEmpty) return spot & wants.size;
-
-  // Low enough to be hidden. A finger is narrower than it is tall.
-  const double side = 32;
-  final double right =
-      fingers.map((finger) => finger.dx).reduce(math.max) + side;
-  final double left =
-      fingers.map((finger) => finger.dx).reduce(math.min) - side - wants.width;
-  final bool fitsRight = right + wants.width <= room.right;
-  final bool fitsLeft = left >= room.left;
-  if (fitsLeft || fitsRight) {
-    // The nearer to where it was, the less it jumps.
-    final bool goesRight =
-        fitsRight &&
-        (!fitsLeft || (right - wants.left).abs() < (left - wants.left).abs());
-    return Offset(goesRight ? right : left, room.top) & wants.size;
-  }
-  return Offset(wants.left, math.max(top, screenTop)) & wants.size;
-}
-
-/// Carries a graph's [tip] after the finger on springs, and keeps it out from
-/// under the [fingers]. It stretches a little as it speeds up, swells out of
-/// the point it belongs to, and grows from one size to the next.
+/// Carries a graph's [tip] after the finger on springs. It stretches a little as
+/// it speeds up, swells out of the point the [fingers] are on, and grows from
+/// one size to the next.
 ///
 /// It is drawn over the whole page, so that a graph scrolled up to the page's
 /// title does not lose its tip behind it.
@@ -510,28 +474,17 @@ class _LiquidTipLayerState extends State<LiquidTipLayer>
     final RenderObject? page = overlay.context.findRenderObject();
     if (box is! RenderBox || page is! RenderBox) return;
     final Offset origin = box.globalToLocal(page.localToGlobal(Offset.zero));
-    final Rect screen = (origin & page.size).deflate(4);
-    final double statusBar = MediaQuery.viewPaddingOf(overlay.context).top;
+    final double screenTop = origin.dy + 4;
 
     final List<Offset> fingers = [
       for (final Offset touch in widget.fingers.value) box.globalToLocal(touch),
     ];
-    final Rect wants = Rect.fromLTWH(
+    // A graph scrolled to the top of the screen has its tip over the status bar.
+    final Rect target = Rect.fromLTWH(
       tip.left!,
-      tip.top!,
+      math.max(tip.top!, screenTop),
       tip.width!,
       tip.height!,
-    );
-    final Rect target = tipClearOfFingers(
-      wants: wants,
-      fingers: fingers,
-      room: Rect.fromLTRB(
-        screen.left + 4,
-        screen.top + statusBar,
-        screen.right - 4,
-        screen.bottom,
-      ),
-      screenTop: screen.top,
     );
     final Rect? before = _target;
     _target = target;

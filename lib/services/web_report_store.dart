@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:intl/intl.dart';
-
 import '../models/attendance_schedule.dart';
 import '../models/subject.dart';
 import '../utils/attendance_absence.dart';
@@ -153,22 +151,69 @@ class WebReport implements ProjectionSchedule {
   /// Junior college is held to a flat 75% overall, as on mobile.
   double get effectiveOverallTarget => isJunior ? 75.0 : overallTarget;
 
-  int get editedCount => lectures.where((l) => l.isEdited).length;
+  late final int editedCount = lectures.where((l) => l.isEdited).length;
 
-  int get simulatedCount => lectures.where((l) => l.simulated).length;
+  late final int simulatedCount = lectures.where((l) => l.simulated).length;
 
-  /// The last day the report itself covers. Days after it can be simulated.
-  @override
-  late final DateTime? lastRecordedDay = _findLastRecordedDay();
+  /// Weekday -> (present, held), including simulated marks.
+  late final Map<int, (int, int)> weekdayCounts = _weekdayCounts();
 
-  DateTime? _findLastRecordedDay() {
+  Map<int, (int, int)> _weekdayCounts() {
+    final byWeekday = <int, (int, int)>{};
+    for (final l in lectures) {
+      if (l.status != 'P' && l.status != 'A') continue;
+      final d = l.day;
+      if (d == null) continue;
+      final (a, t) = byWeekday[d.weekday] ?? (0, 0);
+      byWeekday[d.weekday] = (a + (l.status == 'P' ? 1 : 0), t + 1);
+    }
+    return Map.unmodifiable(byWeekday);
+  }
+
+  /// The first day with a counted (`P` or `A`) lecture, matching
+  /// `runningAttendance`.
+  late final DateTime? firstCountedDay = _findFirstCountedDay();
+
+  DateTime? _findFirstCountedDay() {
+    DateTime? first;
+    for (final l in lectures) {
+      if (l.status != 'P' && l.status != 'A') continue;
+      final d = l.day;
+      if (d != null && (first == null || d.isBefore(first))) first = d;
+    }
+    return first;
+  }
+
+  /// The last day anything is marked in the report, simulated days included.
+  late final DateTime? lastMarkedDay = _findLastMarkedDay();
+
+  DateTime? _findLastMarkedDay() {
     DateTime? last;
     for (final l in lectures) {
-      if (l.simulated) continue;
       final d = l.day;
       if (d != null && (last == null || d.isAfter(last))) last = d;
     }
     return last;
+  }
+
+  /// The first day the report itself covers (excluding simulated rows).
+  late final DateTime? firstRecordedDay = _findExtremeRecordedDay(latest: false);
+
+  /// The last day the report itself covers. Days after it can be simulated.
+  @override
+  late final DateTime? lastRecordedDay = _findExtremeRecordedDay(latest: true);
+
+  DateTime? _findExtremeRecordedDay({required bool latest}) {
+    DateTime? extreme;
+    for (final l in lectures) {
+      if (l.simulated) continue;
+      final d = l.day;
+      if (d == null) continue;
+      if (extreme == null || (latest ? d.isAfter(extreme) : d.isBefore(extreme))) {
+        extreme = d;
+      }
+    }
+    return extreme;
   }
 
   bool canSimulate(DateTime day) {
@@ -181,8 +226,21 @@ class WebReport implements ProjectionSchedule {
   /// out of recent history, so slots that moved mid-semester are already
   /// dropped. A subject held twice that day gets a `_2` date suffix, the same
   /// scheme the parser uses for real rows.
-  List<WebLecture> expectedOn(DateTime day) =>
-      _expectedOn(day, weeklySlots);
+  List<WebLecture> expectedOn(DateTime day) {
+    final slots = _orderedWeek[day.weekday];
+    if (slots == null || slots.isEmpty) return const [];
+    final base = formatIsoDay(day);
+    return [
+      for (final (slot, occurrence) in slots)
+        WebLecture(
+          date: occurrence == 1 ? base : '${base}_$occurrence',
+          subjectId: slot.subjectId,
+          time: slot.time,
+          status: 'NU',
+          simulated: true,
+        ),
+    ];
+  }
 
   /// The next [count] timetable slots after [from], up to the term end.
   List<WebLecture> nextScheduled(DateTime from, int count) {
@@ -197,7 +255,7 @@ class WebReport implements ProjectionSchedule {
     for (var d = DateTime(from.year, from.month, from.day + 1);
         slots.length < count && (end == null || !d.isAfter(end));
         d = DateTime(d.year, d.month, d.day + 1)) {
-      slots.addAll(_expectedOn(d, weekly).take(count - slots.length));
+      slots.addAll(expectedOn(d).take(count - slots.length));
     }
     return slots;
   }
@@ -205,12 +263,11 @@ class WebReport implements ProjectionSchedule {
   /// [expectedOn] for every day in `(from, to]`, building the week once.
   @override
   List<WebLecture> expectedBetween(DateTime from, DateTime to) {
-    final weekly = weeklySlots;
     final out = <WebLecture>[];
     for (var d = DateTime(from.year, from.month, from.day + 1);
         !d.isAfter(to);
         d = DateTime(d.year, d.month, d.day + 1)) {
-      out.addAll(_expectedOn(d, weekly));
+      out.addAll(expectedOn(d));
     }
     return out;
   }
@@ -244,39 +301,29 @@ class WebReport implements ProjectionSchedule {
     });
   }
 
-  /// Unmarked placeholders for [day] from [weekly]. A subject held twice that
-  /// day gets a `_2` date suffix, the same scheme the parser uses for real rows.
-  List<WebLecture> _expectedOn(
-    DateTime day,
-    Map<int, List<TimetableSlot>> weekly,
-  ) {
-    final slots = weekly[day.weekday];
-    if (slots == null) return const [];
-    final base = DateFormat('yyyy-MM-dd').format(day);
+  // Number repeated subjects in source order *before* sorting by time.
+  // Existing simulation keys include this suffix, even for unsorted schedules.
+  late final Map<int, List<(TimetableSlot, int)>> _orderedWeek = {
+    for (final entry in weeklySlots.entries)
+      entry.key: _orderSlots(entry.value),
+  };
+
+  static List<(TimetableSlot, int)> _orderSlots(List<TimetableSlot> slots) {
     final seen = <int, int>{};
-    final out = <WebLecture>[];
+    final sorted = <(TimetableSlot, int, int)>[];
     for (final slot in slots) {
       final n = seen[slot.subjectId] = (seen[slot.subjectId] ?? 0) + 1;
-      out.add(
-        WebLecture(
-          date: n > 1 ? '${base}_$n' : base,
-          subjectId: slot.subjectId,
-          time: slot.time,
-          status: 'NU',
-          simulated: true,
-        ),
-      );
+      sorted.add((slot, n, slot.minuteOfDay));
     }
-    out.sort((a, b) => a.minuteOfDay.compareTo(b.minuteOfDay));
-    return out;
+    sorted.sort((a, b) => a.$3.compareTo(b.$3));
+    return [for (final item in sorted) (item.$1, item.$2)];
   }
 
   String subjectName(int id) =>
       _subjectNames[id] ?? 'Unknown';
 
   late final Map<int, String> _subjectNames = {
-    for (final s in subjects.reversed)
-      if (s.id case final id?) id: s.name,
+    for (final s in subjects.reversed) ?s.id: s.name,
   };
 
   /// subjectId -> {attended, total}. Derived from [lectures] when present so a
@@ -316,6 +363,28 @@ class WebReport implements ProjectionSchedule {
     return Map.unmodifiable({
       for (final entry in out.entries)
         entry.key: List<Map<String, dynamic>>.unmodifiable(entry.value),
+    });
+  }
+
+  /// subjectId -> lectures sorted by date then time, built once per report so
+  /// opening a subject row or chart does not scan and sort every lecture.
+  late final Map<int, List<WebLecture>> sortedLecturesBySubject =
+      _indexLecturesBySubject();
+
+  Map<int, List<WebLecture>> _indexLecturesBySubject() {
+    final out = <int, List<(WebLecture, String, int)>>{};
+    for (final l in lectures) {
+      (out[l.subjectId] ??= []).add((l, l.baseDate, l.minuteOfDay));
+    }
+    return Map.unmodifiable({
+      for (final entry in out.entries)
+        entry.key: List<WebLecture>.unmodifiable(
+          (entry.value..sort((x, y) {
+                final c = x.$2.compareTo(y.$2);
+                return c != 0 ? c : x.$3.compareTo(y.$3);
+              }))
+              .map((item) => item.$1),
+        ),
     });
   }
 
@@ -634,9 +703,7 @@ class WebReportStore extends ChangeNotifier {
   /// Saves the last day of term used by projections; null clears it.
   Future<bool> setTermEnd(DateTime? day) => _write((r) {
     if (r == null) return r;
-    return r.copyWith(
-      termEnd: day == null ? '' : DateFormat('yyyy-MM-dd').format(day),
-    );
+    return r.copyWith(termEnd: day == null ? '' : formatIsoDay(day));
   });
 
   Future<bool> setSubjectTarget(int subjectId, double value) =>

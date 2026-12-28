@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/db_helper.dart';
 import '../router/app_router.dart';
+import 'auto_refresh_service.dart';
 import 'haptics.dart';
 import 'sounds.dart';
 import 'cloud_sync_service.dart';
@@ -240,7 +241,14 @@ class AuthService {
   }
 
   // 3. SIGN UP WITH NEW EMAIL & PASSWORD
-  Future<User?> signUpWithEmail(String email, String password) async {
+  //
+  /// [verificationSent] is false when the account was made but its email could
+  /// not go out. That is not a failed sign-up: reporting it as one sent people
+  /// back to a form that then said their account already existed.
+  Future<({User? user, bool verificationSent})> signUpWithEmail(
+    String email,
+    String password,
+  ) async {
     try {
       final UserCredential userCredential = await _auth
           .createUserWithEmailAndPassword(
@@ -249,9 +257,15 @@ class AuthService {
           );
 
       // Automatically send a verification email
-      await userCredential.user?.sendEmailVerification();
+      var verificationSent = false;
+      try {
+        await userCredential.user?.sendEmailVerification();
+        verificationSent = true;
+      } catch (e) {
+        debugPrint('Verification email failed: ${e.runtimeType}');
+      }
 
-      return userCredential.user;
+      return (user: userCredential.user, verificationSent: verificationSent);
     } catch (e) {
       debugPrint("Email Signup Error: ${e.runtimeType}");
       rethrow;
@@ -457,6 +471,7 @@ class AuthService {
 
   static Future<void> _clearLocalAccountData(SharedPreferences prefs) async {
     if (!kIsWeb) {
+      await AutoRefreshService.abandonRuns();
       await ScheduledFetchService.disable();
       await const PortalCredentialsStore().wipe();
       await NotificationService.cancelAll();

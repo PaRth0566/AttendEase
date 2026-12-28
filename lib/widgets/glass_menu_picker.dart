@@ -37,6 +37,9 @@ class GlassMenuPicker<T> extends StatefulWidget {
     this.helper,
     this.helperStyle,
     this.fillsWidth = true,
+    this.small = false,
+    this.icon,
+    this.words,
     this.clarity = middle,
   });
 
@@ -61,6 +64,16 @@ class GlassMenuPicker<T> extends StatefulWidget {
   /// words.
   final bool fillsWidth;
 
+  /// A button beside other things in a row, as tall and as blue as
+  /// [GlassButtons.small] makes them. The menu is the same.
+  final bool small;
+
+  /// Ahead of the words on the button.
+  final IconData? icon;
+
+  /// What the button says, where the chosen label is too long for it.
+  final String? words;
+
   /// How clear the glass of the menu is. From 0, frosted all over, to 1, which
   /// is calm in the middle and shows the page only where its edge bends it.
   final double clarity;
@@ -69,6 +82,7 @@ class GlassMenuPicker<T> extends StatefulWidget {
   static const double middle = 0.5;
 
   static const double height = 52;
+  static const double smallHeight = 36;
 
   static ui.FragmentProgram? _glass;
 
@@ -309,7 +323,10 @@ class _GlassMenuPickerState<T> extends State<GlassMenuPicker<T>>
                 hidden: _away,
                 child: SizedBox(
                   key: _box,
-                  height: _MenuLayout.buttonHeight(context),
+                  height: _MenuLayout.buttonHeight(
+                    context,
+                    small: widget.small,
+                  ),
                   child: Jelly(
                     glass: CustomPaint(
                       key: _glass,
@@ -333,7 +350,11 @@ class _GlassMenuPickerState<T> extends State<GlassMenuPicker<T>>
                     ),
                     child: RepaintBoundary(
                       key: _words,
-                      child: _face(theme, words, isHint: chosen < 0),
+                      child: _face(
+                        theme,
+                        widget.words ?? words,
+                        isHint: chosen < 0 && widget.words == null,
+                      ),
                     ),
                   ),
                 ),
@@ -365,9 +386,16 @@ class _GlassMenuPickerState<T> extends State<GlassMenuPicker<T>>
   }
 
   Widget _face(ThemeData theme, String words, {required bool isHint}) {
-    final Color ink = GlassButtons.plain(theme.brightness);
+    final bool small = widget.small;
+    final Color ink = small
+        ? GlassButtons.main(theme.brightness)
+        : GlassButtons.plain(theme.brightness);
     final Color faint = ink.withValues(alpha: 0.66);
-    final TextStyle style = _MenuLayout.textStyle(theme);
+    final TextStyle style = small
+        ? _MenuLayout.textStyle(
+            theme,
+          ).copyWith(fontSize: 14, height: 1.2, fontWeight: FontWeight.w700)
+        : _MenuLayout.textStyle(theme);
     final Widget said = Text(
       words,
       maxLines: 1,
@@ -378,18 +406,26 @@ class _GlassMenuPickerState<T> extends State<GlassMenuPicker<T>>
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: _MenuLayout.maxTextScale,
       child: Padding(
-        padding: const EdgeInsets.only(left: 20, right: 14),
+        padding: small
+            ? const EdgeInsets.only(left: 12, right: 8)
+            : const EdgeInsets.only(left: 20, right: 14),
         child: Row(
           mainAxisSize: widget.fillsWidth ? MainAxisSize.max : MainAxisSize.min,
-          spacing: AppDimens.space8,
+          spacing: small ? AppDimens.space6 : AppDimens.space8,
           children: [
+            if (widget.icon case final IconData icon)
+              Icon(icon, size: small ? 16 : 20, color: ink),
             if (widget.label case final String label)
               Text(label, style: style.copyWith(color: faint)),
             if (widget.fillsWidth)
               Expanded(child: said)
             else
               Flexible(child: said),
-            Icon(Icons.unfold_more_rounded, size: 20, color: faint),
+            Icon(
+              Icons.unfold_more_rounded,
+              size: small ? 16 : 20,
+              color: faint,
+            ),
           ],
         ),
       ),
@@ -464,8 +500,10 @@ class _MenuLayout {
   static TextScaler _scaler(BuildContext context) =>
       MediaQuery.textScalerOf(context).clamp(maxScaleFactor: maxTextScale);
 
-  static double buttonHeight(BuildContext context) =>
-      math.max(GlassMenuPicker.height, _scaler(context).scale(20) + 28);
+  static double buttonHeight(BuildContext context, {required bool small}) =>
+      small
+      ? math.max(GlassMenuPicker.smallHeight, _scaler(context).scale(17) + 12)
+      : math.max(GlassMenuPicker.height, _scaler(context).scale(20) + 28);
 
   double get height => tops.last + padding;
   bool get scrolls => height > rect.height + 0.5;

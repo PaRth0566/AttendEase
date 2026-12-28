@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'web_palette.dart';
-import 'web_rendering.dart';
 
 /// Colour behind real glass comes through richer, not greyer.
 ColorFilter _saturate(double s) {
@@ -208,7 +207,8 @@ class GlassLight extends StatefulWidget {
 
 class _GlassLightState extends State<GlassLight>
     with SingleTickerProviderStateMixin {
-  late final _glow = AnimationController(
+  AnimationController? _controller;
+  AnimationController get _glow => _controller ??= AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 180),
     reverseDuration: const Duration(milliseconds: 420),
@@ -216,20 +216,18 @@ class _GlassLightState extends State<GlassLight>
   final _at = ValueNotifier(Offset.zero);
 
   void _show(PointerEvent event) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
     _at.value = event.localPosition;
     if (_glow.status != AnimationStatus.forward && _glow.value < 1) {
-      if (WebRendering.duration(context, _glow.duration!) == Duration.zero) {
-        return;
-      }
       _glow.forward();
     }
   }
 
-  void _hide(PointerEvent _) => _glow.reverse();
+  void _hide(PointerEvent _) => _controller?.reverse();
 
   @override
   void dispose() {
-    _glow.dispose();
+    _controller?.dispose();
     _at.dispose();
     super.dispose();
   }
@@ -252,18 +250,19 @@ class _GlassLightState extends State<GlassLight>
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _LightPainter(
-                  _at,
-                  _glow,
-                  widget.radius,
-                  WebPalette.of(context),
+          if (!MediaQuery.disableAnimationsOf(context))
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _LightPainter(
+                    _at,
+                    _glow,
+                    widget.radius,
+                    WebPalette.of(context),
+                  ),
                 ),
               ),
             ),
-          ),
           RepaintBoundary(child: widget.child),
         ],
       ),

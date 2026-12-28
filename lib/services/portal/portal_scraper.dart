@@ -196,6 +196,12 @@ class _Session {
 
   Future<http.Response> request(String method, Uri url,
       {List<int>? body, Map<String, String>? headers}) async {
+    // The password and the session cookies go nowhere but SVKM's own servers,
+    // whatever a redirect or a form on the page says.
+    if (url.scheme != 'https' ||
+        !(url.host == 'svkm.ac.in' || url.host.endsWith('.svkm.ac.in'))) {
+      throw PortalException('portal_changed', 'Refused to follow a link to ${url.host}.');
+    }
     final req = http.Request(method, url)
       ..followRedirects = false
       ..headers['user-agent'] = _mobileUa
@@ -207,7 +213,9 @@ class _Session {
 
     final http.Response res;
     try {
-      res = await http.Response.fromStream(await _client.send(req)).timeout(_timeout);
+      // Over the whole exchange: a server that takes the request and then says
+      // nothing must not hold the fetch forever.
+      res = await _client.send(req).then(http.Response.fromStream).timeout(_timeout);
     } catch (e) {
       throw PortalException('network', 'Request to ${url.host} failed: $e');
     }
