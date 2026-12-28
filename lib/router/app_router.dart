@@ -452,16 +452,6 @@ class AppRouter {
                           accountPage(AccountPage.bugReport),
                         ),
                   ),
-                  if (hasDeveloperPage)
-                    GoRoute(
-                      path: 'developer',
-                      parentNavigatorKey: rootNavigatorKey,
-                      pageBuilder: (context, state) =>
-                          AppPageTransition.containerPage(
-                            state,
-                            accountPage(AccountPage.developer),
-                          ),
-                    ),
                   GoRoute(
                     path: 'faq',
                     parentNavigatorKey: rootNavigatorKey,
