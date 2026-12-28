@@ -154,6 +154,11 @@ class ScheduledFetchService {
   /// student. Missing on installs from when everyone started at [_oldDefault].
   static const String _timeSettledKey = 'nightly_fetch_time_settled';
 
+  /// Set once a time saved by an earlier version has been brought into the
+  /// evening, or the student has picked one since. From then on any time in the
+  /// portal's window is theirs to keep.
+  static const String _eveningKey = 'nightly_fetch_evening_settled';
+
   /// Set when a student's time was changed for them, until they've been told.
   static const String _movedKey = 'nightly_fetch_time_moved';
 
@@ -168,24 +173,25 @@ class ScheduledFetchService {
     return TimeOfDay(hour: 18 + minute ~/ 60, minute: minute % 60);
   }
 
-  /// Makes sure a time is saved, and that it's one the nightly fetch still
-  /// uses: not the old shared default, nor a time outside [isNightlyTime],
-  /// which earlier versions allowed (up to 6:59 AM). Those get a random time.
+  /// Makes sure a time is saved, and that it isn't the old shared default. Once
+  /// after an update, a time outside the evening ([isEveningTime]) gets a random
+  /// one inside it, as many phones are offline later at night.
   ///
   /// Reads and writes without a gap in between, so two callers at app start
   /// can't each choose a time.
   static Future<void> _settleTime(SharedPreferences prefs) async {
     final settled = prefs.getBool(_timeSettledKey) ?? false;
+    final evening = prefs.getBool(_eveningKey) ?? false;
     final hour = prefs.getInt(_hourKey);
     final minute = prefs.getInt(_minuteKey);
     final saved =
         hour == null || minute == null ? null : TimeOfDay(hour: hour, minute: minute);
     // Someone who chose 9:00 PM looks the same as someone who left it, so both
     // move, and [takeMovedTime] tells them.
-    final moved =
-        saved != null && (!isNightlyTime(saved) || (!settled && saved == _oldDefault));
-    if (settled && saved != null && !moved) return;
-    final writes = [prefs.setBool(_timeSettledKey, true)];
+    final moved = saved != null &&
+        ((!evening && !isEveningTime(saved)) || (!settled && saved == _oldDefault));
+    if (settled && evening && saved != null) return;
+    final writes = [prefs.setBool(_timeSettledKey, true), prefs.setBool(_eveningKey, true)];
     if (saved == null || moved) {
       final time = randomTime(Random());
       writes
@@ -262,10 +268,10 @@ class ScheduledFetchService {
   /// 6:59 AM (it closes at 7).
   static bool isAllowedTime(TimeOfDay time) => time.hour >= 18 || time.hour < 7;
 
-  /// Whether the nightly fetch may be set for [time]: 6:00 PM to 10:00 PM.
-  /// Its retries, and the one-time first fetch, may still use the rest of the
-  /// portal's window ([isAllowedTime]).
-  static bool isNightlyTime(TimeOfDay time) =>
+  /// Whether [time] is from 6:00 PM to 10:00 PM, when most phones are online.
+  /// Only for the time a phone is given: a student may pick any that
+  /// [isAllowedTime].
+  static bool isEveningTime(TimeOfDay time) =>
       (time.hour >= 18 && time.hour < 22) || (time.hour == 22 && time.minute == 0);
 
   /// The next moment at [time] strictly after [now], in [now]'s time zone.
@@ -300,16 +306,17 @@ class ScheduledFetchService {
   }
 
   /// Turns the nightly fetch on (or moves it) for [time], which must satisfy
-  /// [isNightlyTime].
+  /// [isAllowedTime].
   static Future<void> enable(TimeOfDay time) async {
-    if (!isNightlyTime(time)) {
-      throw ArgumentError('Nightly fetch time must be between 6:00 PM and 10:00 PM.');
+    if (!isAllowedTime(time)) {
+      throw ArgumentError('Nightly fetch time must be between 6:00 PM and 6:59 AM.');
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledKey, true);
     await prefs.setInt(_hourKey, time.hour);
     await prefs.setInt(_minuteKey, time.minute);
     await prefs.setBool(_timeSettledKey, true);
+    await prefs.setBool(_eveningKey, true);
     await prefs.remove(_movedKey);
     await prefs.remove(_missedKey); // it was about the old time
 

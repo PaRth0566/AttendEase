@@ -175,18 +175,20 @@ class _FetchSapScreenState extends State<FetchSapScreen> {
     }
   }
 
-  /// Picks the nightly time; only 6:00 PM – 10:00 PM.
+  /// Picks the nightly time; only 6:00 PM – 6:59 AM, when the portal serves
+  /// reports.
   Future<void> _pickNightlyTime() async {
     final current = _nightlyTime;
     if (current == null) return;
     final picked = await showAppTimePicker(
       context: context,
       initialTime: current,
-      helpText: 'Fetch every night at (6 PM – 10 PM)',
+      helpText: 'Fetch every night at (6 PM – 7 AM)',
     );
     if (picked == null || !mounted) return;
-    if (!ScheduledFetchService.isNightlyTime(picked)) {
-      _snack('Pick a time between 6:00 PM and 10:00 PM.');
+    if (!ScheduledFetchService.isAllowedTime(picked)) {
+      _snack('Pick a time between 6:00 PM and 6:59 AM — the SVKM portal only '
+          'allows attendance downloads then.');
       return;
     }
     setState(() {

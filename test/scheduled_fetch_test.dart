@@ -110,6 +110,32 @@ void main() {
       });
     }
 
+    test('keeps a later time the student picks, before or after the move', () async {
+      const saved = {
+        'nightly_fetch_enabled': true,
+        'nightly_fetch_time_settled': true,
+        'nightly_fetch_hour': 23,
+        'nightly_fetch_minute': 30,
+      };
+      for (final start in [<String, Object>{}, saved]) {
+        for (final openedFirst in [true, false]) {
+          for (final picked in const [
+            TimeOfDay(hour: 22, minute: 15),
+            TimeOfDay(hour: 0, minute: 0),
+            TimeOfDay(hour: 6, minute: 59),
+          ]) {
+            SharedPreferences.setMockInitialValues(start);
+            if (openedFirst) await ScheduledFetchService.load();
+            await ScheduledFetchService.enable(picked);
+            for (var i = 0; i < 3; i++) {
+              expect((await ScheduledFetchService.load()).time, picked);
+            }
+            expect(await ScheduledFetchService.takeMovedTime(), isNull);
+          }
+        }
+      }
+    });
+
     test('leaves a settled time between 6 and 10 PM alone', () async {
       for (final time in const [
         TimeOfDay(hour: 18, minute: 0),
@@ -519,8 +545,8 @@ void main() {
   });
 
   group('nightly fetch time', () {
-    test('the nightly fetch can only be set for 6:00 PM – 10:00 PM', () async {
-      bool ok(int h, int m) => ScheduledFetchService.isNightlyTime(TimeOfDay(hour: h, minute: m));
+    test('the evening is 6:00 PM – 10:00 PM', () {
+      bool ok(int h, int m) => ScheduledFetchService.isEveningTime(TimeOfDay(hour: h, minute: m));
       expect(ok(17, 59), isFalse);
       expect(ok(18, 0), isTrue);
       expect(ok(21, 59), isTrue);
@@ -528,9 +554,12 @@ void main() {
       expect(ok(22, 1), isFalse);
       expect(ok(0, 0), isFalse);
       expect(ok(6, 59), isFalse);
+    });
+
+    test('cannot be set for when the portal is closed', () async {
       SharedPreferences.setMockInitialValues({});
       await expectLater(
-        ScheduledFetchService.enable(const TimeOfDay(hour: 23, minute: 0)),
+        ScheduledFetchService.enable(const TimeOfDay(hour: 7, minute: 0)),
         throwsArgumentError,
       );
     });
