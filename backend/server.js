@@ -44,10 +44,15 @@ async function requireAuth(req, res, next) {
   }
   try {
     req.user = await admin.auth().verifyIdToken(match[1], true);
-    return next();
   } catch (_) {
     return res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
+  // Guest accounts are free to make by the thousand, so the per-user limit
+  // below would not hold them. The website never signs anyone in as one.
+  if (req.user.firebase?.sign_in_provider === 'anonymous') {
+    return res.status(403).json({ error: 'A full account is required.' });
+  }
+  return next();
 }
 
 const analysisLimiter = rateLimit({
