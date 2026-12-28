@@ -1472,6 +1472,8 @@ class CalendarScreenState extends TabPageState<CalendarScreen>
                         child: CalendarDayHeader(
                           day: _selectedDay!,
                           showBulkActions: canBulkMark,
+                          keepPillRoom:
+                              canAddRecord && _loading && _hasBulkTargets,
                           onMarkAllPresent: () => _markWholeDay('P'),
                           onMarkAllAbsent: () => _markWholeDay('A'),
                         ),

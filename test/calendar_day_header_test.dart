@@ -24,6 +24,7 @@ final DateTime _widestDay = DateTime(2026, 9, 30);
 Widget _harness({
   required DateTime day,
   bool showBulkActions = true,
+  bool keepPillRoom = false,
   double width = 360,
   double textScale = 1.0,
   VoidCallback? onPresent,
@@ -44,6 +45,7 @@ Widget _harness({
             child: CalendarDayHeader(
               day: day,
               showBulkActions: showBulkActions,
+              keepPillRoom: keepPillRoom,
               onMarkAllPresent: onPresent ?? () {},
               onMarkAllAbsent: onAbsent ?? () {},
             ),
@@ -56,18 +58,51 @@ Widget _harness({
 
 void main() {
   testWidgets('the heading can only wrap after the weekday', (tester) async {
-    await tester.pumpWidget(_harness(day: _widestDay));
-
-    final String heading = tester.widget<Text>(find.byType(Text).first).data!;
+    final weekday = find.text('Wednesday,');
+    final date = find.text('September 30, 2026');
+    await tester.pumpWidget(_harness(day: _widestDay, width: 320));
     expect(
-      heading.split(' '),
-      hasLength(2),
-      reason: 'exactly one breakable space, right after the weekday — the rest '
-          'of the date is joined with U+00A0 so a narrow row cannot strand '
-          '"2026" on a line of its own',
+      tester.getTopLeft(date).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(weekday).dy),
+      reason: 'no room beside the pills, so the whole date goes below',
     );
-    expect(heading, startsWith('Wednesday, '));
-    expect(heading, endsWith('2026'));
+    expect(tester.getTopLeft(date).dx, tester.getTopLeft(weekday).dx);
+
+    await tester.pumpWidget(
+      _harness(day: _widestDay, width: 780),
+    );
+    expect(tester.getTopLeft(date).dy, tester.getTopLeft(weekday).dy);
+    expect(
+      tester.getTopLeft(date).dx,
+      greaterThan(tester.getTopRight(weekday).dx),
+    );
+    expect(
+      find.bySemanticsLabel('Wednesday, September 30, 2026'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('another day rolls in, and only what changed moves', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(day: DateTime(2026, 9, 29)));
+    expect(find.text('September 29, 2026'), findsOneWidget);
+    final double height = tester.getSize(find.byType(CalendarDayHeader)).height;
+
+    await tester.pumpWidget(_harness(day: _widestDay));
+    await tester.pump(const Duration(milliseconds: 60));
+    // Drawn letter by letter on the way, so there is no plain text of it yet.
+    expect(find.text('September 30, 2026'), findsNothing);
+    expect(
+      find.bySemanticsLabel('Wednesday, September 30, 2026'),
+      findsOneWidget,
+    );
+    expect(tester.getSize(find.byType(CalendarDayHeader)).height, height);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Wednesday,'), findsOneWidget);
+    expect(find.text('September 30, 2026'), findsOneWidget);
+    expect(tester.getSize(find.byType(CalendarDayHeader)).height, height);
   });
 
   testWidgets('both pills sit on the heading line', (tester) async {
@@ -177,5 +212,30 @@ void main() {
     expect(find.text(CalendarDayHeader.presentLabel), findsNothing);
     expect(find.text(CalendarDayHeader.absentLabel), findsNothing);
     expect(find.textContaining('Wednesday'), findsOneWidget);
+  });
+
+  testWidgets('the date keeps its lines while a day loads', (tester) async {
+    var marked = 0;
+    final date = find.text('September 30, 2026');
+    final pill = find.text(CalendarDayHeader.presentLabel);
+    await tester.pumpWidget(_harness(day: _widestDay));
+    // What a screen reader is given, from the tree itself.
+    SemanticsFinder read() =>
+        find.semantics.byLabel(CalendarDayHeader.presentLabel);
+    expect(read(), findsOne);
+    final Rect withPills = tester.getRect(date);
+    await tester.pumpWidget(
+      _harness(
+        day: _widestDay,
+        showBulkActions: false,
+        keepPillRoom: true,
+        onPresent: () => marked++,
+      ),
+    );
+    // Not there to be pressed: the records are still another day's.
+    await tester.tapAt(tester.getCenter(pill));
+    expect(marked, 0);
+    expect(read(), findsNothing);
+    expect(tester.getRect(date), withPills);
   });
 }

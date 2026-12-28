@@ -5,19 +5,22 @@ import '../theme/app_dimens.dart';
 import '../theme/glass_button.dart';
 import 'glass_group.dart';
 import 'app_tooltip.dart';
+import 'rolling_title.dart';
 
-/// The calendar's selected-day heading: the date, and — when the day is one that
+/// The calendar's selected-day heading: the date, which rolls over letter by
+/// letter like the month's name above it, and — when the day is one that
 /// can be marked — the two pills that set every lecture on it Present or Absent.
 ///
 /// Both live on one line, which is the whole reason this is a widget rather than a
 /// `Text`: the pills take a fixed width out of the row, and a long date
 /// ("Wednesday, September 30, 2026") then has to give way on a narrow phone
-/// without being cut in half. See [headingFor] for how the wrap point is chosen.
+/// without being cut in half. It wraps after the weekday and nowhere else.
 class CalendarDayHeader extends StatelessWidget {
   const CalendarDayHeader({
     super.key,
     required this.day,
     required this.showBulkActions,
+    this.keepPillRoom = false,
     required this.onMarkAllPresent,
     required this.onMarkAllAbsent,
   });
@@ -30,6 +33,11 @@ class CalendarDayHeader extends StatelessWidget {
   /// are still loading — the caller owns that decision.
   final bool showBulkActions;
 
+  /// Leaves the pills' place empty while they are not shown. For the moment a
+  /// day's records take to load: without it the date would jump to another line
+  /// and back in the middle of rolling over.
+  final bool keepPillRoom;
+
   final VoidCallback onMarkAllPresent;
   final VoidCallback onMarkAllAbsent;
 
@@ -39,17 +47,43 @@ class CalendarDayHeader extends StatelessWidget {
   static const String presentLabel = 'All P';
   static const String absentLabel = 'All A';
 
-  /// `Tuesday, August 25, 2026`, wrappable only after the weekday.
-  ///
-  /// Left to itself the text breaks at whichever space runs out first and strands
-  /// "2026" alone on a second line. Joining the date's own parts with
-  /// non-breaking spaces leaves exactly one break opportunity, so the heading
-  /// wraps as "Tuesday," / "August 25, 2026" or stays on one line — never split
-  /// mid-date.
-  static String headingFor(DateTime day) {
-    final String weekday = DateFormat('EEEE').format(day);
-    final String date = DateFormat('MMMM d, yyyy').format(day);
-    return '$weekday, ${date.replaceAll(' ', '\u00A0')}';
+  /// `Tuesday, August 25, 2026`, in two titles that are never split: side by
+  /// side where there is room, or the date below the weekday.
+  Widget _heading(BuildContext context) {
+    // Counts up by the day, so that a later one rolls in from below.
+    final int rank = DateTime.utc(
+      day.year,
+      day.month,
+      day.day,
+    ).difference(DateTime.utc(2000)).inDays;
+    Widget title(List<String> words) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: RollingTitle(words: words, rank: rank),
+    );
+    return Semantics(
+      label: DateFormat('EEEE, MMMM d, yyyy').format(day),
+      excludeSemantics: true,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          height: 1.25,
+          color: Theme.of(context).textTheme.bodyLarge?.color,
+        ),
+        child: Wrap(
+          spacing: 5,
+          children: [
+            title(['${DateFormat.EEEE().format(day)},']),
+            title([
+              DateFormat.MMMM().format(day),
+              '${day.day},',
+              '${day.year}',
+            ]),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -60,51 +94,42 @@ class CalendarDayHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              headingFor(day),
-              // Two lines rather than an ellipsis: the heading is the thing on
-              // this row that has to stay readable, and with the pills beside it
-              // one line is not always enough.
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                height: 1.25,
-                color: theme.textTheme.bodyLarge?.color,
-              ),
-            ),
-          ),
-          if (showBulkActions) ...[
+          Expanded(child: _heading(context)),
+          if (showBulkActions || keepPillRoom) ...[
             const SizedBox(width: AppDimens.space10),
-            // Pinned text scale: the pair is sized to leave the heading its room,
-            // and a large system font would otherwise grow them until the date had
-            // none. Same treatment as the calendar's legend row.
-            MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.15,
-              child: GlassGroup(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _pill(
-                      context,
-                      label: presentLabel,
-                      tooltip: 'Mark every lecture on this day present',
-                      icon: Icons.done_all_rounded,
-                      color: GlassButtons.good(theme.brightness),
-                      onTap: onMarkAllPresent,
-                    ),
-                    const SizedBox(width: AppDimens.space8),
-                    _pill(
-                      context,
-                      label: absentLabel,
-                      tooltip: 'Mark every lecture on this day absent',
-                      icon: Icons.remove_done_rounded,
-                      color: GlassButtons.danger(theme.brightness),
-                      onTap: onMarkAllAbsent,
-                    ),
-                  ],
+            Visibility(
+              visible: showBulkActions,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              // Pinned text scale: the pair is sized to leave the heading its room,
+              // and a large system font would otherwise grow them until the date had
+              // none. Same treatment as the calendar's legend row.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.15,
+                child: GlassGroup(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _pill(
+                        context,
+                        label: presentLabel,
+                        tooltip: 'Mark every lecture on this day present',
+                        icon: Icons.done_all_rounded,
+                        color: GlassButtons.good(theme.brightness),
+                        onTap: onMarkAllPresent,
+                      ),
+                      const SizedBox(width: AppDimens.space8),
+                      _pill(
+                        context,
+                        label: absentLabel,
+                        tooltip: 'Mark every lecture on this day absent',
+                        icon: Icons.remove_done_rounded,
+                        color: GlassButtons.danger(theme.brightness),
+                        onTap: onMarkAllAbsent,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
