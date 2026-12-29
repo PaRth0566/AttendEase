@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="48" viewBox="0 0 156 48" role="img" aria-labelledby="title">
+  <title id="title">Try the web planner</title>
+  <defs>
+    <linearGradient id="indigo" x2="1" y2="1">
+      <stop stop-color="#5956ed"/>
+      <stop offset="1" stop-color="#3731b5"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="154" height="46" rx="13" fill="url(#indigo)" stroke="#8885ff"/>
+  <g fill="none" stroke="white" stroke-width="1.6">
+    <circle cx="25" cy="24" r="10"/>
+    <ellipse cx="25" cy="24" rx="4.4" ry="10"/>
+    <path d="M15 24h20"/>
+  </g>
+  <text x="45" y="29" fill="white" font-family="Arial, sans-serif" font-size="15" font-weight="bold">Web planner</text>
+</svg>

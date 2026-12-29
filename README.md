@@ -1,193 +1,175 @@
-<div align="center">
-  <h1>AttendEase</h1>
-  <img src="assets/icon/app_icon2.png" alt="Attend Ease Logo" width="120" height="120" /><br /><br />
-<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/Get_it_on-Google_Play-2D80EC?style=flat&labelColor=333333&logo=googleplay&logoColor=white" alt="Get it on Google Play" width="315" height="40" hspace="8" vspace="4" /></a><a href="https://attendease-cbc6f.web.app/web/home"><img src="https://img.shields.io/badge/Open_the-Website-ff9a00?style=flat&labelColor=333333&logo=firebase&logoColor=FFCA28" alt="Open the AttendEase website" width="298" height="40" hspace="8" vspace="4" /></a><br><br>
-<a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="https://img.shields.io/badge/version-1.1.4-22C55E?labelColor=333333&logo=googleplay&logoColor=white" alt="version 1.1.4" height="24" hspace="6" vspace="3" /></a><img src="https://img.shields.io/badge/platforms-Android%20%7C%20Web-A855F7?labelColor=333333" alt="platforms: Android and Web" height="24" hspace="6" vspace="3" /><a href="https://docs.flutter.dev/release/archive"><img src="https://img.shields.io/badge/Dart-3.10.7%2B-40C4FF?labelColor=333333&logo=dart&logoColor=40C4FF" alt="Dart 3.10.7+" height="24" hspace="6" vspace="3" /></a><a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" hspace="6" vspace="3" /></a>
-</div>
-
----
-### 📖 Description
-
-<img src="assets/All%209%20Screens/feature%20banner.png" alt="AttendEase dashboard and overnight attendance sync" width="100%" />
-
-**AttendEase** helps SVKM students answer *can I skip this lecture and still meet my attendance targets?* Import a detailed SAP attendance PDF to see your overall and subject attendance, look back at individual lectures, and plan what to attend next. AttendEase supports Degree College and Junior College (FYJC and SYJC).
-
-### Where to use AttendEase
-
-- **Android app** offers manual attendance tracking, SAP PDF import, and direct SAP fetching with optional auto-refresh. [Get AttendEase on Google Play](https://play.google.com/store/apps/details?id=com.parthm.attendease)
-- **Public website** opens without an account. Try the sample dashboard or import a detailed SAP PDF to use the browser planner. [Open the website](https://attendease-cbc6f.web.app/web/home)
-- **Signed-in web app** opens from **Log in** or **Web app** in the website header. It includes the account dashboard, calendar, profile, and cloud backup and restore. Download PDFs manually using the SAP Portal link and import them into the app.
-
-> [!IMPORTANT]
-> Verify your attendance against official college records before acting on a projection. Forecasts use your report, attendance targets, and weekly timetable.
-
----
-
-### 📸 Screenshots
-
-<div align="center">
-  <a href="assets/All%209%20Screens/all_screens.png"><img src="assets/All%209%20Screens/all_screens.png" alt="Nine AttendEase slides showing the dashboard, skip planner, PDF import, nightly sync, subject details, calendar, analytics, PDF export, and profile" width="100%" /></a>
-  <p align="center">
-  <sub>
-    <i>Dashboard · Skip Planner · PDF Import · Nightly SAP Sync · Subject Details</i><br />
-    <i>Monthly Calendar · Attendance Analytics · PDF Export &amp; Share · Profile &amp; Settings</i>
-    <br /><br />
-    Tap the strip to open it full size.
-  </sub>
+<p align="center">
+  <a href="https://attendease-cbc6f.web.app/web/home"><img src="assets/icon/app_icon2.png" width="144" alt="AttendEase logo"></a>
 </p>
-</div>
 
----
+<p align="center">
+  <strong>AttendEase is an open-source attendance planner for college students.</strong><br>
+  See which lectures you can miss and how many you need to attend to catch up.
+</p>
 
-### ✨ Features
+<p align="center">
+  <a href="https://attendease-cbc6f.web.app/web/home"><img src="docs/readme/web-planner.svg" alt="Try the web planner" width="156"></a>
+  <a href="https://play.google.com/store/apps/details?id=com.parthm.attendease"><img src="docs/readme/google-play.svg" alt="Get it on Google Play" width="156"></a>
+</p>
 
-#### 📥 Getting your data in
+<p align="center">
+  <a href="#get-started">Get&nbsp;started</a> &nbsp;·&nbsp;
+  <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+  <a href="#privacy">Privacy</a> &nbsp;·&nbsp;
+  <a href="#run-locally">Run&nbsp;locally</a> &nbsp;·&nbsp;
+  <a href="#contributing">Contributing</a>
+</p>
 
-- **Local PDF import** reads Degree and Junior College SAP reports, identifies the semester or term, and imports individual lecture dates, times, and statuses. On Android, you can also open or share a PDF directly to AttendEase.
-- **Direct SAP fetch on Android** detects Degree College or Junior College from the periods listed in your SVKM account. It fetches your current Degree semester or your FYJC or SYJC attendance from 1 June to today. To fetch a past report, switch to it with the semester or term button at the top of **Profile**, then use the fetch button on its empty dashboard if SAP still lists the report. Degree students can also fetch multiple missing semesters together.
-- **Schedule your first SAP import on Android** when the portal is closed. Choose a one-time slot in the 6:00 PM to 6:59 AM IST download window. The setup screen shows the next attempt and lets you import a PDF while you wait. Recurring nightly updates use a separate schedule that you can manage in **Profile → Auto-Refresh from SAP**.
-- **Optional Android auto-refresh** checks for a newer report for your current period when you open the app. Under **Profile → Auto-Refresh from SAP**, you can pause or resume automatic checks and manage your saved login. If you choose to save your SAP credentials, they stay in encrypted storage on your phone.
-- **Nightly fetch on Android** can run with the app closed. Turn it on under **Profile → Auto-Refresh from SAP** and use the time assigned to your phone or choose a time between 6:00 PM and 6:59 AM. Failed fetches can retry up to twice, 15 minutes apart, while the portal download window is open. Notifications are silent from 10:00 PM to 7:00 AM. Set AttendEase’s Android battery usage to **Unrestricted** so battery saving is less likely to delay or stop the fetch.
-- **Android re-import and manual setup** let you refresh an existing report, or add subjects and a timetable yourself. The app asks before replacing data when a report belongs to a different student or course.
+<p align="center">
+  <a href="https://attendease-cbc6f.web.app/web/home"><img src="docs/readme/attendease.jpg" width="100%" alt="Can you take Friday off? The Android dashboard shows which days you can miss, and the forecast shows how that changes your final percentage."></a>
+</p>
 
-#### 📊 Making sense of it
+## The cost of one absence
 
-- **Degree and Junior College rules** handle configurable subject targets for Degree College and a fixed 75% overall target for FYJC and SYJC.
-- **Skip and recovery estimates** show how many classes you can miss, how many you need to attend, and which days can be taken off together. See [Attendance Calculation & Skip Logic](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md).
-- **Attendance Forecast on Android** opens from the Dashboard’s **Overall Attendance** card. Compare your running attendance with term-end projections for attending every lecture, keeping your recent pace, or missing selected lectures. The dotted projection lines draw from left to right together when you switch planning modes or apply an absence date selection. The forecast uses your saved timetable and recurring lecture times recognized in your SAP reports, recalculates when records change, and works offline.
-- **Subject attendance line graphs on Android** show how your running percentage changed over time. The solid line draws from left to right when you open a subject from the Dashboard. Drag one finger to inspect a date or hold two fingers to compare dates. The graphs update when you change a record or import a new report, and the tooltips follow your light or dark theme. Both charts show their lines immediately when system animations are disabled.
-- **A timetable that keeps up on Android.** Every import works the weekly timetable out again from all the lectures on record, so it settles as the college does and follows later changes. When the records point two ways, the app asks, one tap per question, each time you open it until you answer. Days you edit yourself are kept unless later lectures disagree.
-- **Calendar and subject reports** show lecture-by-lecture history, including scheduled lectures marked **Not Conducted** when the SAP report leaves them out. On Android you can mark attendance, edit records, and export or share PDF reports.
-- **Interactive web landing page** previews the day-off planner, term-end graph, attendance grid, and lecture budget using a sample report.
-- **Web day-off planner and lecture budget** let you try missing specific classes, save the plan to Calendar, and see how many lectures you need to attend. Choose the next 10 or 20 lectures or enter a custom count. The budget shows an overall minimum and includes subject minimums when subject targets apply.
-- **Web projections and attendance grid** compare term-end scenarios and show how much of each day you attended. Edit the detected timetable or set the term end date to refine the forecast.
+In the [web demo](https://attendease-cbc6f.web.app/web/home), you’ve attended **15 of 20** Computer Networks lectures. You’re exactly at the 75% subject target. You have three classes on Monday.
 
-#### 🔐 Platform & privacy
+| Monday’s plan | Overall | Computer Networks |
+| :--- | ---: | ---: |
+| Attend all three | 84.7% | 16/21 · **76.2%** |
+| Miss Data Structures | 83.1% | 16/21 · **76.2%** |
+| Miss Computer Networks | 83.1% | 15/21 · **71.4%** |
 
-- **Public website storage** keeps the parsed SAP report, saved attendance edits and simulations, targets, timetable, and term end date in the same browser. Returning visitors can reopen the saved dashboard. Replacing the report replaces its saved edits.
-- **Optional web analysis** is available to signed-in users for other PDF formats. The browser sends the PDF to the analysis service only after consent. This returns subject totals. The calendar and timetable-based insights use detailed SAP reports.
-- **Account features** include Firebase sign-in and optional attendance backup and restore across Android and the signed-in web app. On Android, verified accounts can also back up and restore the term-end dates they explicitly set for their forecasts. The public website’s saved report and simulations stay in the browser.
-- **Android features** include an interactive feature tour and in-app updates for Google Play installs.
+Either absence leaves you at **83.1% overall**. If you miss Computer Networks, you’ll need to attend the next **three** lectures in that subject to reach 75% again.
 
-#### 🎨 Look and feel
+## Get started
 
-- **Android** uses liquid glass navigation and keeps tabs mounted when you swipe between them. Expanding page transitions keep the scrollable area the same size as the animation settles, and scrolling stops at the edges without bouncing or stretching. You can turn vibrations on or off, and pick how strong they are, under **Profile → Vibration**.
-- **Public website** uses a responsive layout with edge-to-edge bottom navigation on phones and a circular light/dark reveal that takes 450 ms in either direction.
-- **Signed-in web app** uses the app’s original light and dark palettes and a 300 ms crossfade. During browser startup or graphics recovery, AttendEase keeps a loading screen visible while the page reopens.
+- **[Web planner](https://attendease-cbc6f.web.app/web/home)** · Try the sample without an account, or download your **detailed attendance PDF** from the SVKM SAP portal and choose **Import attendance PDF**. Check the detected timetable and set your term end date.
+- **[Android](https://play.google.com/store/apps/details?id=com.parthm.attendease)** · Open a PDF in AttendEase, fetch it directly from SVKM, or enter your own subjects and weekly timetable. Manual tracking works at any college. Once set up, you can mark lectures, check forecasts offline and share a PDF summary.
+- **[Account dashboard](https://attendease-cbc6f.web.app/login)** · Sign in to review your calendar and back up or restore attendance between Android and the web app. The public planner keeps a separate copy in your browser.
 
----
+**Degree College** checks your overall target and subject minimums. **Junior College** (FYJC and SYJC) uses a fixed 75% overall target. You can still review each subject’s history. Lectures marked **Not Conducted** don’t count toward either percentage.
 
-### 🛠 Requirements
+> [!NOTE]
+> AttendEase is an independent student project. Check your college’s official records and rules before relying on a forecast.
 
-- **Flutter SDK** with Dart `^3.10.7`, as declared in [pubspec.yaml](pubspec.yaml).
-- **Android SDK** for Android development or **Chrome** for the web preview.
-- **Firebase project** for generated Android and web configuration. Enable Email/Password and Google sign-in and Cloud Firestore to use account features.
-- **Node.js 22.13+** for the optional Gemini analysis backend.
+## Screenshots
 
----
+On the **Dashboard**, you can miss all the green days together if you attend the rest of the week. Tap a red day to see which target you’d fall below. In **Calendar**, select a date to review each lecture. In the example below, December 23 is amber because the student attended two of three classes.
 
-### 🚀 Getting Started
+[![AttendEase in dark mode with the colour-coded weekly planner, attendance forecast, monthly calendar, subject history, SAP updates, PDF import, timetable and profile](docs/readme/screenshots.jpg)](docs/readme/panorama.jpg)
 
-Clone the repository and install dependencies.
+<p align="center">
+  <a href="docs/readme/panorama.jpg">Full panorama</a> &nbsp;·&nbsp;
+  <a href="store_listing/en-US/images/phoneScreenshots/">Individual screenshots</a>
+</p>
 
-```bash
+<details>
+<summary><strong>Explore the eight screens</strong></summary>
+
+1. [Dashboard](store_listing/en-US/images/phoneScreenshots/01-dashboard.png) · Check your overall and subject percentages, then tap a day to see how many lectures you’d miss or which target is at risk.
+2. [Attendance forecast](store_listing/en-US/images/phoneScreenshots/02-forecast.png) · Compare attending every lecture, continuing at your current pace and taking time off.
+3. [Calendar](store_listing/en-US/images/phoneScreenshots/03-calendar.png) · As you switch dates, the heading rolls to the selected day. Use **All P** or **All A** to mark the whole day, or change a single lecture.
+4. [Subject history](store_listing/en-US/images/phoneScreenshots/04-subject.png) · Drag on the graph to inspect a date or use two fingers to compare dates.
+5. [Nightly fetch](store_listing/en-US/images/phoneScreenshots/05-nightly.png) · Schedule updates while the app is closed.
+6. [PDF import](store_listing/en-US/images/phoneScreenshots/06-import.png) · Start midway through a term with your lecture history in place.
+7. [Weekly timetable](store_listing/en-US/images/phoneScreenshots/07-timetable.png) · Review the schedule learned from your reports and correct individual days.
+8. [Profile](store_listing/en-US/images/phoneScreenshots/08-profile.png) · Switch semesters and manage attendance targets, refresh settings and your timetable.
+
+</details>
+
+<details>
+<summary><strong>How do I plan a day off?</strong></summary>
+
+On the web, open **Plan a day off**, choose a date and tick the lectures you would miss. The planner counts the rest as attended. **Save to Calendar** keeps the plan in this browser. It never changes your college record.
+
+Use the **lecture budget** to see how many of the next 10, 20 or a custom number of lectures you need to attend. On Android, open **Dashboard → Overall Attendance → Attendance Forecast** to see how a planned absence changes your term-end percentage. [See a day-off example](docs/readme/day-off.png).
+
+[How the planner checks your targets](docs/ATTENDANCE_CALCULATION_AND_SKIP_LOGIC.md)
+
+</details>
+
+<details>
+<summary><strong>How do I keep SAP reports up to date?</strong></summary>
+
+Android can check for a newer report when you open the app. For automatic downloads while it’s closed, go to **Profile → Auto-Refresh from SAP → Nightly fetch**. AttendEase assigns an evening slot between **6 PM and 10 PM IST**. You can choose a different time anywhere in the **6:00 PM to 6:59 AM IST** download window.
+
+- **First import** — If the portal is closed, schedule a one-time fetch or import a PDF while you wait.
+- **Earlier reports** — Switch semester or term in **Profile** and fetch from the empty dashboard if SAP still lists the report. Degree students can fetch several missing semesters together.
+- **Delayed updates** — Check Android’s battery restrictions. A failed fetch can retry twice, 15 minutes apart, within the download window. Notifications are silent from 10 PM to 7 AM.
+
+On the web, download a fresh PDF from SAP and import it manually. Replacing a saved report also replaces its edits.
+
+</details>
+
+## Privacy
+
+| Feature | Where your data goes |
+| :--- | :--- |
+| Detailed SAP PDFs | Android and the web planner read supported PDFs locally. The public planner keeps records, edits and plans in your browser. Clear them under **Profile → Delete saved report**. |
+| Direct SAP fetch | Your phone signs in directly to SVKM. Saved credentials are encrypted on the phone. Disconnecting SAP removes them and keeps your imported records. |
+| Cloud backup | An account can back up extracted records to Firebase. Backups exclude SAP passwords and original PDFs. Android guest records have no cloud backup. |
+| Other PDF formats | With your consent, the signed-in web flow can send an unsupported PDF to the analysis service and Google Gemini. It returns subject totals only. The calendar and forecast need lecture dates and marks. |
+
+[Privacy policy](https://attendease-cbc6f.web.app/privacy-policy) · [Delete account and data](https://attendease-cbc6f.web.app/delete-account) · [FAQ](https://attendease-cbc6f.web.app/web/faq)
+
+## Run locally
+
+Use Flutter with [Dart `^3.10.7`](pubspec.yaml), Chrome or the Android SDK, and the Firebase CLI. You’ll need your own Firebase project. SAP reports work without the optional Node.js service.
+
+```sh
 git clone https://github.com/PaRth0566/AttendEase.git
 cd AttendEase
 flutter pub get
-```
-
-Generate your Firebase configuration for Android and Web. The generated `lib/firebase_options.dart` and `android/app/google-services.json` live outside version control.
-
-```bash
+firebase login
 dart pub global activate flutterfire_cli
-flutterfire configure --platforms=android,web
 ```
 
-For Android Google sign-in, register the SHA-1 fingerprints for the builds you use in your Firebase project. For cloud backup, deploy [firestore.rules](firestore.rules) to that project.
+Replace `YOUR_PROJECT_ID` with your Firebase project ID. The checked-in [Firebase alias](.firebaserc) points to the hosted app, so specify your project explicitly.
 
-```bash
+```sh
+flutterfire configure --project=YOUR_PROJECT_ID --platforms=android,web
 flutter run -d chrome
-flutter run -d <android-device-id>
 ```
 
-The local SAP PDF workflow runs without the analysis backend. See the [backend guide](backend/README.md) for the optional Gemini service and the [release guide](RELEASING.md) for Android and web builds.
+Keep the generated `lib/firebase_options.dart` and `android/app/google-services.json` out of Git. For Android, enable **Anonymous** sign-in for guest mode, run `flutter devices`, then `flutter run -d DEVICE_ID` with the listed ID.
 
----
+<details>
+<summary><strong>Accounts, backup and optional PDF analysis</strong></summary>
 
-### 🛠 Tech Stack
+- Enable **Email/Password** and **Google** in Firebase Authentication. For Android Google sign-in, register the SHA-1 fingerprint of the build you’re using.
+- For cloud backup, create a Cloud Firestore database in your project and deploy the [rules](firestore.rules) with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID`.
+- For other PDF formats, the [Express backend](backend/README.md) uses Node.js 22.13+, Firebase Admin credentials and a server-side `GEMINI_API_KEY`. The [web importer](lib/services/web_report_importer.dart) points to the hosted endpoint. Change it to your own service when testing a local backend.
 
-<p align="left"><a href="https://flutter.dev/"><img src="https://img.shields.io/badge/Flutter-00CCFF?labelColor=333333&logo=Flutter&logoColor=00CCFF" alt="Flutter" height="30" hspace="4" vspace="3" /></a><a href="https://dart.dev/"><img src="https://img.shields.io/badge/Dart-40C4FF?labelColor=333333&logo=Dart&logoColor=40C4FF" alt="Dart" height="30" hspace="4" vspace="3" /></a><a href="https://ai.google.dev/"><img src="https://img.shields.io/badge/Google_AI_Studio-8E75FF?labelColor=333333&logo=GoogleGemini&logoColor=8E75FF" alt="Google AI Studio" height="30" hspace="4" vspace="3" /></a><a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Firebase-FFCA28?labelColor=333333&logo=Firebase&logoColor=FFCA28" alt="Firebase" height="30" hspace="4" vspace="3" /></a><br /><a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-339933?labelColor=333333&logo=nodedotjs&logoColor=339933" alt="Node.js" height="30" hspace="4" vspace="3" /></a><a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-007FFF?labelColor=333333&logo=SQLite&logoColor=007FFF" alt="SQLite" height="30" hspace="4" vspace="3" /></a><a href="https://render.com/"><img src="https://img.shields.io/badge/Render-7B2BF9?labelColor=333333&logo=render&logoColor=7B2BF9" alt="Render" height="30" hspace="4" vspace="3" /></a></p>
+</details>
 
-**Key packages**
+### Find your way around the code
 
-| Package | Role |
+| Area | Start here |
 | :--- | :--- |
-| `syncfusion_flutter_pdf` | On-device PDF parsing |
-| `pdf` · `share_plus` | Report generation and sharing |
-| `sqflite` · `..._ffi_web` | App database |
-| `shared_preferences` | Browser report storage and app preferences |
-| `firebase_auth` · `google_sign_in` | Authentication |
-| `cloud_firestore` | Cloud backup and restore |
-| `go_router` | Routing with redirect guards |
-| `liquid_glass_widgets` | Glass nav surfaces (vendored) |
-| `flutter_secure_storage` | On-device storage for saved SAP credentials |
-| `flutter_local_notifications` | Android nightly fetch notifications |
-| `in_app_update` · `in_app_review` | Play in-app updates and rating prompt |
-| `package_info_plus` · `http` | Version display, backend upload |
-| `file_picker` · `url_launcher` | Upload and external links |
-| `connectivity_plus` | Network reachability |
+| Attendance rules | [Skip calculations](lib/utils/calculation_utils.dart) · [Projections](lib/utils/attendance_projection.dart) · [Lecture budget](lib/screens/web/web_lecture_budget.dart) |
+| Reports and schedules | [PDF parser](lib/services/local_pdf_parser.dart) · [Timetable learning](lib/services/timetable_learner.dart) · [PDF export](lib/services/attendance_report_pdf.dart) |
+| Android updates | [SAP portal](lib/services/portal/) · [Refresh scheduling](lib/services/scheduled_fetch_service.dart) · [Android alarms](android/app/src/main/kotlin/com/parthm/attendease/NightlyFetch.kt) |
+| Storage | [SQLite](lib/database/) · [Browser reports](lib/services/web_report_store.dart) · [Cloud backup](lib/services/cloud_sync_service.dart) |
+| Flutter UI | [Screens](lib/screens/) · [Widgets](lib/widgets/) · [Theme](lib/theme/) · [Shaders](shaders/) |
 
-**Backend**: Express 4, `firebase-admin` (ID-token verification), `express-rate-limit`, `multer` (in-memory), `file-type` (magic-byte PDF validation).
+## Contributing
 
-> [!NOTE]
-> The project uses a vendored copy of `liquid_glass_widgets` 0.18.4 through `dependency_overrides`. Its patches cover the animated navigation indicator and clipping for the lightweight glass blur. [Vendored dependency notes](third_party/liquid_glass_widgets/README.attendease.md)
->
-> The blur behind page titles is inspired by [expo-progressive-blur](https://github.com/rit3zh/expo-progressive-blur) by rit3zh. It is written from scratch and uses none of that project's code.
+[Open an issue](https://github.com/PaRth0566/AttendEase/issues) or use **Profile → Report a Bug**. Include the screen, steps to reproduce and device or browser version. Remove names, student IDs, login details and attendance records from examples.
 
----
+For a pull request, add a regression test for changed behaviour and reuse the [theme tokens](lib/theme/) for colours, spacing and motion. Run the Flutter checks and, for website changes, the Node.js tests.
 
-### 📂 Folder Structure
-```text
-AttendEase/
-├── lib/
-│   ├── screens/     # Feature UI (auth, dashboard, calendar, reports…)
-│   ├── widgets/     # Shared dashboard actions, battery notices, overlays, nav icons
-│   ├── theme/       # Tokens: colors, dimens, motion
-│   ├── services/    # Auth, sync, SAP fetch and scheduling, PDF import/export, haptics
-│   ├── database/    # SQLite helper + DAOs
-│   ├── models/      # Subject, TimetableEntry
-│   ├── utils/       # Skip projections, attendance math
-│   └── router/      # GoRouter config + redirect guards
-├── docs/            # Calculation logic & academic rules documentation
-├── backend/         # Optional Gemini analysis and portal tooling
-├── web/             # Browser shell and legal pages
-├── test/            # Unit and widget tests
-├── third_party/     # Vendored liquid_glass_widgets
-├── firestore.rules  # Security rules
-└── assets/          # Icons, images, static files
-```
----
-
-### 🧪 Tests
-
-Run the analyzer and test suite before opening a pull request.
-
-```bash
+```sh
 flutter analyze
 flutter test
+node --test test/site_static.test.cjs test/web_startup.test.cjs
 ```
 
-The suite covers PDF parsing and report routing, Degree and Junior College attendance rules, SAP college detection, nightly fetch scheduling and retries, lecture budgets, and report storage and restore. It also checks responsive web layouts, theme switching, haptic feedback, tab navigation, and scrolling during Android page transitions.
+<details>
+<summary><strong>Dependencies and credits</strong></summary>
+
+Read the local patch notes before upgrading [liquid_glass_widgets](third_party/liquid_glass_widgets/README.attendease.md) or [liquid_glass_easy](third_party/liquid_glass_easy/README.attendease.md). The page-title blur was independently implemented, inspired by [expo-progressive-blur](https://github.com/rit3zh/expo-progressive-blur) by rit3zh. The [interface sounds](third_party/beui_sounds/README.attendease.md) come from beUI.
+
+</details>
 
 ---
 
-### 🤝 Contributing
-
-Issues and pull requests are welcome. Please run `flutter analyze` and `flutter test` before opening a PR, and keep new colors, spacing, and motion routed through the tokens in `lib/theme/` rather than inlining literals.
-
-Found a bug? The app has a built-in bug reporter under **Profile → Report a Bug**.
-
----
-### 📄 License
-
-Released under the <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-D97706?labelColor=333333&logo=opensourceinitiative&logoColor=white" alt="MIT license" height="24" align="center" /></a>
+<p align="center">
+  <a href="LICENSE">MIT license</a> &nbsp;·&nbsp;
+  <a href="RELEASING.md">Release guide</a> &nbsp;·&nbsp;
+  <a href="store_listing/">Play Store listing</a>
+</p>
