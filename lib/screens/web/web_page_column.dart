@@ -1,5 +1,79 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+
+import 'web_late_theme.dart';
+
+/// A [WebPageColumn] that is up at once and fills in below the fold.
+///
+/// Building a whole page took most of the wait for it, and nearly all of that
+/// was for parts out of sight. The top comes first, then one more part in each
+/// frame, so a tap or a scroll is never kept waiting for more than one.
+class WebPageBody extends StatefulWidget {
+  const WebPageBody({super.key, required this.children});
+
+  final List<Widget> children;
+
+  /// Off in widget tests, which look for the whole page after one frame.
+  @visibleForTesting
+  static bool gradual = kIsWeb;
+
+  @override
+  State<WebPageBody> createState() => _WebPageBodyState();
+}
+
+class _WebPageBodyState extends State<WebPageBody> {
+  /// Enough parts, not counting gaps, to fill a window.
+  static const _first = 3;
+
+  int _parts = _first;
+  bool _whole = false;
+  Timer? _turn;
+
+  /// How many children hold the parts due so far.
+  int _count() {
+    var parts = 0;
+    for (final (index, child) in widget.children.indexed) {
+      if (child is! SizedBox && ++parts > _parts) return index;
+    }
+    return widget.children.length;
+  }
+
+  /// The browser draws a frame some time after it is built. Going straight on
+  /// to the next part would hold back the picture of the first ones.
+  void _next() {
+    if (_turn?.isActive ?? false) return;
+    _turn = Timer(
+      Duration(milliseconds: _parts == _first ? 80 : 16),
+      () => setState(() => _parts++),
+    );
+  }
+
+  @override
+  void dispose() {
+    _turn?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!WebPageBody.gradual) return WebPageColumn(children: widget.children);
+    final count = _whole ? widget.children.length : _count();
+    if (count == widget.children.length) {
+      _whole = true;
+    } else {
+      _next();
+    }
+    return WebPageColumn(
+      children: [
+        for (final child in widget.children.take(count))
+          child is SizedBox ? child : WebLateTheme(child: child),
+      ],
+    );
+  }
+}
 
 /// A column that paints only the children near the window.
 ///

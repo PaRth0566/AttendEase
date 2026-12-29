@@ -23,10 +23,14 @@ class WebPullToRefresh extends StatelessWidget {
       return false;
     }
     // Leave dialogs and existing page-specific refresh actions in control.
-    return ModalRoute.of(source) is PageRoute &&
+    // Asked for every step of a scroll, and it is a long way up the tree.
+    return _ours[source] ??=
+        ModalRoute.of(source) is PageRoute &&
         source.findAncestorWidgetOfExactType<RefreshIndicator>()?.key ==
             _indicatorKey;
   }
+
+  static final _ours = Expando<bool>();
 
   @override
   Widget build(BuildContext context) {

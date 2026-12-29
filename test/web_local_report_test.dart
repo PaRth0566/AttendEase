@@ -195,7 +195,7 @@ void main() {
   });
 
   for (final reduceMotion in [false, true]) {
-    testWidgets('web theme toggles retarget immediately (reduced motion: $reduceMotion)', (tester) async {
+    testWidgets('web theme toggles change the whole page in one frame (reduced motion: $reduceMotion)', (tester) async {
       themeProvider.initializeTheme('light');
       final router = GoRouter(
         initialLocation: '/web',
@@ -244,24 +244,16 @@ void main() {
         await tester.tap(toggle);
         await tester.pump();
         expect(themeProvider.themeMode, ThemeMode.dark);
-        await tester.pump(const Duration(milliseconds: 40));
-        if (reduceMotion) {
-          expect(paper(), dark);
-        } else {
-          expect(paper().r, inExclusiveRange(dark.r, light.r));
-        }
-
-        final beforeReversing = paper();
+        expect(paper(), dark);
+        // Buttons included: easing on their own, they flashed.
+        expect(
+          Theme.of(tester.element(toggle)).textButtonTheme.style?.animationDuration,
+          Duration.zero,
+        );
         await tester.tap(toggle);
         await tester.pump();
         expect(themeProvider.themeMode, ThemeMode.light);
-        if (reduceMotion) {
-          expect(paper(), light);
-        } else {
-          expect(paper(), beforeReversing);
-          await tester.pump(const Duration(milliseconds: 40));
-          expect(paper().r, inExclusiveRange(beforeReversing.r, light.r));
-        }
+        expect(paper(), light);
         await tester.pumpAndSettle();
         expect(paper(), light);
       }
@@ -882,7 +874,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(bounds.width, closeTo(size.width * 0.82, 0.01));
+      expect(bounds.width, closeTo(420.0, 0.01));
       expect(bounds.center.dx, closeTo(size.width / 2, 0.01));
       // Floats clear of the edge, so its rim and shadow show all round.
       expect(bounds.bottom, size.height - 10);
@@ -933,7 +925,7 @@ void main() {
               return false;
             });
 
-        expect(bounds.width, closeTo((width * 0.82).clamp(0, 420), 0.01));
+        expect(bounds.width, closeTo((width - 24).clamp(0, 420), 0.01));
         expect(bounds.bottom, height - 10);
         expect(bounds.height, 60);
         expect(hitsPage(bounds.topCenter - const Offset(0, 1)), isTrue);
@@ -1114,7 +1106,12 @@ void main() {
         for (final label in ['One day', 'Specific dates', 'Date range'])
           chipFace(find.descendant(
             of: planner,
-            matching: find.widgetWithText(ChoiceChip, label),
+            matching: find.widgetWithText(
+              ChoiceChip,
+              tester.view.physicalSize.width == 320
+                  ? label.replaceFirst(' ', '\n')
+                  : label,
+            ),
           )),
       ];
       void expectCompactPlannerRow() {
@@ -1124,6 +1121,10 @@ void main() {
         expect(modes.map((rect) => rect.size), everyElement(modes.first.size));
       }
       expectCompactPlannerRow();
+      for (final label in ['One\nday', 'Specific\ndates', 'Date\nrange']) {
+        // The chip's default text style can silently drop the second line.
+        expect(tester.getSize(find.text(label)).height, greaterThan(24));
+      }
       final segments = [
         for (final label in ['Skip slots or days', 'Miss a number', 'Specific dates', 'Date range'])
           tester.getRect(find.ancestor(
@@ -1248,7 +1249,7 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tapPlanner(inPlanner(find.text('Date range')));
+        await tapPlanner(inPlanner(find.text('Date\nrange')));
         expect(
           inPlanner(find.textContaining('Both dates are included.')),
           findsOneWidget,

@@ -121,6 +121,12 @@
   }
 }
 
+/* The whole page takes the new colours in one frame. A button easing over on its
+   own would show as a white block on a page that is already dark. */
+.is-theme-changing, .is-theme-changing *, .is-theme-changing *::before, .is-theme-changing *::after {
+  transition: none !important;
+}
+
 .is-theme-revealing::view-transition-group(root),
 .is-theme-revealing::view-transition-old(root) {
   animation: none;
@@ -132,23 +138,39 @@
 .is-theme-revealing::view-transition-new(root) {
   mix-blend-mode: normal;
 }
+/* These all reach their end early (450ms, 300ms) and then hold it. Left to run
+   out, the browser can draw one frame with an animation already gone but its
+   first keyframe still in place: the whole old page, flashed after the switch
+   is done. appearance.js takes the finished picture down before that. */
 .is-theme-revealing::view-transition-new(root) {
-  animation: theme-reveal 450ms ease-in-out both;
+  animation: theme-reveal 4500ms both;
 }
 @keyframes theme-reveal {
-  from { clip-path: circle(var(--theme-button-radius) at var(--theme-origin)); }
-  to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+  from {
+    clip-path: circle(var(--theme-button-radius) at var(--theme-origin));
+    animation-timing-function: ease-in-out;
+  }
+  10%, to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
 }
+@keyframes theme-out {
+  from { opacity: 1; animation-timing-function: ease-in-out; }
+  6.667%, to { opacity: 0; }
+}
+@keyframes theme-in {
+  from { opacity: 0; animation-timing-function: ease-in-out; }
+  6.667%, to { opacity: 1; }
+}
+/* Without a starting point the new theme fades in. */
+.is-theme-fading::view-transition-group(root) { animation: none; }
+.is-theme-fading::view-transition-old(root) { animation: theme-out 4500ms both; mix-blend-mode: plus-lighter; }
+.is-theme-fading::view-transition-new(root) { animation: theme-in 4500ms both; mix-blend-mode: plus-lighter; }
 
 .is-theme-revealing [data-toggle-theme] {
   view-transition-name: theme-toggle;
 }
-.is-theme-revealing::view-transition-group(theme-toggle),
-.is-theme-revealing::view-transition-old(theme-toggle),
-.is-theme-revealing::view-transition-new(theme-toggle) {
-  animation-duration: 300ms;
-  animation-timing-function: ease-in-out;
-}
+.is-theme-revealing::view-transition-group(theme-toggle) { animation: none; }
+.is-theme-revealing::view-transition-old(theme-toggle) { animation: theme-out 4500ms both; mix-blend-mode: plus-lighter; }
+.is-theme-revealing::view-transition-new(theme-toggle) { animation: theme-in 4500ms both; mix-blend-mode: plus-lighter; }
 
 /* Glass gives under the finger and wobbles back, as GlassPress does. */
 .glass-edge { transition: scale .18s ease-out; }

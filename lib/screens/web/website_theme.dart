@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../widgets/app_tooltip.dart';
 import 'web_palette.dart';
-import 'web_rendering.dart';
 
 /// Applies the website palette to the active route and its Navigator overlays.
 class WebsiteTheme extends StatefulWidget {
@@ -63,23 +62,37 @@ class _WebsiteThemeState extends State<WebsiteTheme> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final target = theme.brightness == Brightness.dark ? 1.0 : 0.0;
-    final duration = _website
-        ? WebRendering.duration(context, const Duration(milliseconds: 180))
-        : Duration.zero;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: target, end: target),
-      duration: duration,
-      curve: Curves.easeOutCubic,
+    // Everything changes in one frame. Easing the colours here redrew every
+    // page in full a dozen times, and what goes by brightness had already
+    // jumped. The browser animates the change instead: see [ThemeCrossfade].
+    return Theme(
+      data: _withStillButtons(
+        _website ? _websitePalette(theme, WebPalette(theme.brightness)) : theme,
+      ),
       child: widget.child,
-      builder: (context, progress, child) => Theme(
-        data: _website
-            ? _websitePalette(
-                theme,
-                WebPalette.transition(theme.brightness, progress),
-              )
-            : theme,
-        child: child!,
+    );
+  }
+
+  /// A button eases to new colours by blending two whole themes on every frame,
+  /// each button for itself: slow, and pale buttons on a page already dark.
+  ThemeData _withStillButtons(ThemeData theme) {
+    ButtonStyle still(ButtonStyle? style) => (style ?? const ButtonStyle())
+        .copyWith(animationDuration: Duration.zero);
+    return theme.copyWith(
+      textButtonTheme: TextButtonThemeData(
+        style: still(theme.textButtonTheme.style),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: still(theme.iconButtonTheme.style),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: still(theme.outlinedButtonTheme.style),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: still(theme.filledButtonTheme.style),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: still(theme.elevatedButtonTheme.style),
       ),
     );
   }

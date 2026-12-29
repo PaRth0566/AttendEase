@@ -104,7 +104,7 @@ test('build versioning, script order, and firebase rewrite contracts stay intact
 test('index.html inline route gate handles new, returning, deep links, and blocked storage', () => {
   const [routeScript] = inlineScripts(indexHtml);
 
-  function runRoute({ pathname, baseURI = 'https://example.test/', storage = {}, blockStorage = false }) {
+  function runRoute({ pathname, baseURI = 'https://example.test/', storage = {}, blockStorage = false, browser = {} }) {
     const dataset = {};
     const preloads = [];
     const window = {};
@@ -120,7 +120,10 @@ test('index.html inline route gate handles new, returning, deep links, and block
         return k in storage ? storage[k] : null;
       },
     };
-    runInNewContext(routeScript, { window, document, location: { pathname }, URL, localStorage });
+    runInNewContext(routeScript, {
+      window, document, location: { pathname }, URL, localStorage,
+      navigator: { vendor: '', userAgent: '' }, Intl: {}, ...browser,
+    });
     return { dataset, preloads };
   }
 
@@ -133,9 +136,23 @@ test('index.html inline route gate handles new, returning, deep links, and block
   for (const p of ['/web/faq', '/web/terms', '/login', '/web/dashboard']) {
     const res = runRoute({ pathname: p });
     assert.equal('landing' in res.dataset, false, `expected app on ${p}`);
-    assert.equal(res.preloads.length, 1);
-    assert.equal(res.preloads[0].rel, 'preload');
-    assert.equal(res.preloads[0].href, 'main.dart.js');
+    assert.deepEqual(res.preloads.map((link) => [link.rel, link.as, link.href]), [
+      ['preload', 'script', 'main.dart.js'],
+      ['preload', 'fetch', 'canvaskit/canvaskit.wasm'],
+    ]);
+    // Without it the browser fetches the engine a second time.
+    assert.equal(res.preloads[1].crossOrigin, 'anonymous');
+  }
+
+  // The same build of the engine that Flutter's loader will ask for.
+  const chromium = { ImageDecoder() {}, Intl: { v8BreakIterator() {}, Segmenter() {} } };
+  for (const [browser, engine] of [
+    [{ ...chromium, navigator: { vendor: 'Google Inc.', userAgent: '' } }, 'canvaskit/chromium/canvaskit.wasm'],
+    [{ ...chromium, navigator: { vendor: '', userAgent: 'x Edg/1' } }, 'canvaskit/chromium/canvaskit.wasm'],
+    [{ ...chromium, navigator: { vendor: 'Apple Computer, Inc.', userAgent: '' } }, 'canvaskit/canvaskit.wasm'],
+    [{ navigator: { vendor: 'Google Inc.', userAgent: '' } }, 'canvaskit/canvaskit.wasm'],
+  ]) {
+    assert.equal(runRoute({ pathname: '/web/faq', browser }).preloads[1].href, engine);
   }
 
   const returningReport = runRoute({
@@ -144,7 +161,7 @@ test('index.html inline route gate handles new, returning, deep links, and block
   });
   assert.equal('landing' in returningReport.dataset, false);
   assert.equal('skeleton' in returningReport.dataset, true);
-  assert.equal(returningReport.preloads.length, 1);
+  assert.equal(returningReport.preloads.length, 2);
 
   const returningAccount = runRoute({
     pathname: '/',
@@ -391,6 +408,88 @@ test('appearance.js syncs mode, persists preference, and skips view transition o
   full.window.dispatchEvent(pageShow);
   assert.equal(full.dataset.mode, 'dark');
   assert.deepEqual(full.externalModes, ['light', 'dark']);
+});
+
+test('appearance.js reveals once the page has changed, and lets a second tap take over', async () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  const classes = new Set();
+  const root = {
+    dataset: { attendeaseEffects: 'full' },
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+    },
+    style: makeStyle(),
+  };
+  const timers = [];
+  const window = Object.assign(new EventTarget(), {
+    setTimeout: (run, ms) => timers.push([run, ms]), matchMedia: () => media, innerWidth: 400, innerHeight: 800, getComputedStyle: () => ({ color: '' }),
+  });
+  const started = [];
+  const document = Object.assign(new EventTarget(), {
+    hidden: false, documentElement: root, querySelector: () => null,
+    startViewTransition(update) {
+      let finish;
+      const run = { ready: Promise.resolve(), finished: new Promise((r) => { finish = r; }), skipped: 0 };
+      run.skipTransition = () => { run.skipped++; finish(); };
+      run.finish = finish;
+      run.updated = update();
+      started.push(run);
+      return run;
+    },
+  });
+  runInNewContext(appearanceJs, { window, document, localStorage: { getItem: () => null, setItem() {} }, CustomEvent: FakeCustomEvent });
+  const rect = { left: 10, top: 10, width: 44, height: 44 };
+
+  // Nothing eases its own colours until a slow page has drawn the new theme.
+  let drawn;
+  const first = window.attendEaseReveal(rect, () => new Promise((r) => { drawn = r; }));
+  assert.equal(classes.has('is-theme-changing'), true);
+  assert.equal(classes.has('is-theme-revealing'), true);
+  drawn();
+  await started[0].updated;
+  assert.equal(classes.has('is-theme-changing'), false);
+
+  // The older reveal ends without clearing up after the newer one.
+  const second = window.attendEaseReveal(rect, () => {});
+  assert.equal(started[0].skipped, 1);
+  await first;
+  assert.equal(classes.has('is-theme-revealing'), true);
+  started[1].finish();
+  await second;
+  assert.equal(classes.has('is-theme-revealing'), false);
+
+  // Anyone who goes on using the page gets it back straight away.
+  const cut = window.attendEaseReveal(rect, () => {});
+  window.dispatchEvent(new Event('wheel'));
+  assert.equal(started[2].skipped, 1);
+  await cut;
+  window.dispatchEvent(new Event('wheel'));
+  assert.equal(started[2].skipped, 1);
+
+  // Without a starting point it fades. A weak device, which just switches, is told so.
+  const fade = window.attendEaseReveal(null, () => {});
+  assert.equal(classes.has('is-theme-revealing'), false);
+  assert.equal(classes.has('is-theme-fading'), true);
+  // The page ends it, once it is open. The animations themselves run on well
+  // past that, or the old theme can show for a frame at the very end.
+  await Promise.resolve();
+  const [end, wait] = timers.at(-1);
+  assert.equal(started[3].skipped, 0);
+  end();
+  assert.equal(started[3].skipped, 1);
+  await fade;
+  assert.equal(classes.size, 0);
+  assert.equal(wait, 370);
+  assert.equal(timers[0][1], 520);
+  const lasting = [...appearanceCss.matchAll(/animation: theme-[\w-]+ (\d+)ms/g)].map((m) => Number(m[1]));
+  assert.equal(lasting.length, 5);
+  assert.ok(lasting.every((ms) => ms > 4 * 520));
+  root.dataset.attendeaseEffects = 'lightweight';
+  let ran = false;
+  assert.equal(window.attendEaseReveal(rect, () => { ran = true; }), false);
+  assert.equal(ran, false);
 });
 
 test('landing.js handles sample math, PDF validation, drag state, navigation, and gated streaming intent prefetch', async () => {

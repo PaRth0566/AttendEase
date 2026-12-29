@@ -1,3 +1,5 @@
+import 'dart:ui' show Rect;
+
 import 'package:flutter/foundation.dart';
 
 /// No-op outside the browser. See `web_platform_web.dart`.
@@ -21,6 +23,9 @@ void setWebDocumentMode(String mode) {}
 VoidCallback watchWebDocumentMode(ValueChanged<String> onChanged) => () {};
 
 VoidCallback watchWebViewRestored(VoidCallback onRestored) => () {};
+
+/// Null outside the browser, where the theme just changes.
+Future<void>? revealWebTheme(Rect? from, Future<void> Function() update) => null;
 
 void markWebStartup(String phase) {}
 

@@ -22,7 +22,7 @@ function browser({ cores = 8, memory = 8, software = false, reduceMotion = false
   window.OffscreenCanvas = class extends EventTarget {
     width = 800;
     height = 600;
-    getContext() { return {}; }
+    getContext() { return this.context ?? {}; }
   };
   let time = 0;
   let frameId = 0;
@@ -111,14 +111,112 @@ test('30 Hz uses lightweight effects and two smooth samples restore full effects
 test('missed frames and reduced-motion preferences use lightweight effects', () => {
   const page = browser();
   page.ready();
-  for (let i = 0; i < 21; i++) page.step(i % 3 === 0 ? 33 : 16);
+  const sample = (frame) => { for (let i = 0; i < 21; i++) page.step(frame(i)); };
+  const janky = (i) => i % 3 === 0 ? 33 : 16;
+  const smooth = () => 16;
+  // One bad moment, such as a page being built, does not restyle everything.
+  sample(janky);
+  assert.equal(page.dataset.attendeaseEffects, 'full');
+  page.interact();
+  sample(janky);
   assert.equal(page.dataset.attendeaseEffects, 'lightweight');
+  for (let i = 0; i < 2; i++) { page.interact(); sample(smooth); }
+  assert.equal(page.dataset.attendeaseEffects, 'full');
+  // A device that slows down again stays lightweight instead of alternating.
+  for (let i = 0; i < 2; i++) { page.interact(); sample(janky); }
+  assert.equal(page.dataset.attendeaseEffects, 'lightweight');
+  for (let i = 0; i < 3; i++) { page.interact(); sample(smooth); }
+  assert.equal(page.dataset.attendeaseEffects, 'lightweight');
+
+  // Neither does redrawing the page in another theme.
+  const themed = browser();
+  themed.ready();
+  for (let i = 0; i < 21; i++) themed.step(janky(i));
+  themed.interact();
+  themed.step(33);
+  themed.window.dispatchEvent(new Event('attendease-mode'));
+  assert.equal(themed.frames.size, 0);
+  themed.window.dispatchEvent(new Event('pointerdown'));
+  assert.equal(themed.frames.size, 0);
+  assert.equal(themed.dataset.attendeaseEffects, 'full');
 
   const reduced = browser({ reduceMotion: true });
   assert.equal(reduced.dataset.attendeaseEffects, 'lightweight');
   reduced.ready();
   assert.equal(reduced.frames.size, 0);
   assert.equal(browser({ cores: 2 }).dataset.attendeaseEffects, 'lightweight');
+});
+
+test('a theme change draws from a timer while the browser holds the old page', async () => {
+  const page = browser();
+  // Boot has already happened; share the frames of a page that has them.
+  const landing = browser({ landing: true });
+  const { window, timers } = landing;
+  const native = new Map();
+  let id = 0;
+  window.requestAnimationFrame = (fn) => { native.set(++id, fn); return id; };
+  window.cancelAnimationFrame = (at) => native.delete(at);
+  window.attendEaseBoot();
+  const drawn = [];
+  const fire = () => landing.fireTimer(0);
+
+  // Ordinary frames still come from the browser, once.
+  window.requestAnimationFrame(() => drawn.push('usual'));
+  native.get(1)(16);
+  assert.deepEqual(drawn, ['usual']);
+  native.clear();
+
+  assert.equal(page.window.attendEaseRevealView({}, () => {}), false);
+  window.attendEaseReveal = (rect, update) => update();
+  let finish;
+  window.requestAnimationFrame(() => drawn.push('pending'));
+  const cancelled = window.requestAnimationFrame(() => drawn.push('cancelled'));
+  window.cancelAnimationFrame(cancelled);
+  const shown = window.attendEaseRevealView({}, () => {
+    window.requestAnimationFrame(() => drawn.push('theme'));
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  fire();
+  assert.deepEqual(drawn, ['usual', 'pending', 'theme']);
+  assert.equal(native.size, 0, 'the browser must not run them again');
+
+  // The first change ending must not leave a second one without frames.
+  let finishSecond;
+  const second = window.attendEaseRevealView({}, () => new Promise((resolve) => { finishSecond = resolve; }));
+  finish();
+  await shown;
+  window.requestAnimationFrame(() => drawn.push('second'));
+  fire();
+  assert.equal(drawn.at(-1), 'second');
+  finishSecond();
+  await second;
+  window.requestAnimationFrame(() => drawn.push('after'));
+  assert.equal([...timers.values()].some((timer) => timer.delay === 0), false);
+  assert.equal(native.size, 1);
+
+  // Finishing before the hurried timer fires cancels it so native rAF resumes.
+  let finishQuick;
+  const quick = window.attendEaseRevealView({}, () => new Promise((resolve) => { finishQuick = resolve; }));
+  assert.equal([...timers.values()].some((timer) => timer.delay === 0), true);
+  finishQuick();
+  await quick;
+  assert.equal([...timers.values()].some((timer) => timer.delay === 0), false);
+  native.clear();
+
+  // Cancelling a sibling queued frame inside a hurried callback skips it.
+  let finishSibling;
+  let siblingId;
+  const siblingOrder = [];
+  window.requestAnimationFrame(() => {
+    siblingOrder.push('first');
+    window.cancelAnimationFrame(siblingId);
+  });
+  siblingId = window.requestAnimationFrame(() => siblingOrder.push('skipped'));
+  const siblingRun = window.attendEaseRevealView({}, () => new Promise((resolve) => { finishSibling = resolve; }));
+  fire();
+  assert.deepEqual(siblingOrder, ['first']);
+  finishSibling();
+  await siblingRun;
 });
 
 test('backgrounding cancels the current sample and resumes with a clean window', () => {
@@ -273,6 +371,30 @@ test('page cache suspends the startup timeout and allows late first paint', () =
   assert.equal(page.frames.size, 0);
   page.restore();
   assert.equal(page.frames.size, 1);
+  assert.equal(page.timers.size, 0);
+});
+
+test('the first real picture opens the page without waiting for a report', async () => {
+  const page = browser();
+  const shown = [];
+  let ready = 0;
+  page.window.addEventListener('attendease-view-ready', () => ready++);
+  const canvas = new page.window.OffscreenCanvas();
+  canvas.context = Object.create({ transferFromImageBitmap: (picture) => shown.push(picture) });
+  const context = canvas.getContext('bitmaprenderer');
+  const loader = page.document.getElementById('startup-loader');
+
+  context.transferFromImageBitmap(null);
+  context.transferFromImageBitmap({ width: 1, height: 1 });
+  await Promise.resolve();
+  assert.equal(ready, 0);
+  context.transferFromImageBitmap({ width: 800, height: 600 });
+  context.transferFromImageBitmap({ width: 800, height: 600 });
+  assert.equal(shown.length, 4);
+  assert.notEqual(loader.hidden, true);
+  await Promise.resolve();
+  assert.equal(loader.hidden, true);
+  assert.equal(ready, 1);
   assert.equal(page.timers.size, 0);
 });
 

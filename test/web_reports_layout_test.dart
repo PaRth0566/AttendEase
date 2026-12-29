@@ -31,6 +31,67 @@ void main() {
     }
   });
 
+  testWidgets('report values use the space beside short labels', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    const file = 'SVKM_Attendance_Test.pdf';
+    final report = WebReport.fromJson({
+      ...sampleReport().toJson(),
+      'fileName': file,
+      'startDate': '2026-09-01',
+      'endDate': '2026-12-24',
+    });
+    await WebReportStore.instance.save(report);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [320.0, 360.0, 768.0, 1920.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(body: WebProfilePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final value in [file, '1 Sep 2026 – 24 Dec 2026']) {
+        expect(
+          tester.getSize(find.text(value)).height,
+          lessThan(24),
+          reason: '$value should fit on one line at $width',
+        );
+      }
+    }
+  });
+
+  testWidgets('the timetable switches layouts before splitting a word', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final data = sampleReport().toJson();
+    (data['subjects'] as List).first['name'] =
+        'Professional Communication and Ethics';
+    await WebReportStore.instance.save(WebReport.fromJson(data));
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [768.0, 1440.0]) {
+      tester.view.physicalSize = Size(width, 1024);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(body: WebTimetablePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Communication'), findsWidgets);
+      expect(
+        find.text('All days'),
+        width == 768 ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('TIME'), width == 768 ? findsNothing : findsOneWidget);
+    }
+  });
+
   testWidgets('selecting a day reuses the painted heatmap', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1100, 800);

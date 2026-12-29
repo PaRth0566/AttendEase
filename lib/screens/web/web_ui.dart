@@ -9,6 +9,7 @@ import '../../theme/theme_provider.dart';
 import '../../theme/app_breakpoints.dart';
 import '../../utils/percent_input_formatter.dart';
 import '../../widgets/app_tooltip.dart';
+import '../../widgets/theme_crossfade.dart';
 import 'web_glass.dart';
 import 'web_palette.dart';
 import 'web_platform.dart';
@@ -281,23 +282,34 @@ class WebChoiceChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onSelected,
-    this.fitLabel = false,
+    this.compactLabel = false,
   });
 
   final String label;
   final bool selected;
   final ValueChanged<bool> onSelected;
-  final bool fitLabel;
+  final bool compactLabel;
 
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
-    final text = Text(label, textAlign: TextAlign.center);
+    final text = Text(
+      label,
+      textAlign: TextAlign.center,
+      // ChoiceChip defaults to a single line even with an explicit break.
+      maxLines: compactLabel ? 2 : null,
+    );
+    TextStyle style(Color color) => sans(
+      compactLabel ? 12 : 13,
+      color,
+      weight: FontWeight.w600,
+      height: compactLabel ? 1.15 : null,
+    );
     return GlassFlowTarget(
       selected: selected,
       color: p.accent,
       label: label,
-      labelStyle: sans(13, p.accent, weight: FontWeight.w600),
+      labelStyle: style(p.accent),
       builder: (context, {required filled}) => GlassPress(
         child: Theme(
           // The glass answers the press; Material's ripple would only muddy it.
@@ -311,18 +323,14 @@ class WebChoiceChip extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 28),
               child: Align(
                 heightFactor: 1,
-                child: fitLabel
+                child: compactLabel
                     ? FittedBox(fit: BoxFit.scaleDown, child: text)
                     : text,
               ),
             ),
             selected: selected,
             showCheckmark: false,
-            labelStyle: sans(
-              13,
-              filled ? p.accent : p.ink,
-              weight: FontWeight.w600,
-            ),
+            labelStyle: style(filled ? p.accent : p.ink),
             labelPadding: const EdgeInsets.symmetric(horizontal: 2),
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
             visualDensity: VisualDensity.standard,
@@ -1055,6 +1063,21 @@ class WebWordmark extends StatelessWidget {
 class WebThemeToggle extends StatelessWidget {
   const WebThemeToggle({super.key});
 
+  static void _switchTheme(BuildContext context) {
+    void apply() => themeProvider.setThemeMode(
+      themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark,
+    );
+    final crossfade = ThemeCrossfade.maybeOf(context);
+    if (crossfade == null) return apply();
+    final box = context.findRenderObject() as RenderBox?;
+    crossfade.crossfade(
+      apply,
+      origin: box == null || !box.hasSize
+          ? null
+          : box.localToGlobal(Offset.zero) & box.size,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
@@ -1067,9 +1090,7 @@ class WebThemeToggle extends StatelessWidget {
       child: AppTooltipIconButton(
         glass: true,
         tooltip: p.dark ? 'Switch to light mode' : 'Switch to dark mode',
-        onPressed: () => themeProvider.setThemeMode(
-          themeProvider.isDarkMode ? ThemeMode.light : ThemeMode.dark,
-        ),
+        onPressed: () => _switchTheme(context),
         style: IconButton.styleFrom(
           minimumSize: const Size.square(44),
           foregroundColor: p.ink,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
@@ -55,6 +57,19 @@ class _GlideController extends ScrollController {
   );
 }
 
+/// A glide during which whatever passes under a resting cursor stays quiet.
+/// Lighting up each row and button on the way took a third of every frame.
+class _Glide extends BallisticScrollActivity {
+  _Glide(ScrollActivityDelegate page, Simulation path, TickerProvider vsync)
+    : super(page, path, vsync, true);
+
+  /// False for the last stretch, so a click just after a scroll still lands.
+  bool passing = true;
+
+  @override
+  bool get shouldIgnorePointer => passing;
+}
+
 class _GlidePosition extends ScrollPositionWithSingleContext {
   _GlidePosition({
     required this.enabled,
@@ -78,7 +93,9 @@ class _GlidePosition extends ScrollPositionWithSingleContext {
   @override
   void pointerScroll(double delta) {
     if (delta.abs() < _notch || !enabled()) {
+      final before = pixels;
       super.pointerScroll(delta);
+      if (pixels != before) _hush();
       return;
     }
     // Notches add up while the page is still on its way.
@@ -97,13 +114,47 @@ class _GlidePosition extends ScrollPositionWithSingleContext {
     updateUserScrollDirection(
       delta > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
     );
-    final next = BallisticScrollActivity(
+    final next = _Glide(
       this,
       ScrollSpringSimulation(_spring, pixels, goal, velocity),
       context.vsync,
-      false,
     );
     beginActivity(next);
     _glide = next;
+  }
+
+  Timer? _hushed;
+
+  /// The same quiet for a trackpad, which moves the page directly. It lasts
+  /// until the page has been still for a moment, less than a tap takes.
+  void _hush() {
+    context.setIgnorePointer(true);
+    _hushed?.cancel();
+    _hushed = Timer(
+      const Duration(milliseconds: 90),
+      () => context.setIgnorePointer(activity?.shouldIgnorePointer ?? false),
+    );
+  }
+
+  @override
+  void dispose() {
+    _hushed?.cancel();
+    super.dispose();
+  }
+
+  /// How far is left before the page counts as still enough to point at.
+  static const _nearly = 30.0;
+
+  @override
+  double setPixels(double newPixels) {
+    final overscroll = super.setPixels(newPixels);
+    if (_glide case final _Glide glide when identical(activity, glide)) {
+      final passing = (_goal - pixels).abs() > _nearly;
+      if (glide.passing != passing) {
+        glide.passing = passing;
+        context.setIgnorePointer(passing);
+      }
+    }
+    return overscroll;
   }
 }

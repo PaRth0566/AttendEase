@@ -499,7 +499,7 @@ class _CellState extends State<_Cell> {
                         ),
                       ),
                     ),
-                    if (absent > 0 && !narrow)
+                    if (widget.inMonth && absent > 0 && !narrow)
                       Expanded(
                         flex: 2,
                         child: Align(

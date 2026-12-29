@@ -787,6 +787,12 @@ class WebProjectionLegend extends StatelessWidget {
       runSpacing: 6,
       children: [
         _LegendKey(color: p.ink, label: 'So far'),
+        if (projection.target case final target?)
+          _LegendKey(
+            color: p.bad,
+            label: 'Target ${formatPercent(target)}',
+            dashed: true,
+          ),
         for (final (i, line) in projection.lines.indexed)
           _LegendKey(color: colors[i], label: line.label, dashed: true),
       ],
@@ -1013,19 +1019,6 @@ class _ProjectionPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2,
       );
-      final tp = _tp(
-        'target ${formatPercent(target)}',
-        p.bad,
-        w: FontWeight.w600,
-      );
-      final box = Rect.fromLTWH(
-        plot.left + 6,
-        ty + 3,
-        tp.width + 8,
-        tp.height + 2,
-      );
-      canvas.drawRect(box, Paint()..color = p.paper);
-      tp.paint(canvas, Offset(box.left + 4, box.top + 1));
     }
 
     // Where the records stop.

@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -92,9 +92,13 @@ abstract class ThemeCrossfadeController {
   ///
   /// Optionally pass [maskRect] and [maskBorderRadius] to cut out a hole over
   /// interactive toggle widgets so they can animate live alongside the theme dissolve.
+  ///
+  /// In a browser the new theme opens as a circle from [origin], or fades in
+  /// without one. Elsewhere [origin] is not used.
   Future<void> crossfade(
     VoidCallback applyThemeChange, {
     VoidCallback? onMidpoint,
+    Rect? origin,
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
   });
@@ -141,20 +145,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!kIsWeb) return;
-    switch (state) {
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        if (_snapshot != null) {
-          _controller.reset();
-          _disposeSnapshot();
-        }
-      case AppLifecycleState.resumed:
-        _repaintLiveView();
-      case AppLifecycleState.inactive:
-        break;
-    }
+    if (kIsWeb && state == AppLifecycleState.resumed) _repaintLiveView();
   }
 
   void _repaintLiveView() {
@@ -169,9 +160,11 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
   Future<void> crossfade(
     VoidCallback applyThemeChange, {
     VoidCallback? onMidpoint,
+    Rect? origin,
     Rect? maskRect,
     BorderRadius? maskBorderRadius,
   }) async {
+    if (kIsWeb) return _reveal(applyThemeChange, onMidpoint, origin);
     // A later choice supersedes a queued choice. Let the current fade finish
     // and paint before photographing the next outgoing theme.
     _pendingTransition = () => _animate(
@@ -196,6 +189,53 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     }
   }
 
+  /// The browser photographs the page itself, at full sharpness and for free.
+  /// Here a photograph has to be read back from the graphics card, which takes
+  /// longer than the fade.
+  Future<void> _reveal(
+    VoidCallback applyThemeChange,
+    VoidCallback? onMidpoint,
+    Rect? origin,
+  ) async {
+    void apply() {
+      applyThemeChange();
+      onMidpoint?.call();
+    }
+
+    final shown = MediaQuery.disableAnimationsOf(context)
+        ? null
+        : revealWebTheme(origin, () => _draw(apply));
+    shown == null ? apply() : await shown;
+  }
+
+  /// Completes once a frame with [change] in it is on the screen.
+  static Future<void> _draw(VoidCallback change) async {
+    final binding = WidgetsBinding.instance;
+    final shown = Completer<void>();
+    int? frame;
+    void watch(List<ui.FrameTiming> timings) {
+      if (frame case final frame? when timings.last.frameNumber >= frame) {
+        if (!shown.isCompleted) shown.complete();
+      }
+    }
+
+    // Reports can be held back a little; a browser that sends none must not
+    // leave the page frozen.
+    Future<void> atMost(int ms) =>
+        Future<void>.delayed(Duration(milliseconds: ms));
+    binding.addTimingsCallback(watch);
+    try {
+      change();
+      binding.addPostFrameCallback(
+        (_) => frame = binding.platformDispatcher.frameData.frameNumber,
+      );
+      await Future.any([binding.endOfFrame, atMost(1500)]);
+      await Future.any([shown.future, atMost(150)]);
+    } finally {
+      binding.removeTimingsCallback(watch);
+    }
+  }
+
   Future<void> _animate(
     VoidCallback applyThemeChange, {
     VoidCallback? onMidpoint,
@@ -217,7 +257,7 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     }
 
     final duration = WebRendering.duration(context, widget.duration);
-    final image = await _capture(boundary, sync: kIsWeb);
+    final image = await _capture(boundary);
     if (!mounted) {
       image?.dispose();
       return;
@@ -251,30 +291,10 @@ class _ThemeCrossfadeState extends State<ThemeCrossfade>
     }
   }
 
-  double _webPixelRatio(Size size) {
-    // Cap the raster area on high-DPI desktop and mobile displays.
-    final lightweight = WebRendering.lightweightOf(context);
-    final pixels = lightweight ? 900000 : 1800000;
-    return math.min(
-      MediaQuery.devicePixelRatioOf(context),
-      math.min(
-        lightweight ? 1.0 : 1.25,
-        math.sqrt(pixels / (size.width * size.height)),
-      ),
-    );
-  }
-
-  Future<ui.Image?> _capture(
-    RenderRepaintBoundary boundary, {
-    required bool sync,
-  }) async {
-    final ratio = sync
-        ? _webPixelRatio(boundary.size)
-        : MediaQuery.devicePixelRatioOf(context);
+  Future<ui.Image?> _capture(RenderRepaintBoundary boundary) async {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     try {
-      return sync
-          ? boundary.toImageSync(pixelRatio: ratio)
-          : await boundary.toImage(pixelRatio: ratio);
+      return await boundary.toImage(pixelRatio: ratio);
     } catch (_) {
       // A previous frame can still be settling when a new theme is requested.
       await WidgetsBinding.instance.endOfFrame;

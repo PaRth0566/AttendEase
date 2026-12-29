@@ -22,6 +22,10 @@ ColorFilter _saturate(double s) {
 /// clear; the flat middle only frosts. Every ring is a pass over the page, and
 /// every strength of blur a program for the graphics card to compile, so there
 /// are two rings and they share one blur.
+///
+/// Each is a whole pane laid over the last, not a ring cut out of the page: the
+/// browser works out a cut like that on the processor, for every frame, and it
+/// took longer than everything else on the page together.
 const _rings = [(4.0, 11.0), (5.5, 4.5)];
 const _ringBlur = 4.0;
 
@@ -67,7 +71,7 @@ class _RenderGlass extends RenderBox {
     for (var i = 0; i <= _rings.length; i++) LayerHandle<BackdropFilterLayer>(),
   ];
   final _clips = [
-    for (var i = 0; i <= _rings.length; i++) LayerHandle<ClipPathLayer>(),
+    for (var i = 0; i <= _rings.length; i++) LayerHandle<ClipRRectLayer>(),
   ];
 
   void update(BorderRadius radius, double blur, double strength, bool bend) {
@@ -105,40 +109,31 @@ class _RenderGlass extends RenderBox {
   void paint(PaintingContext context, Offset offset) {
     if (size.isEmpty) return;
     final shape = _radius.toRRect(Offset.zero & size);
-    var inset = 0.0;
+    var inset = 0.0, bent = 0.0;
     var ring = 0;
     if (_bend) {
       for (final (width, bend) in _rings) {
-        // A hair of overlap, or the page shows sharp through the seam.
+        // What is under it is already bent by the ring outside it.
         _pane(
           context,
           offset,
           ring++,
-          Path()
-            ..fillType = PathFillType.evenOdd
-            ..addRRect(shape.deflate(inset))
-            ..addRRect(shape.deflate(inset + width + 0.5)),
+          shape.deflate(inset),
           _ringBlur,
-          bend,
+          bend - bent,
         );
+        bent = bend;
         inset += width;
       }
     }
-    _pane(
-      context,
-      offset,
-      ring,
-      Path()..addRRect(shape.deflate(inset)),
-      _blur,
-      0,
-    );
+    _pane(context, offset, ring, shape.deflate(inset), _blur, -bent);
   }
 
   void _pane(
     PaintingContext context,
     Offset offset,
     int index,
-    Path clip,
+    RRect clip,
     double blur,
     double bend,
   ) {
@@ -148,7 +143,7 @@ class _RenderGlass extends RenderBox {
       sigmaY: sigma < 0.01 ? 0.01 : sigma,
       tileMode: TileMode.mirror,
     );
-    if (bend > 0) {
+    if (bend != 0) {
       final by = bend * _strength;
       final center = offset + size.center(Offset.zero);
       final sx = size.width / (size.width + 2 * by);
@@ -169,11 +164,14 @@ class _RenderGlass extends RenderBox {
         ),
       );
     }
-    filter = ui.ImageFilter.compose(
-      outer: _saturate(1 + 0.75 * _strength),
-      inner: filter,
-    );
-    _clips[index].layer = context.pushClipPath(
+    // Once is enough for the panes on top of it as well.
+    if (index == 0) {
+      filter = ui.ImageFilter.compose(
+        outer: _saturate(1 + 0.75 * _strength),
+        inner: filter,
+      );
+    }
+    _clips[index].layer = context.pushClipRRect(
       true,
       offset,
       Offset.zero & size,

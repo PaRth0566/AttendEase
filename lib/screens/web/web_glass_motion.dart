@@ -106,6 +106,7 @@ mixin _SpringTicker<T extends StatefulWidget> on State<T>
       Duration.zero;
 
   bool get moving => _ticker?.isActive ?? false;
+  bool get resting => settled && !moving;
 
   void wake() {
     if (still) {
@@ -369,7 +370,7 @@ class _RenderLensWindow extends RenderProxyBox {
   final Listenable frame;
   GlassLens? Function() lens;
   final bool inside;
-  final _clip = LayerHandle<ClipPathLayer>();
+  final _clip = LayerHandle<ContainerLayer>();
 
   @override
   bool get isRepaintBoundary => true;
@@ -402,42 +403,114 @@ class _RenderLensWindow extends RenderProxyBox {
     }
     // Room for focus rings, shadows and a pressed button's swell.
     final bounds = (Offset.zero & size).inflate(60);
-    final path = inside
-        ? lens.path
-        : (Path()
-            ..fillType = PathFillType.evenOdd
-            ..addRect(bounds)
-            ..addPath(lens.path, Offset.zero));
+    void window(PaintingContext context, Offset offset) {
+      if (!inside || lens.zoom == 1) {
+        super.paint(context, offset);
+        return;
+      }
+      final at = lens.rect.center;
+      context.pushTransform(
+        needsCompositing,
+        offset,
+        Matrix4.identity()
+          ..translateByDouble(
+            at.dx * (1 - lens.zoom),
+            at.dy * (1 - lens.zoom),
+            0,
+            1,
+          )
+          ..scaleByDouble(lens.zoom, lens.zoom, 1, 1),
+        super.paint,
+      );
+    }
+
+    final old = _clip.layer;
+    // The rim of the lens covers this edge, and a soft one would have to be
+    // worked out on the processor for every frame.
+    if (inside) {
+      if (lens.plain case final plain?) {
+        _clip.layer = context.pushClipRRect(
+          needsCompositing,
+          offset,
+          bounds,
+          plain,
+          window,
+          clipBehavior: Clip.hardEdge,
+          oldLayer: old is ClipRRectLayer ? old : null,
+        );
+        return;
+      }
+    }
     _clip.layer = context.pushClipPath(
       needsCompositing,
       offset,
       bounds,
-      path,
-      (context, offset) {
-        if (!inside || lens.zoom == 1) {
-          super.paint(context, offset);
-          return;
-        }
-        final at = lens.rect.center;
-        context.pushTransform(
-          needsCompositing,
-          offset,
-          Matrix4.identity()
-            ..translateByDouble(
-              at.dx * (1 - lens.zoom),
-              at.dy * (1 - lens.zoom),
-              0,
-              1,
-            )
-            ..scaleByDouble(lens.zoom, lens.zoom, 1, 1),
-          super.paint,
-        );
-      },
-      // The rim of the lens covers this edge, and a soft one would have to be
-      // worked out on the processor for every frame.
+      inside
+          ? lens.path
+          : (Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(bounds)
+              ..addPath(lens.path, Offset.zero)),
+      window,
       clipBehavior: Clip.hardEdge,
-      oldLayer: _clip.layer,
+      oldLayer: old is ClipPathLayer ? old : null,
     );
+  }
+}
+
+/// Leaves out the button a lens has come to rest on.
+///
+/// Cutting a hole for the lens in the whole row is only worth it in flight. The
+/// browser does it on the processor, again for every frame the page scrolls.
+class _UnderLens extends SingleChildRenderObjectWidget {
+  const _UnderLens({
+    required this.frame,
+    required this.covered,
+    required Widget child,
+  }) : super(child: child);
+
+  final Listenable frame;
+  final bool Function() covered;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderUnderLens(frame, covered);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderUnderLens)
+      ..covered = covered
+      .._check();
+  }
+}
+
+class _RenderUnderLens extends RenderProxyBox {
+  _RenderUnderLens(this.frame, this.covered);
+
+  final Listenable frame;
+  bool Function() covered;
+  bool _left = false;
+
+  void _check() {
+    if (covered() != _left) markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    frame.addListener(_check);
+  }
+
+  @override
+  void detach() {
+    frame.removeListener(_check);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _left = covered();
+    if (!_left) super.paint(context, offset);
   }
 }
 
@@ -620,9 +693,11 @@ class _GlassFlowState extends State<GlassFlow>
   final _across = _Flow(), _down = _Flow();
   final _tint = _Spring(1);
   final _targets = <_GlassFlowTargetState>{};
-  final _labels = <GlassLitLabel>[];
+  final _labels = <_GlassFlowTargetState, GlassLitLabel>{};
   Color _from = Colors.transparent, _to = Colors.transparent;
   bool _ready = false, _queued = false, _snapNext = false;
+  Brightness? _brightness;
+  bool _rethemed = false;
 
   @override
   void step(double dt) {
@@ -640,6 +715,14 @@ class _GlassFlowState extends State<GlassFlow>
     _down.snap();
     _tint.snap(1);
   }
+
+  /// The button the lens is on, or on its way to. The choice itself changes a
+  /// frame earlier, while the lens still stands over the last one.
+  _GlassFlowTargetState? _over;
+
+  /// Whether the lens stands still over [target] and draws its label.
+  bool _covers(_GlassFlowTargetState target) =>
+      _ready && resting && _over == target && _labels.containsKey(target);
 
   GlassLens? _lens() {
     if (!_ready) return null;
@@ -685,28 +768,23 @@ class _GlassFlowState extends State<GlassFlow>
       return box.localToGlobal(Offset.zero, ancestor: group) & box.size;
     }
 
-    for (final label in _labels) {
+    for (final label in _labels.values) {
       label.painter.dispose();
     }
     _labels.clear();
+    _rethemed = false;
     for (final target in _targets) {
       final text = target.widget.label;
       final at = text == null ? null : place(target);
       if (at == null) continue;
-      _labels.add(
-        GlassLitLabel(
-          at,
-          TextPainter(
-            text: TextSpan(
-              text: text,
-              style: target.widget.labelStyle?.copyWith(
-                color: target.widget.color,
-              ),
-            ),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(),
-        ),
+      _labels[target] = GlassLitLabel(
+        at,
+        TextPainter(
+          text: target._span,
+          textAlign: TextAlign.center,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(),
       );
     }
 
@@ -721,6 +799,7 @@ class _GlassFlowState extends State<GlassFlow>
       }
       return;
     }
+    _over = target;
     final movedX = _across.aim(at.left, at.right);
     final movedY = _down.aim(at.top, at.bottom);
     final color = target!.widget.color;
@@ -746,9 +825,21 @@ class _GlassFlowState extends State<GlassFlow>
     _snapNext = false;
   }
 
+  /// A new theme is not a new choice: the lens takes [target]'s colour with the
+  /// rest of the page, not a frame later and easing.
+  void _retheme(_GlassFlowTargetState target) {
+    if (!_rethemed) return;
+    _labels[target]?.painter
+      ?..text = target._span
+      ..layout();
+    if (!target.widget.selected) return;
+    _from = _to = target.widget.color;
+    _tint.snap(1);
+  }
+
   @override
   void dispose() {
-    for (final label in _labels) {
+    for (final label in _labels.values) {
       label.painter.dispose();
     }
     super.dispose();
@@ -757,6 +848,9 @@ class _GlassFlowState extends State<GlassFlow>
   @override
   Widget build(BuildContext context) {
     final lit = _targets.any((target) => target.widget.label != null);
+    final brightness = WebPalette.of(context).brightness;
+    _rethemed |= _brightness != null && _brightness != brightness;
+    _brightness = brightness;
     return _FlowScope(
       flow: this,
       ready: _ready,
@@ -774,7 +868,7 @@ class _GlassFlowState extends State<GlassFlow>
             // left out. Otherwise the lens is tinted glass over the top.
             child: _LensWindow(
               frame: frame,
-              lens: () => lit ? _lens() : null,
+              lens: () => lit && !resting ? _lens() : null,
               inside: false,
               child: SizeChangedLayoutNotifier(child: widget.child),
             ),
@@ -788,7 +882,7 @@ class _GlassFlowState extends State<GlassFlow>
                     repaint: frame,
                     palette: WebPalette.of(context),
                     tint: _color,
-                    labels: () => _labels,
+                    labels: () => _labels.values,
                   ),
                 ),
               ),
@@ -845,6 +939,17 @@ class GlassFlowTarget extends StatefulWidget {
 class _GlassFlowTargetState extends State<GlassFlowTarget> {
   _GlassFlowState? _flow;
 
+  TextSpan get _span => TextSpan(
+    text: widget.label,
+    style: widget.labelStyle?.copyWith(color: widget.color),
+  );
+
+  @override
+  void didUpdateWidget(GlassFlowTarget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.color != widget.color) _flow?._retheme(this);
+  }
+
   void _leave() {
     _flow
       ?.._targets.remove(this)
@@ -873,7 +978,14 @@ class _GlassFlowTargetState extends State<GlassFlowTarget> {
     final carried =
         context.dependOnInheritedWidgetOfExactType<_FlowScope>()?.ready ??
         false;
-    return widget.builder(context, filled: widget.selected && !carried);
+    final button = widget.builder(context, filled: widget.selected && !carried);
+    final flow = _flow;
+    if (flow == null) return button;
+    return _UnderLens(
+      frame: flow.frame,
+      covered: () => flow._covers(this),
+      child: button,
+    );
   }
 }
 
@@ -942,6 +1054,13 @@ class _GlassTabsState extends State<GlassTabs>
     _flow.snap();
     _press.snap(_press.target);
   }
+
+  /// Whether the lens stands still, exactly over the selected tab.
+  bool get _home =>
+      resting &&
+      _finger == null &&
+      _press.target == 0 &&
+      _aim == widget.selectedIndex;
 
   GlassLens _lens() {
     // The ends of the bar are walls: an overshoot squashes against them.
@@ -1043,7 +1162,11 @@ class _GlassTabsState extends State<GlassTabs>
             height: widget.height,
             child: lit
                 ? widget.itemBuilder(context, i, lit: true)
-                : _button(context, p, i),
+                : _UnderLens(
+                    frame: frame,
+                    covered: () => _home && i == widget.selectedIndex,
+                    child: _button(context, p, i),
+                  ),
           ),
       ],
     );
@@ -1065,7 +1188,7 @@ class _GlassTabsState extends State<GlassTabs>
             children: [
               _LensWindow(
                 frame: frame,
-                lens: _lens,
+                lens: () => _home ? null : _lens(),
                 inside: false,
                 child: row(lit: false),
               ),
@@ -1376,7 +1499,7 @@ class GlassDock extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: GlassLabel(

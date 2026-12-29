@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
@@ -93,6 +94,23 @@ VoidCallback watchWebViewRestored(VoidCallback onRestored) {
   web.window.addEventListener('attendease-view-restored', listener);
   return () =>
       web.window.removeEventListener('attendease-view-restored', listener);
+}
+
+@JS('attendEaseRevealView')
+external JSFunction? get _revealView;
+
+/// Opens a new theme as a circle from [from], or fades it in without one, the
+/// way the static pages do. The browser shows the old page until [update] has
+/// drawn the new one. Null, with nothing done, where the browser or the device
+/// should just switch.
+Future<void>? revealWebTheme(Rect? from, Future<void> Function() update) {
+  final reveal = _revealView;
+  if (reveal == null) return null;
+  final rect = from == null
+      ? null
+      : web.DOMRect(from.left, from.top, from.width, from.height);
+  final shown = reveal.callAsFunction(null, rect, (() => update().toJS).toJS);
+  return shown.isA<JSPromise>() ? (shown! as JSPromise).toDart : null;
 }
 
 // Only fixed phase names are recorded locally. Never include a route or data.

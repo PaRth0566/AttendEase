@@ -62,11 +62,22 @@
         return;
       }
       if (known && /^web\b|^$/.test(path)) document.documentElement.dataset.skeleton = '';
-      const script = document.createElement('link');
-      script.rel = 'preload';
-      script.as = 'script';
-      script.href = `${window.attendEaseBuild}main.dart.js`;
-      document.head.append(script);
+      function preload(as, name) {
+        const link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = as;
+        if (as === 'fetch') link.crossOrigin = 'anonymous';
+        link.href = `${window.attendEaseBuild}${name}`;
+        document.head.append(link);
+      }
+      preload('script', 'main.dart.js');
+      // The drawing engine is as big as the app and used to wait for the script
+      // that asks for it. The same choice as Flutter's own loader: the smaller
+      // build only where the browser brings its own codecs and text breaking.
+      const blink = navigator.vendor === 'Google Inc.' || (navigator.userAgent || '').includes('Edg/');
+      const small = blink && typeof ImageDecoder === 'function' &&
+        typeof Intl.v8BreakIterator === 'function' && typeof Intl.Segmenter === 'function';
+      preload('fetch', `canvaskit/${small ? 'chromium/' : ''}canvaskit.wasm`);
     })();
   </script>
   <style>

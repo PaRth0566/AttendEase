@@ -172,7 +172,9 @@ class _Block extends StatelessWidget {
 class _Line extends StatelessWidget {
   final String label;
   final Widget value;
-  const _Line({required this.label, required this.value});
+  final bool fact;
+  const _Line({required this.label, required this.value}) : fact = false;
+  const _Line.fact({required this.label, required this.value}) : fact = true;
 
   @override
   Widget build(BuildContext context) {
@@ -183,16 +185,28 @@ class _Line extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 11),
-          child: Row(
-            children: [
-              Expanded(flex: 3, child: description),
-              const SizedBox(width: 16),
-              Flexible(
-                flex: 2,
-                child: Align(alignment: Alignment.centerRight, child: value),
-              ),
-            ],
-          ),
+          // Facts have short labels and potentially long values. If both
+          // cannot fit, give the value its own line before breaking the text.
+          child: fact
+              ? Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [description, value],
+                )
+              : Row(
+                  children: [
+                    Expanded(flex: 3, child: description),
+                    const SizedBox(width: 16),
+                    Flexible(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: value,
+                      ),
+                    ),
+                  ],
+                ),
         ),
         const Hairline(),
       ],
@@ -208,35 +222,32 @@ class _ReportFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = WebPalette.of(context);
     final r = report;
-    Widget v(String s) => Text(
-      s,
-      textAlign: TextAlign.right,
-      style: sans(14, p.ink, weight: FontWeight.w500, height: 1.4),
-    );
+    Widget v(String s) =>
+        Text(s, style: sans(14, p.ink, weight: FontWeight.w500, height: 1.4));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (r.startDate.isNotEmpty)
-          _Line(
+          _Line.fact(
             label: 'Period',
             value: v(
               '${formatReportDate(r.startDate)} – ${formatReportDate(r.endDate)}',
             ),
           ),
         if (r.collegeType.isNotEmpty)
-          _Line(
+          _Line.fact(
             label: 'College',
             value: v(r.isJunior ? 'Junior college' : 'Degree college'),
           ),
-        _Line(label: 'Subjects', value: v('${r.subjects.length}')),
+        _Line.fact(label: 'Subjects', value: v('${r.subjects.length}')),
         if (r.hasDailyRecords)
-          _Line(label: 'Lectures', value: v('${r.lectures.length}')),
-        _Line(
+          _Line.fact(label: 'Lectures', value: v('${r.lectures.length}')),
+        _Line.fact(
           label: 'Read',
           value: v(r.source == 'ai' ? 'By the AI service' : 'On this device'),
         ),
-        _Line(label: 'File', value: v(r.fileName)),
-        _Line(
+        _Line.fact(label: 'File', value: v(r.fileName)),
+        _Line.fact(
           label: 'Added',
           value: v(DateFormat('d MMM yyyy, h:mm a').format(r.uploadedAt)),
         ),
@@ -571,14 +582,16 @@ class _Links extends StatelessWidget {
         title: 'Privacy Policy',
         description: 'See how AttendEase handles reports and account data.',
         icon: const Icon(Icons.privacy_tip_outlined),
-        onTap: () => openExternal(Uri.base.resolve('/privacy-policy').toString()),
+        onTap: () =>
+            openExternal(Uri.base.resolve('/privacy-policy').toString()),
         external: true,
       ),
       _ProfileActionRow(
         title: 'Delete Account & Data',
         description: 'Find account and data deletion instructions.',
         icon: const Icon(Icons.delete_outline_rounded),
-        onTap: () => openExternal(Uri.base.resolve('/delete-account').toString()),
+        onTap: () =>
+            openExternal(Uri.base.resolve('/delete-account').toString()),
         external: true,
       ),
     ];

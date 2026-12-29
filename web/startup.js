@@ -42,6 +42,8 @@
   let nextSample = 0;
   let slowRendering = false;
   let smoothSamples = 0;
+  let slowSamples = 0;
+  let restored = false;
 
   function preferLightweight() {
     return modestDevice || reducedMotion.matches || reducedTransparency.matches;
@@ -78,11 +80,19 @@
       intervals.sort((a, b) => a - b);
       const cadence = intervals[4];
       const missedFrames = intervals.filter(ms => ms > cadence * 1.65).length;
+      // Changing tier redraws every pane, which people see, so one page being
+      // built is not enough: only a steady low rate or two bad samples are. A
+      // device that slows down again after a second chance stays as it is.
       if (cadence > 22 || missedFrames >= 5) {
-        slowRendering = true;
         smoothSamples = 0;
-      } else if (slowRendering && ++smoothSamples >= 2) {
-        slowRendering = false;
+        if (cadence > 22 || ++slowSamples >= 2) slowRendering = true;
+        else nextSample = performance.now() + 600;
+      } else {
+        slowSamples = 0;
+        if (slowRendering && !restored && ++smoothSamples >= 2) {
+          slowRendering = false;
+          restored = true;
+        }
       }
       updateEffects();
     }
@@ -96,6 +106,80 @@
     nextSample = 0;
     sampleFrames();
   }
+
+  // While the browser holds a picture of the old theme it runs no animation
+  // frames, and the planner draws in nothing else. Until the new theme is drawn
+  // its frames, including one already asked for, come from a timer instead.
+  let holding = 0;
+  let hurried;
+  const waitingFrames = new Map();
+  let runningDue;
+
+  function hurryFrames() {
+    hurried ??= setTimeout(() => {
+      hurried = undefined;
+      const due = [...waitingFrames];
+      waitingFrames.clear();
+      const active = new Set(due.map(([id]) => id));
+      runningDue = active;
+      try {
+        for (const [id, { cancel, callback }] of due) {
+          if (!active.delete(id)) continue;
+          cancel(id);
+          try {
+            callback(performance.now());
+          } catch (error) {
+            window.reportError?.(error);
+          }
+        }
+      } finally {
+        runningDue = undefined;
+      }
+    }, 0);
+  }
+
+  function shareFrames() {
+    const request = window.requestAnimationFrame?.bind(window);
+    const cancel = window.cancelAnimationFrame?.bind(window);
+    if (!request || !cancel) return;
+    window.requestAnimationFrame = callback => {
+      const id = request(time => {
+        if (waitingFrames.delete(id)) callback(time);
+      });
+      waitingFrames.set(id, { cancel, callback });
+      if (holding) hurryFrames();
+      return id;
+    };
+    window.cancelAnimationFrame = id => {
+      waitingFrames.delete(id);
+      runningDue?.delete(id);
+      cancel(id);
+    };
+  }
+
+  // The planner's theme switch. False where the theme should simply change.
+  window.attendEaseRevealView = (rect, update) => window.attendEaseReveal?.(rect, async () => {
+    // Counted: a second tap can start its change before the first has ended.
+    holding++;
+    if (waitingFrames.size) hurryFrames();
+    try {
+      await update();
+    } finally {
+      if (--holding === 0 && hurried !== undefined) {
+        clearTimeout(hurried);
+        hurried = undefined;
+      }
+    }
+  }) ?? false;
+
+  // The planner has just changed theme. The frames that redraw it say nothing
+  // about how fast the device is.
+  window.addEventListener('attendease-mode', () => {
+    if (!firstFrame) return;
+    if (frameSample !== undefined) cancelAnimationFrame(frameSample);
+    frameSample = undefined;
+    nextSample = performance.now() + 2500;
+  });
 
   updateEffects();
   for (const preference of [reducedMotion, reducedTransparency]) {
@@ -168,6 +252,25 @@
     recoverGraphics();
   }
 
+  // Flutter only reports its first picture along with a second one, a good
+  // tenth of a second later. Where pictures arrive on a plain canvas the first
+  // is seen here, and Flutter's own report changes nothing after that.
+  let pictured = false;
+  function watchFirstPicture(context) {
+    const show = context.transferFromImageBitmap;
+    if (pictured || typeof show !== 'function') return;
+    context.transferFromImageBitmap = function (picture) {
+      const real = picture?.width > 1 && picture.height > 1;
+      show.call(this, picture);
+      if (pictured || !real) return;
+      pictured = true;
+      delete context.transferFromImageBitmap;
+      // Before the browser paints, so the picture and the loader change places
+      // together, and once every canvas of this frame has its own.
+      Promise.resolve().then(() => window.dispatchEvent(new Event('attendease-view-ready')));
+    };
+  }
+
   if (!window.attendEaseRendererConfig.canvasKitForceCpuOnly) {
     // CanvasKit can use an OffscreenCanvas, whose loss events never reach
     // document or window. Listen on each WebGL canvas as it is created.
@@ -176,6 +279,7 @@
       const getContext = Canvas.prototype.getContext;
       Canvas.prototype.getContext = function (type, ...args) {
         const context = getContext.call(this, type, ...args);
+        if (context && type === 'bitmaprenderer') watchFirstPicture(context);
         if (context && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) {
           this.addEventListener('webglcontextlost', handleContextLoss, true);
         }
@@ -230,6 +334,7 @@
     if (started) return;
     started = true;
     mark('boot');
+    shareFrames();
     window.addEventListener('error', scriptFailed, true);
     const script = document.createElement('script');
     script.src = `${build}flutter_bootstrap.js`;

@@ -217,24 +217,34 @@ class _WebDayPlannerState extends State<WebDayPlanner> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GlassFlow(
-              child: WebControlGrid(
-                minItemWidth: 108,
-                singleRow: true,
-                children: [
-                  for (final (mode, label) in const [
-                    (null, 'One day'),
-                    (ForecastAbsenceMode.specific, 'Specific dates'),
-                    (ForecastAbsenceMode.range, 'Date range'),
-                  ])
-                    WebChoiceChip(
-                      label: label,
-                      selected: _mode == mode,
-                      fitLabel: true,
-                      onSelected: (_) => setState(() => _mode = mode),
-                    ),
-                ],
-              ),
+            LayoutBuilder(
+              builder: (context, bounds) {
+                // Balance all three labels across two lines together on phones.
+                final compact =
+                    bounds.maxWidth <
+                    3 * MediaQuery.textScalerOf(context).scale(112) + 16;
+                return GlassFlow(
+                  child: WebControlGrid(
+                    minItemWidth: 108,
+                    singleRow: true,
+                    children: [
+                      for (final (mode, label) in const [
+                        (null, 'One day'),
+                        (ForecastAbsenceMode.specific, 'Specific dates'),
+                        (ForecastAbsenceMode.range, 'Date range'),
+                      ])
+                        WebChoiceChip(
+                          label: compact
+                              ? label.replaceFirst(' ', '\n')
+                              : label,
+                          selected: _mode == mode,
+                          compactLabel: compact,
+                          onSelected: (_) => setState(() => _mode = mode),
+                        ),
+                    ],
+                  ),
+                );
+              },
             ),
             SizedBox(height: _mode == null ? 8 : 16),
             GlassReveal(

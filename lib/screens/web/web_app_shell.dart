@@ -11,6 +11,7 @@ import '../../theme/app_breakpoints.dart';
 import 'android_app_prompt.dart';
 import 'web_account_navigation.dart';
 import 'web_glass.dart';
+import 'web_late_theme.dart';
 import 'web_page_column.dart';
 import 'web_rendering.dart';
 import 'web_smooth_scroll.dart';
@@ -419,7 +420,17 @@ class _WebSwipeTabsState extends State<WebSwipeTabs>
                                           : 0,
                                       0,
                                     ),
-                                    child: RepaintBoundary(child: page),
+                                    child: RepaintBoundary(
+                                      child: WebSwipeTabs.warmUp
+                                          ? WebLateTheme(
+                                              active:
+                                                  index == _index ||
+                                                  (preview &&
+                                                      index == adjacent),
+                                              child: page,
+                                            )
+                                          : page,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -646,7 +657,7 @@ class _PhoneTabBar extends StatelessWidget {
             heightFactor: 1,
             alignment: Alignment.bottomCenter,
             child: SizedBox(
-              width: (availableWidth * 0.82).clamp(0.0, 420.0),
+              width: (availableWidth - 24).clamp(0.0, 420.0),
               child: GlassDock(
                 dockKey: const ValueKey('web-phone-nav-dock'),
                 labels: [for (final dest in _dests) dest.label],
@@ -702,7 +713,7 @@ class WebPageScaffold extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: WebPageColumn(children: children),
+            child: WebPageBody(children: children),
           ),
         ),
       ),

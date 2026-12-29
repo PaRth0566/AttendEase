@@ -172,7 +172,7 @@ class _TimetableBodyState extends State<_TimetableBody> {
         else ...[
           _Summary(report: report, columns: cols),
           const SizedBox(height: 16),
-          if (narrow || width < 110 + cols.length * 94 * scale)
+          if (narrow || !_WeekGrid.fits(context, report, cols))
             _DayList(report: report, columns: cols)
           else
             WebPanel(
@@ -243,6 +243,44 @@ class _WeekGrid extends StatelessWidget {
   const _WeekGrid({required this.report, required this.columns});
 
   static const _timeW = 84.0;
+  static const _padding = EdgeInsets.fromLTRB(10, 12, 10, 12);
+
+  static TextStyle _subjectStyle(Color color) =>
+      sans(13.5, color, weight: FontWeight.w500, height: 1.35);
+
+  // Switch to the day list when a column would split a subject mid-word.
+  static bool fits(
+    BuildContext context,
+    WebReport report,
+    List<_DayColumn> columns,
+  ) {
+    final available =
+        (AppBreakpoints.widthOf(context) -
+                2 * AppBreakpoints.webGutter(context))
+            .clamp(0.0, 1240.0);
+    final cell =
+        (available - 32 - _timeW) / columns.length - _padding.horizontal;
+    final scaler = MediaQuery.textScalerOf(context);
+    if (cell < scaler.scale(74)) return false;
+    final ids = {
+      for (final day in columns)
+        for (final l in day.lectures) l.subjectId,
+    };
+    for (final id in ids) {
+      final text = TextPainter(
+        text: TextSpan(
+          text: report.subjectName(id),
+          style: _subjectStyle(WebPalette.of(context).ink),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout();
+      final needed = text.minIntrinsicWidth.ceil();
+      text.dispose();
+      if (needed > cell) return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +344,7 @@ class _WeekGrid extends StatelessWidget {
                 for (final c in columns)
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+                      padding: _padding,
                       color: c.weekday == today ? p.accentSoft : null,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,12 +355,7 @@ class _WeekGrid extends StatelessWidget {
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Text(
                                 report.subjectName(l.subjectId),
-                                style: sans(
-                                  13.5,
-                                  p.ink,
-                                  weight: FontWeight.w500,
-                                  height: 1.35,
-                                ),
+                                style: _subjectStyle(p.ink),
                               ),
                             ),
                         ],

@@ -144,15 +144,8 @@ class _GlassShadow extends CustomPainter {
     final shape = radius.toRRect(Offset.zero & size);
     final shadows = _Glass.of(palette, depth).shadows;
     if (shadows.isEmpty) return;
-    canvas.save();
-    if (depth != GlassDepth.card) {
-      canvas.clipPath(
-        Path()
-          ..fillType = PathFillType.evenOdd
-          ..addRect(shape.outerRect.inflate(120))
-          ..addRRect(shape),
-      );
-    }
+    final cut = depth != GlassDepth.card;
+    if (cut) canvas.saveLayer(shape.outerRect.inflate(120), Paint());
     for (final shadow in shadows) {
       canvas.drawRRect(
         shape.shift(shadow.offset),
@@ -161,7 +154,11 @@ class _GlassShadow extends CustomPainter {
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, shadow.blurSigma),
       );
     }
-    canvas.restore();
+    if (!cut) return;
+    // Rubbed out, not clipped away: see [GlassBackdropFilter].
+    canvas
+      ..drawRRect(shape, Paint()..blendMode = BlendMode.clear)
+      ..restore();
   }
 
   // Only what is inside the glass takes taps, never its shadow or its corners.
