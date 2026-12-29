@@ -15,7 +15,11 @@ Locales present: `en-US` (source), `hi-IN`, `mr-IN`.
 
 ## Android phone screenshots
 
-Upload the eight 1080 × 1920 PNGs in [phoneScreenshots](en-US/images/phoneScreenshots/) in order from **01 Dashboard** to **08 Profile**. A single glass curve runs through the set. Keep the original edges so the colours and curve line up as you swipe. The [panorama](../docs/readme/panorama.jpg) and [two-row gallery](../docs/readme/screenshots.jpg) are previews for the README.
+Upload the eight 1080 × 1920 PNGs in [phoneScreenshots](en-US/images/phoneScreenshots/) in order from **01 Dashboard** to **08 Profile**. A single glass curve runs through the set. Keep the original edges so the colours and curve line up as you swipe.
+
+The README uses two lossless previews, [screens 1–4](../docs/readme/screens-01-04.png) and [screens 5–8](../docs/readme/screens-05-08.png). The [full panorama](../docs/readme/panorama.png) shows all eight together.
+
+Use the [1024 × 500 feature graphic](en-US/images/featureGraphic.png) in Google Play’s feature graphic field.
 
 The slides show AttendEase in dark mode with fictional records inside an Obsidian [Google Pixel 11 Pro XL](https://store.google.com/us/product/pixel_11_pro_specs?hl=en-US) mockup. The frame uses the phone’s 1344 × 2992 display proportions. The app views come from Android emulator and Flutter widget captures.
 
@@ -29,6 +33,18 @@ The slides show AttendEase in dark mode with fictional records inside an Obsidia
 | [06](en-US/images/phoneScreenshots/06-import.png) | PDF import with options to select a saved report or download one from SAP. |
 | [07](en-US/images/phoneScreenshots/07-timetable.png) | Weekly timetable editor with a weekday selected and lectures listed in order. |
 | [08](en-US/images/phoneScreenshots/08-profile.png) | Profile with the current semester, attendance summary and personal settings. |
+
+## Foldable screenshots
+
+The [alternate glass designs](en-US/alternate/foldableScreenshots/) pair the same screens with the phone gallery’s gradient and captions.
+
+Use the eight PNGs in [foldableScreenshots](en-US/images/foldableScreenshots/) for the **Foldable Screenshots** section. The first three files cover all three required shapes. They show the app in dark mode with sample records on Android emulators configured for the [Google Play capture dimensions](https://developer.android.com/google/play/requirements/screenshots-android-cli).
+
+| Display | Dimensions | Screens |
+| --- | --- | --- |
+| Square inner display | 2106 × 2106 | [01 Dashboard](en-US/images/foldableScreenshots/01-dashboard-square.png), [04 Calendar](en-US/images/foldableScreenshots/04-calendar-square.png), [08 Profile](en-US/images/foldableScreenshots/08-profile-square.png) |
+| Wide inner display | 2688 × 2016 | [02 Forecast](en-US/images/foldableScreenshots/02-forecast-wide.png), [05 Subject history](en-US/images/foldableScreenshots/05-subject-wide.png), [07 Timetable](en-US/images/foldableScreenshots/07-timetable-wide.png) |
+| Portrait outer display | 1260 × 2016 | [03 PDF import](en-US/images/foldableScreenshots/03-import-cover.png), [06 Nightly fetch](en-US/images/foldableScreenshots/06-nightly-cover.png) |
 
 ## Getting this into Play Console
 

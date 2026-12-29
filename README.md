@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://attendease-cbc6f.web.app/web/home"><img src="docs/readme/attendease.jpg" width="100%" alt="Can you take Friday off? The Android dashboard shows which days you can miss, and the forecast shows how that changes your final percentage."></a>
+  <a href="docs/readme/attendease.png"><img src="docs/readme/attendease.png" width="100%" alt="Can you take Friday off? The Android dashboard shows which days you can miss, and the forecast shows how that changes your final percentage."></a>
 </p>
 
 ## The cost of one absence
@@ -51,10 +51,12 @@ Either absence leaves you at **83.1% overall**. If you miss Computer Networks, y
 
 On the **Dashboard**, you can miss all the green days together if you attend the rest of the week. Tap a red day to see which target you’d fall below. In **Calendar**, select a date to review each lecture. In the example below, December 23 is amber because the student attended two of three classes.
 
-[![AttendEase in dark mode with the colour-coded weekly planner, attendance forecast, monthly calendar, subject history, SAP updates, PDF import, timetable and profile](docs/readme/screenshots.jpg)](docs/readme/panorama.jpg)
+[![Dashboard and weekly planner, term-end forecast, monthly calendar and subject history](docs/readme/screens-01-04.png)](docs/readme/screens-01-04.png)
+
+[![Nightly SAP updates, PDF import, weekly timetable and profile](docs/readme/screens-05-08.png)](docs/readme/screens-05-08.png)
 
 <p align="center">
-  <a href="docs/readme/panorama.jpg">Full panorama</a> &nbsp;·&nbsp;
+  <a href="docs/readme/panorama.png">Full panorama</a> &nbsp;·&nbsp;
   <a href="store_listing/en-US/images/phoneScreenshots/">Individual screenshots</a>
 </p>
 
