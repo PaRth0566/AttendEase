@@ -91,7 +91,6 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -110,7 +109,8 @@ flutter:
     - shaders/menu_glass.frag
 
   assets:
-    - assets/icon/app_icon2.png
+    # Launcher assets are exported from this vector by tool/export_icons.cjs.
+    - assets/icon/attendease.svg
     # The same mark at header size, for the website.
     - assets/icon/app_icon_small.png
     - assets/icon/google_logo.png
@@ -153,9 +153,3 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
-flutter_launcher_icons:
-  android: true
-  ios: false
-  image_path: "assets/icon/app_icon2.png"
-  adaptive_icon_background: "assets/icon/adaptive_bg.png"
-  adaptive_icon_foreground: "assets/icon/adaptive_fg.png"

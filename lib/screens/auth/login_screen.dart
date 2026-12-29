@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'auth_footer.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -478,14 +479,17 @@ class _LoginScreenState extends State<LoginScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Center(
-                        child: Image.asset(
-                          'assets/icon/app_icon2.png',
+                        child: SvgPicture.asset(
+                          'assets/icon/attendease.svg',
                           height: 88,
                           width: 88,
-                          fit: BoxFit.contain,
-                          cacheWidth:
-                              (88 * MediaQuery.devicePixelRatioOf(context))
-                                  .ceil(),
+                          colorFilter: theme.brightness == Brightness.dark
+                              ? const ColorFilter.mode(
+                                  Color(0xFF29ADD5),
+                                  BlendMode.srcIn,
+                                )
+                              : null,
+                          excludeFromSemantics: true,
                         ),
                       ),
                       const SizedBox(height: 20),
